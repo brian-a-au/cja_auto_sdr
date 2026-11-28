@@ -30,6 +30,7 @@ from cja_auto_sdr.core.credential_notices import (
     mask_client_id,
     note_file_keys,
     readable_by_others,
+    stderr_debug_logger,
     variable_names,
     warn_if_readable_by_others,
 )
@@ -463,12 +464,18 @@ def show_config(
     profile_flag: str | None = None,
     config_file_given: bool = False,
     output_json: bool = False,
+    debug_lines: bool = False,
 ) -> bool:
-    """Print the config check. Returns True when the credential is ready to use."""
+    """Print the config check. Returns True when the credential is ready to use.
+
+    With *debug_lines*, which ``--log-level DEBUG`` sets, the debug lines of the
+    check go to stderr, e.g. the line that names an unknown key of a file.
+    """
     report = build_config_check(
         profile_flag=profile_flag,
         config_file=config_file,
         config_file_given=config_file_given,
+        logger=stderr_debug_logger(f"{__name__}.debug") if debug_lines else None,
     )
     if output_json:
         print(json.dumps(report, indent=2))

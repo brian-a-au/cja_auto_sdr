@@ -69,6 +69,18 @@ class _CliArgumentParser(argparse.ArgumentParser):
         return None
 
 
+class _ProfileFlagAction(argparse.Action):
+    """Store the profile name and record that the option was given on the command line.
+
+    The default of --profile is the CJA_PROFILE variable, so the value alone does
+    not say where the name came from. ``profile_given`` does.
+    """
+
+    def __call__(self, _parser, namespace, values, _option_string=None):
+        setattr(namespace, self.dest, values)
+        namespace.profile_given = True
+
+
 def _apply_agent_mode_defaults(
     args: argparse.Namespace,
     argv: list[str] | None,
@@ -988,9 +1000,11 @@ Requirements:
         "Manage organization/credential profiles stored in ~/.cja/orgs/",
     )
 
+    parser.set_defaults(profile_given=False)
     profile_group.add_argument(
         "--profile",
         "-p",
+        action=_ProfileFlagAction,
         type=str,
         metavar="NAME",
         default=os.environ.get("CJA_PROFILE"),
