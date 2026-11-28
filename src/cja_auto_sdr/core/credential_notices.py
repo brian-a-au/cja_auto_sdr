@@ -16,6 +16,7 @@ record instead, so a script can read every line of stderr as JSON.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import sys
@@ -47,7 +48,9 @@ __all__ = [
     "record_dotenv_load",
     "reset_credential_notice_state",
     "set_json_log_lines",
+    "stderr_debug_logger",
     "variable_names",
+    "warn_if_dotenv_readable_by_others",
     "warn_if_readable_by_others",
 ]
 
@@ -72,6 +75,10 @@ SHOWN_MESSAGES_VARIABLE = "_CJA_AUTO_SDR_SHOWN_MESSAGES"
 # plain lines. main() sets it once the options are read. It is an environment variable
 # for the same reason as the one above: worker processes inherit it.
 LINE_FORMAT_VARIABLE = "_CJA_AUTO_SDR_NOTICE_FORMAT"
+
+# The .env file that the main process loaded and the names of the variables that it
+# set, as JSON. Worker processes inherit it, see record_dotenv_load().
+DOTENV_RECORD_VARIABLE = "_CJA_AUTO_SDR_DOTENV_RECORD"
 NOTICE_LOGGER_NAME = "cja_auto_sdr.credentials"
 
 _CLIENT_ID_VISIBLE_CHARS = 4
@@ -171,6 +178,30 @@ def _notice_logger() -> logging.Logger:
     return logger
 
 
+def stderr_debug_logger(name: str) -> logging.Logger:
+    """Return a logger that writes every record, also a debug line, to stderr.
+
+    It is for a command that never sets up logging, e.g. ``--show-config``, when the
+    person asks for ``--log-level DEBUG``. The lines follow the log format of the run,
+    and they never go to stdout.
+    """
+    logger = logging.getLogger(name)
+    for handler in [item for item in logger.handlers if isinstance(item, _CurrentStderrHandler)]:
+        logger.removeHandler(handler)
+    from cja_auto_sdr.core.logging import JSONFormatter, SensitiveDataFilter
+
+    handler = _CurrentStderrHandler()
+    handler.setFormatter(
+        JSONFormatter() if _json_log_lines() else logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+    )
+    handler.addFilter(SensitiveDataFilter())
+    logger.addHandler(handler)
+    logger.propagate = False
+    logger.setLevel(logging.DEBUG)
+    logger.disabled = False
+    return logger
+
+
 def _emit_once(label: str, code: str, message: str, dedupe_key: str | None) -> bool:
     token = _message_token(code, dedupe_key if dedupe_key is not None else message)
     shown = [item for item in os.environ.get(SHOWN_MESSAGES_VARIABLE, "").split(",") if item]
@@ -205,10 +236,12 @@ def forget_shown_messages() -> None:
     ``main()`` calls this when a run starts, so a record that the run inherited
     from another run of the tool cannot hide a line. Worker processes do not
     call it, so they keep the lines that the main process already showed. The
-    format of the lines is forgotten too, and ``main()`` sets it again.
+    format of the lines is forgotten too, and ``main()`` sets it again. The same
+    goes for the ``.env`` record, which the bootstrap of this run writes again.
     """
     os.environ.pop(SHOWN_MESSAGES_VARIABLE, None)
     os.environ.pop(LINE_FORMAT_VARIABLE, None)
+    os.environ.pop(DOTENV_RECORD_VARIABLE, None)
 
 
 def reset_credential_notice_state() -> None:
@@ -266,11 +299,22 @@ def make_private_dirs(path: Path) -> None:
         if current.parent == current:
             break
         current = current.parent
-    path.mkdir(parents=True, exist_ok=True)
-    if not _file_modes_apply():
-        return
-    for created in missing:
-        os.chmod(created, _PRIVATE_DIR_MODE)
+    for part in reversed(missing):
+        # Each folder gets its mode when it is created, so it is never open to other
+        # users, also not for a moment. A folder that another process made first is
+        # left as it is.
+        try:
+            if _file_modes_apply():
+                part.mkdir(mode=_PRIVATE_DIR_MODE)
+            else:
+                part.mkdir()
+        except FileExistsError:
+            continue
+        if _file_modes_apply():
+            # The mode given to mkdir is cut by the umask, so set the exact mode too.
+            os.chmod(part, _PRIVATE_DIR_MODE)
+    if not os.path.isdir(path):
+        raise FileExistsError(f"{path} exists and is not a folder")
 
 
 # ==================== FILE KEYS ====================
@@ -329,13 +373,31 @@ class DotenvSnapshot:
         return self.values.get(variable) == value
 
 
+def _inherited_dotenv_record() -> tuple[str, frozenset[str]] | None:
+    """Return the record that the main process of this run left for its worker processes."""
+    try:
+        path, names = json.loads(os.environ.get(DOTENV_RECORD_VARIABLE, ""))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(path, str) or not isinstance(names, list):
+        return None
+    return path, frozenset(name for name in names if isinstance(name, str))
+
+
 def record_dotenv_load(path: str, loaded_names: Iterable[str]) -> None:
-    """Remember the ``.env`` file that was loaded and the variables that it set."""
+    """Remember the ``.env`` file that was loaded and the variables that it set.
+
+    The record is also kept in the environment. A worker process inherits the
+    variables that the file set, so its own load of the file sets nothing. With
+    the inherited record it still knows which variables came from the file.
+    """
     global _dotenv_record  # noqa: PLW0603
     names = frozenset(loaded_names)
-    if _dotenv_record is not None and _dotenv_record[0] == path:
-        names |= _dotenv_record[1]
+    earlier = _dotenv_record if _dotenv_record is not None else _inherited_dotenv_record()
+    if earlier is not None and earlier[0] == path:
+        names |= earlier[1]
     _dotenv_record = (path, names)
+    os.environ[DOTENV_RECORD_VARIABLE] = json.dumps([path, sorted(names)])
 
 
 def bootstrap_dotenv(logger: logging.Logger) -> None:
@@ -347,6 +409,11 @@ def bootstrap_dotenv(logger: logging.Logger) -> None:
         return
     except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
         logger.debug("Failed to import python-dotenv for .env auto-loading: %s", e)
+        return
+
+    if _dotenv_disabled():
+        # python-dotenv loads nothing in this case, so the file is not looked for either.
+        logger.debug(".env file not read, because PYTHON_DOTENV_DISABLED is set")
         return
 
     try:
@@ -376,12 +443,16 @@ def dotenv_snapshot() -> DotenvSnapshot:
     except ImportError:
         return DotenvSnapshot()
 
+    if _dotenv_disabled():
+        # The run reads no .env file, so there is none to report.
+        return DotenvSnapshot()
+
     try:
         if _dotenv_record is not None:
             path, loaded_names = _dotenv_record
         else:
             # The bootstrap did not run in this process. Look where it would look.
-            path, loaded_names = ("" if _dotenv_disabled() else find_dotenv(usecwd=True)), None
+            path, loaded_names = find_dotenv(usecwd=True), None
         if not isinstance(path, str) or not path:
             return DotenvSnapshot()
         values = {key: value for key, value in dotenv_values(path).items() if isinstance(value, str)}
@@ -404,3 +475,14 @@ def environment_field_origins(snapshot: DotenvSnapshot | None = None) -> dict[st
             continue
         origins[name] = "dotenv" if snapshot.supplied(variable) else "environment"
     return origins
+
+
+def warn_if_dotenv_readable_by_others(snapshot: DotenvSnapshot | None = None) -> bool:
+    """Warn when the ``.env`` file gave a credential variable and others can read the file.
+
+    A command calls this when it uses the credential of the environment variables.
+    """
+    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
+    if not snapshot.path or "dotenv" not in environment_field_origins(snapshot).values():
+        return False
+    return warn_if_readable_by_others(snapshot.path)
