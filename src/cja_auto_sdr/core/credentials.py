@@ -25,6 +25,7 @@ from cja_auto_sdr.core.credential_notices import (
     environment_field_origins,
     note_file_keys,
     variable_names,
+    warn_if_dotenv_readable_by_others,
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.exceptions import (
@@ -499,6 +500,7 @@ class CredentialResolver:
             if is_valid:
                 self.logger.info("Using credentials from environment variables")
                 snapshot = dotenv_snapshot()
+                warn_if_dotenv_readable_by_others(snapshot)
                 mixed = mixed_environment_message(environment_field_origins(snapshot), snapshot.path)
                 if mixed:
                     emit_notice("mixed_sources", mixed)
