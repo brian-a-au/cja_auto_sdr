@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_hint,
 )
 from cja_auto_sdr.core.json_io import write_json_atomic
+from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.core.version import __version__
 
 __all__ = [
@@ -741,12 +743,28 @@ def show_profile(profile_name: str) -> bool:
     return True
 
 
-def _product_access_failure(exc: Exception) -> tuple[str, str]:
-    """Return the code and the message for a failed product call of the live test."""
+def _product_access_failure(exc: Exception, credentials: Mapping[str, Any] | None = None) -> tuple[str, str]:
+    """Return the code and the message for a failed product call of the live test.
+
+    The message can hold the text of an exception, so the secret, tokens and the
+    full client ID are taken out of it before it is cut to the limit.
+    """
     if api_connection_hint(exc) is not None:
         return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE
     summary = api_connection_error_summary(exc) or str(exc) or type(exc).__name__
+    summary = _without_credential_values(summary, credentials or {})
     return "unreachable", f"The Customer Journey Analytics call failed: {summary[:MESSAGE_LIMIT]}"
+
+
+def _without_credential_values(text: str, credentials: Mapping[str, Any]) -> str:
+    """Return *text* with no secret, no token and no full client ID."""
+    client_credential = str(credentials.get("secret") or "")
+    client_id = str(credentials.get("client_id") or "")
+    if client_credential:
+        text = text.replace(client_credential, HIDDEN_VALUE_DISPLAY)
+    if client_id:
+        text = text.replace(client_id, mask_client_id(client_id))
+    return redact_text(text)
 
 
 def _profile_load_problem_code(profile_name: str, exc: Exception) -> str:
@@ -841,7 +859,7 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
 
     def _print_profile_test_failure(exc: Exception) -> bool:
         """Render a controlled product-call failure with optional remediation hint."""
-        code, message = _product_access_failure(exc)
+        code, message = _product_access_failure(exc, credentials)
         result["product_access"] = {"ok": False, "code": code, "message": message}
         print(ConsoleColors.error(f"   Data views: FAILED ({code})"), file=sys.stderr)
         print(ConsoleColors.error(f"   {message}"), file=sys.stderr)
