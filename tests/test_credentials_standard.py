@@ -458,6 +458,49 @@ class TestFileModes:
         assert stat.S_IMODE((existing / "orgs").stat().st_mode) == 0o700
         assert stat.S_IMODE((existing / "orgs" / "prod").stat().st_mode) == 0o700
 
+    @posix_only
+    def test_a_new_folder_is_private_from_the_moment_it_exists(self, tmp_path):
+        seen = []
+        real_mkdir = os.mkdir
+
+        def _mkdir(path, mode=0o777):
+            real_mkdir(path, mode)
+            seen.append(stat.S_IMODE(os.stat(path).st_mode))
+
+        before = os.umask(0o022)
+        try:
+            with patch.object(credential_notices.os, "mkdir", side_effect=_mkdir):
+                make_private_dirs(tmp_path / "orgs" / "prod")
+        finally:
+            os.umask(before)
+
+        assert seen == [0o700, 0o700]
+
+    @posix_only
+    def test_a_folder_that_another_process_made_first_keeps_its_mode(self, tmp_path):
+        real_mkdir = os.mkdir
+
+        def _mkdir(path, mode=0o777):
+            # Another process makes the folder between the look and the mkdir call.
+            if not os.path.exists(path):
+                real_mkdir(path, 0o755)
+            real_mkdir(path, mode)
+
+        before = os.umask(0o022)
+        try:
+            with patch.object(credential_notices.os, "mkdir", side_effect=_mkdir):
+                make_private_dirs(tmp_path / "orgs")
+        finally:
+            os.umask(before)
+
+        assert stat.S_IMODE((tmp_path / "orgs").stat().st_mode) == 0o755
+
+    def test_a_file_in_the_place_of_the_folder_is_an_error(self, tmp_path):
+        (tmp_path / "prod").write_text("x")
+
+        with pytest.raises(FileExistsError):
+            make_private_dirs(tmp_path / "prod")
+
     def test_no_mode_is_set_on_windows(self, tmp_path, monkeypatch):
         monkeypatch.setattr(credential_notices, "_file_modes_apply", lambda: False)
         with patch.object(credential_notices.os, "chmod") as chmod:
@@ -646,6 +689,70 @@ class TestDotenvRecord:
         monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
 
         assert dotenv_snapshot() == DotenvSnapshot()
+
+    def test_a_disabled_python_dotenv_gives_an_empty_snapshot_after_the_bootstrap(self, workdir, monkeypatch):
+        _write_dotenv(workdir, CRED_A)
+        monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+
+        api_client._bootstrap_dotenv(logging.getLogger("dotenv"))
+
+        assert credential_notices._dotenv_record is None
+        assert dotenv_snapshot() == DotenvSnapshot()
+
+    def test_a_disabled_python_dotenv_hides_an_earlier_record(self, workdir, monkeypatch):
+        record_dotenv_load(str(_write_dotenv(workdir, CRED_A)), set())
+        monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "true")
+
+        assert dotenv_snapshot() == DotenvSnapshot()
+
+    def test_a_worker_process_knows_what_the_file_set_in_the_main_process(self, workdir, monkeypatch):
+        monkeypatch.setenv("ORG_ID", CRED_B["org_id"])
+        _write_dotenv(workdir, CRED_A)
+        api_client._bootstrap_dotenv(logging.getLogger("dotenv"))
+        in_main_process = environment_field_origins()
+
+        # A worker process inherits the environment and starts with no record of its own.
+        # Its load of the file sets nothing, because every variable is already set.
+        monkeypatch.setattr(credential_notices, "_dotenv_record", None)
+        api_client._bootstrap_dotenv(logging.getLogger("dotenv"))
+
+        assert dotenv_snapshot().loaded_names == frozenset({"CLIENT_ID", "SECRET", "SCOPES"})
+        assert environment_field_origins() == in_main_process
+        assert in_main_process["org_id"] == "environment"
+        assert in_main_process["secret"] == "dotenv"
+
+    def test_a_worker_process_shows_no_second_differ_notice(self, workdir, monkeypatch, capsys):
+        _write_dotenv(workdir, CRED_A)
+        _write_config(workdir / "config.json", CRED_B)
+        _lookup()
+        assert capsys.readouterr().err.count("Notice [dotenv_and_config_differ]") == 1
+
+        monkeypatch.setattr(credential_notices, "_dotenv_record", None)
+        _lookup()
+
+        assert capsys.readouterr().err == ""
+
+    @pytest.mark.parametrize("inherited", ["not json", "[1, 2]", '["/a/.env", "ORG_ID"]', '{"a": 1}'])
+    def test_an_inherited_record_that_cannot_be_read_is_ignored(self, monkeypatch, inherited):
+        monkeypatch.setenv(credential_notices.DOTENV_RECORD_VARIABLE, inherited)
+
+        record_dotenv_load("/a/.env", {"SECRET"})
+
+        assert credential_notices._dotenv_record == ("/a/.env", frozenset({"SECRET"}))
+
+    def test_the_record_of_another_file_is_not_inherited(self, monkeypatch):
+        monkeypatch.setenv(credential_notices.DOTENV_RECORD_VARIABLE, json.dumps(["/a/.env", ["ORG_ID"]]))
+
+        record_dotenv_load("/b/.env", {"SECRET"})
+
+        assert credential_notices._dotenv_record == ("/b/.env", frozenset({"SECRET"}))
+
+    def test_a_new_run_forgets_the_inherited_record(self, monkeypatch):
+        monkeypatch.setenv(credential_notices.DOTENV_RECORD_VARIABLE, json.dumps(["/a/.env", ["ORG_ID"]]))
+
+        credential_notices.forget_shown_messages()
+
+        assert credential_notices.DOTENV_RECORD_VARIABLE not in os.environ
 
     def test_a_missing_python_dotenv_gives_an_empty_snapshot(self, workdir, monkeypatch):
         _write_dotenv(workdir, CRED_A)
@@ -1182,10 +1289,21 @@ class TestConfigCheck:
             ("dotenv", False, "lower_priority"),
         ]
 
-    def test_a_dotenv_that_is_not_loaded_is_listed_as_not_used(self, workdir, monkeypatch):
+    def test_a_dotenv_that_is_turned_off_is_not_listed(self, workdir, monkeypatch):
+        # PYTHON_DOTENV_DISABLED stops the run from reading the file, so it is not a source.
         _write_dotenv(workdir, CRED_A)
         monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+
+        report = build_config_check()
+
+        assert report["ok"] is False
+        assert report["sources"] == []
+        assert report["warnings"] == []
+
+    def test_a_dotenv_whose_values_did_not_reach_the_environment_is_listed_as_not_used(self, workdir, monkeypatch):
+        _write_dotenv(workdir, CRED_A)
         record_dotenv_load(str(workdir / ".env"), set())
+        monkeypatch.setattr(show_config_module, "bootstrap_dotenv", lambda _logger: None)
 
         report = build_config_check()
 
@@ -1813,3 +1931,292 @@ def test_the_new_command_is_reachable_from_the_generator_module(workdir, capsys)
     assert json.loads(capsys.readouterr().out)["schema"] == "adobe-credentials/v1/config-check"
     assert show_config_module.show_config("config.json") is False
     assert "Result: not ready" in capsys.readouterr().out
+
+
+# ==================== CHANGES AFTER THE SECOND REVIEW ====================
+
+
+class TestProductErrorText:
+    @pytest.fixture(autouse=True)
+    def _profile(self, workdir):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    @pytest.mark.parametrize("output_format", ["json", "table"])
+    def test_a_product_error_shows_no_secret_no_token_and_no_full_client_id(self, capsys, output_format):
+        error = RuntimeError(
+            f"Request failed for {CRED_A['client_id']} with {CRED_A['secret']}, Authorization: Bearer stub-token-123456"
+        )
+
+        passed, out, err, _cja = _run_profile_test(capsys, product=error, output_format=output_format)
+
+        assert passed is False
+        assert "Data views: FAILED (unreachable)" in err
+        assert "Request failed for aaaa****4444 with ****" in err
+        for text in (out, err):
+            assert CRED_A["secret"] not in text
+            assert CRED_A["client_id"] not in text
+            assert "stub-token-123456" not in text
+        if output_format == "json":
+            assert "Request failed for aaaa****4444 with ****" in json.loads(out)["product_access"]["message"]
+
+    def test_the_message_is_cut_after_the_values_are_hidden(self):
+        error = RuntimeError("x" * 190 + CRED_A["secret"])
+
+        _code, message = profiles._product_access_failure(error, CRED_A)
+
+        assert message.endswith("x" * 190 + "****")
+
+    def test_a_message_without_a_credential_is_kept(self):
+        assert profiles._product_access_failure(ConnectionError("network down")) == (
+            "unreachable",
+            "The Customer Journey Analytics call failed: network down",
+        )
+
+
+class TestDisabledDotenv:
+    def test_the_config_check_does_not_report_the_file(self, workdir, capsys, monkeypatch):
+        (_write_dotenv(workdir, CRED_A)).chmod(0o644)
+        _write_config(workdir / "config.json", CRED_B)
+        monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+
+        code, out, err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        report = json.loads(out)
+        assert code == 0
+        assert [entry["kind"] for entry in report["sources"]] == ["default_config"]
+        assert report["notices"] == []
+        assert report["warnings"] == []
+        assert err == ""
+
+    def test_a_lookup_gives_no_notice_about_the_file(self, workdir, capsys, monkeypatch):
+        _write_dotenv(workdir, CRED_A)
+        _write_config(workdir / "config.json", CRED_B)
+        monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+
+        success, _source, credentials = _lookup()
+
+        assert success is True
+        assert credentials == CRED_B
+        assert capsys.readouterr().err == ""
+
+
+@posix_only
+class TestWarningsForEveryFileThatIsRead:
+    def test_a_lookup_warns_about_a_dotenv_file_that_others_can_read(self, workdir, capsys):
+        path = _write_dotenv(workdir, CRED_A)
+        path.chmod(0o644)
+
+        success, source, _credentials = _lookup()
+
+        err = capsys.readouterr().err
+        assert success is True
+        assert source == "Environment variables"
+        assert err.count("Warning [file_readable_by_others]") == 1
+        assert f"chmod 600 {path}" in err
+
+    def test_a_lookup_does_not_warn_about_a_dotenv_file_that_gave_no_credential(self, workdir, capsys, monkeypatch):
+        _set_env(monkeypatch, CRED_B)
+        _write_dotenv(workdir, CRED_A).chmod(0o644)
+
+        success, _source, credentials = _lookup()
+
+        assert success is True
+        assert credentials == CRED_B
+        assert "Warning [" not in capsys.readouterr().err
+
+    def test_a_lookup_does_not_warn_when_a_profile_is_used(self, workdir, capsys):
+        _write_config(_profile_folder("prod") / "config.json", CRED_B)
+        _write_dotenv(workdir, CRED_A).chmod(0o644)
+
+        success, _source, credentials = _lookup(profile="prod")
+
+        assert success is True
+        assert credentials == CRED_B
+        assert "Warning [" not in capsys.readouterr().err
+
+    def test_config_status_warns_about_the_config_file(self, workdir, capsys):
+        path = _write_config(workdir / "config.json", {**_without(CRED_A, "org_id"), "ORG_ID": CRED_A["org_id"]})
+        path.chmod(0o644)
+
+        code, out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 1
+        assert json.loads(out)["valid"] is False
+        assert err.count("Warning [file_readable_by_others]") == 1
+        assert err.count("Warning [upper_case_key]") == 1
+
+    def test_config_status_warns_about_the_dotenv_file(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_A).chmod(0o644)
+
+        code, out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source_type"] == "environment"
+        assert err.count("Warning [file_readable_by_others]") == 1
+
+    def test_validate_config_warns_about_the_config_file(self, workdir, capsys):
+        path = _write_config(workdir / "config.json", {**CRED_A, "SANDBOX": "dev"})
+        path.chmod(0o644)
+
+        with patch("cja_auto_sdr.generator.cjapy") as cjapy_module, patch("cja_auto_sdr.generator._config_from_env"):
+            cjapy_module.CJA.return_value.getDataViews.return_value = [{"id": "dv_1"}]
+            assert generator.validate_config_only("config.json") is True
+
+        err = capsys.readouterr().err
+        assert err.count("Warning [file_readable_by_others]") == 1
+        assert err.count("Warning [upper_case_key]") == 1
+
+    def test_validate_config_warns_about_the_dotenv_file(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_A).chmod(0o644)
+        api_client._bootstrap_dotenv(logging.getLogger("dotenv"))
+
+        with patch("cja_auto_sdr.generator.cjapy") as cjapy_module, patch("cja_auto_sdr.generator._config_from_env"):
+            cjapy_module.CJA.return_value.getDataViews.return_value = [{"id": "dv_1"}]
+            assert generator.validate_config_only("config.json") is True
+
+        assert capsys.readouterr().err.count("Warning [file_readable_by_others]") == 1
+
+
+class TestProfileFlagSpellings:
+    @pytest.mark.parametrize(
+        "argv",
+        [["-p", "prod"], ["-pprod"], ["-qp", "prod"], ["--profile", "prod"], ["--profile=prod"]],
+    )
+    def test_every_spelling_of_the_flag_is_a_flag_profile(self, workdir, capsys, monkeypatch, argv):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        _write_config(_profile_folder("other") / "config.json", CRED_B)
+        monkeypatch.setenv("CJA_PROFILE", "other")
+
+        code, out, _err = run_cli([*argv, "--show-config", "--format", "json"], capsys)
+
+        report = json.loads(out)
+        assert code == 0
+        assert report["source"]["kind"] == "flag_profile"
+        assert report["profile"] == "prod"
+
+    def test_the_variable_alone_is_not_a_flag_profile(self, workdir, capsys, monkeypatch):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+
+        code, out, _err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"]["kind"] == "profile_variable"
+
+    def test_the_notice_names_the_flag_for_a_clustered_short_flag(self, workdir, capsys):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        path = _write_config(workdir / "other.json", CRED_B)
+
+        code, _out, err = run_cli(["-qp", "prod", "--config", str(path), "--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert "--profile and --config-file were both given." in err
+
+    def test_arguments_that_did_not_come_from_the_parser_read_the_command_line(self, monkeypatch):
+        import argparse
+
+        monkeypatch.setattr(sys, "argv", ["cja_auto_sdr", "-p", "prod"])
+        assert generator._profile_flag_given(argparse.Namespace(profile="prod")) is True
+        monkeypatch.setattr(sys, "argv", ["cja_auto_sdr"])
+        assert generator._profile_flag_given(argparse.Namespace(profile="prod")) is False
+        assert generator._profile_flag_given(argparse.Namespace(profile="prod", profile_given=True)) is True
+
+
+class TestLogFormatInUpperCase:
+    @posix_only
+    @pytest.mark.parametrize("value", ["JSON", "Json"])
+    def test_the_lines_are_json_records(self, workdir, capsys, monkeypatch, value):
+        # setup_logging() takes LOG_FORMAT=JSON as JSON, so the lines must be JSON too.
+        _write_config(workdir / "config.json", CRED_A).chmod(0o644)
+        monkeypatch.setenv("LOG_FORMAT", value)
+
+        code, _out, err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        assert code == 0
+        assert _codes(_notice_records(err)) == ["file_readable_by_others"]
+        assert "Warning [" not in err
+
+
+class TestDebugLinesOfTheConfigCheck:
+    def test_log_level_debug_names_each_unknown_key_on_stderr(self, workdir, capsys):
+        _write_config(workdir / "config.json", {**CRED_A, "note": "x"})
+
+        code, out, err = run_cli(["--show-config", "--log-level", "DEBUG"], capsys)
+
+        assert code == 0
+        assert "Ignoring unknown key 'note' in config.json" in err
+        assert "Ignoring unknown key" not in out
+
+    def test_the_debug_lines_follow_the_log_format(self, workdir, capsys):
+        _write_config(workdir / "config.json", {**CRED_A, "note": "x"})
+
+        code, out, err = run_cli(
+            ["--show-config", "--format", "json", "--log-level", "DEBUG", "--log-format", "json"], capsys
+        )
+
+        records = _records(err)
+        assert code == 0
+        assert_matches_schema(json.loads(out), "config-check-v1")
+        assert any(
+            record["level"] == "DEBUG" and record["message"] == "Ignoring unknown key 'note' in config.json"
+            for record in records
+        )
+
+    def test_without_log_level_debug_there_is_no_debug_line(self, workdir, capsys):
+        _write_config(workdir / "config.json", {**CRED_A, "note": "x"})
+
+        code, _out, err = run_cli(["--show-config"], capsys)
+
+        assert code == 0
+        assert err == ""
+
+    def test_a_second_check_does_not_print_each_line_twice(self, workdir, capsys):
+        _write_config(workdir / "config.json", {**CRED_A, "note": "x"})
+
+        show_config_module.show_config("config.json", debug_lines=True)
+        capsys.readouterr()
+        show_config_module.show_config("config.json", debug_lines=True)
+
+        assert capsys.readouterr().err.count("Ignoring unknown key 'note'") == 1
+
+
+class TestNoticeOnlyWhereACredentialIsLookedUp:
+    def test_a_profile_command_gives_no_notice(self, workdir, capsys, monkeypatch):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        _write_config(_profile_folder("staging") / "config.json", CRED_B)
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+        path = _write_config(workdir / "other.json", CRED_B)
+
+        code, out, err = run_cli(["--profile-show", "staging", "--config-file", str(path)], capsys)
+
+        assert code == 0
+        assert "staging" in out
+        assert "Notice [" not in err
+
+    def test_the_profile_list_gives_no_notice(self, workdir, capsys, monkeypatch):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+
+        code, _out, err = run_cli(["--profile-list", "--config-file", "other.json"], capsys)
+
+        assert code == 0
+        assert "Notice [" not in err
+
+    def test_a_snapshot_listing_gives_no_notice(self, workdir, capsys, monkeypatch):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+
+        _code, _out, err = run_cli(["--list-snapshots", "--config-file", "other.json"], capsys)
+
+        assert "Notice [" not in err
+
+    def test_a_command_that_looks_up_the_credential_still_gives_the_notice(self, workdir, capsys, monkeypatch):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+        path = _write_config(workdir / "other.json", CRED_B)
+
+        code, _out, err = run_cli(["--config", str(path), "--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert err.count("Notice [profile_and_config_both_given]") == 1
