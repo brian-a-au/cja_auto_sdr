@@ -280,7 +280,7 @@ SCOPES=your_scopes_from_developer_console
 # LOG_LEVEL=DEBUG
 ```
 
-The tool looks for `.env` in the working folder first and then in each parent folder, and it uses the first file that it finds. It loads the values into the environment, and a variable that is already set keeps its value. To stop the tool from reading any `.env` file, set `PYTHON_DOTENV_DISABLED=1`.
+The tool looks for `.env` in the working folder first and then in each parent folder, and it uses the first file that it finds. It loads the values into the environment, and a variable that is already set keeps its value. To stop the tool from reading any `.env` file, set `PYTHON_DOTENV_DISABLED=1`. The tool then does not open the file, and `--show-config` does not list it.
 
 ---
 
@@ -476,12 +476,12 @@ A warning is also one line on stderr:
 
 | Warning | When it is printed |
 |---------|--------------------|
-| `file_readable_by_others` | The group or other users can read a credential file that the tool reads. Run `chmod 600` on the file. The check is skipped on Windows |
+| `file_readable_by_others` | The group or other users can read a credential file that the tool reads. This covers a `.env` file that set a credential variable of the run. Run `chmod 600` on the file. The check is skipped on Windows |
 | `upper_case_key` | A JSON file holds a credential key in upper case, e.g., `ORG_ID`. File keys are lower case, so the key was not read |
 
 With `--log-format json`, which `--agent-mode` sets, a notice or a warning is not a plain text line. It is a JSON log record on stderr with the level `WARNING` and the logger `cja_auto_sdr.credentials`. The text is in `message`, the code is in `code`, and `kind` is `notice` or `warning`. `--log-level` does not hide these records.
 
-A key that the tool does not know is ignored. With `--log-level DEBUG`, one log line names each such key.
+A key that the tool does not know is ignored. With `--log-level DEBUG`, one log line names each such key. `--show-config --log-level DEBUG` prints these lines on stderr. The discovery commands and the profile commands do not print debug lines.
 
 ---
 
