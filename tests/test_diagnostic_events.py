@@ -218,6 +218,42 @@ class TestDiagnosticRedaction:
         record = json.loads(buf.getvalue().strip())
         assert record["client_secret"] == "[REDACTED]"
 
+    def test_sensitive_field_masked_in_text_without_handler_filter(self):
+        # A handler that has no SensitiveDataFilter, e.g. one a library user adds.
+        buf = io.StringIO()
+        handler = logging.StreamHandler(buf)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger = _make_logger(handler)
+        emit_diagnostic(logger, "ev", "cat", client_secret="fake-diag-value", detail="Bearer fake.diag.value")  # noqa: S106
+        output = buf.getvalue().strip()
+        assert "fake-diag-value" not in output
+        assert "fake.diag.value" not in output
+        assert output == "[DIAG] ev: client_secret=[REDACTED], detail=Bearer [REDACTED]"
+
+    def test_sensitive_field_with_spaces_fully_masked_in_text(self):
+        # The text filter stops a key=value match at the first space, so the
+        # value must be masked before the message is built.
+        buf = io.StringIO()
+        logger = _make_logger(_text_handler(buf))
+        emit_diagnostic(logger, "ev", "cat", client_secret="fake first part, fake second part")  # noqa: S106
+        output = buf.getvalue().strip()
+        assert "fake" not in output
+        assert output == "[DIAG] ev: client_secret=[REDACTED]"
+
+    def test_sensitive_field_masked_on_record_without_handler_filter(self):
+        records: list[logging.LogRecord] = []
+
+        class _ListHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                records.append(record)
+
+        logger = _make_logger(_ListHandler())
+        emit_diagnostic(logger, "ev", "cat", access_token="fake-diag-value", config={"password": "fake-pw"})  # noqa: S106
+        assert len(records) == 1
+        assert records[0].access_token == "[REDACTED]"
+        assert records[0].config == {"password": "[REDACTED]"}
+        assert "fake" not in records[0].getMessage()
+
 
 # ---------------------------------------------------------------------------
 # Effective log level / quiet suppression
