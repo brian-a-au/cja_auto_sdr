@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from cja_auto_sdr.api import sign_in as sign_in_module
 from cja_auto_sdr.api.client import _normalize_dataview_listing_payload_or_raise
 from cja_auto_sdr.api.dataview_listing import list_data_views
@@ -33,12 +35,18 @@ from cja_auto_sdr.core.credential_notices import (
     STRICT_LOOKUP_RELEASE,
     TOOL_NAME,
     emit_notice,
+    emit_warning,
     make_private_dirs,
     mask_client_id,
     note_file_keys,
     warn_if_readable_by_others,
 )
-from cja_auto_sdr.core.credentials import filter_credentials, normalize_credential_field
+from cja_auto_sdr.core.credentials import (
+    credential_file_problem,
+    file_unreadable_message,
+    filter_credentials,
+    normalize_credential_field,
+)
 from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
 from cja_auto_sdr.core.exceptions import (
     ProfileConfigError,
@@ -228,6 +236,23 @@ def load_profile_dotenv(profile_path: Path) -> dict[str, str] | None:
     return filtered_credentials or None
 
 
+def profile_config_problem(profile_path: Path) -> str | None:
+    """Say why the profile's ``config.json`` cannot be used, or None when it is absent or usable."""
+    config_file = profile_path / "config.json"
+    if not os.path.lexists(config_file):
+        return None
+    return credential_file_problem(config_file)
+
+
+def profile_config_not_read_message(profile_path: Path, problem: str) -> str:
+    """Return the warning text for a ``config.json`` that cannot be used beside a ``.env`` that is used."""
+    return (
+        f"{profile_path / 'config.json'} {problem}, so this run does not read it. "
+        f"It uses the .env file in the same profile folder ({profile_path / '.env'}). "
+        "Fix config.json or remove it."
+    )
+
+
 def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[str, str] | None:
     """Load and merge credentials from ``config.json`` and ``.env``."""
     generator = _generator_module()
@@ -258,6 +283,21 @@ def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[
     env_credentials = generator.load_profile_dotenv(profile_path)
     if env_credentials:
         credentials.update({key: value for key, value in env_credentials.items() if value})
+
+    config_problem = profile_config_problem(profile_path)
+    if config_problem and not env_credentials:
+        raise ProfileConfigError(
+            f"Profile '{profile_name}' cannot be used",
+            profile_name=profile_name,
+            details=file_unreadable_message(profile_path / "config.json", config_problem),
+        )
+    if config_problem:
+        # This release keeps using the profile's .env file, as before, and says so.
+        emit_warning(
+            "profile_config_not_read",
+            profile_config_not_read_message(profile_path, config_problem),
+            dedupe_key=str(profile_path / "config.json"),
+        )
 
     if not credentials:
         raise ProfileConfigError(
@@ -796,10 +836,43 @@ def _product_check_failed_message(status: int | None) -> str:
     )
 
 
+# cjapy raises a plain Exception with this text when the sign-in service gives no token.
+_CJAPY_MISSING_FIELDS_TEXT = "OAuth response missing required fields. Response: "
+_SIGN_IN_AGAIN_FAILED = "Sign-in worked, but the tool could not sign in again for the data views call"
+
+
+def _sign_in_again_failure(exc: Exception, credentials: Mapping[str, Any]) -> tuple[str, str]:
+    """Return the code and the message when cjapy's own sign-in fails in the product step.
+
+    cjapy asks the sign-in service for a token of its own when the tool creates the
+    client. The first sign-in worked, so a failed second one does not show that
+    access is missing. ``unreachable`` means that no answer came, as at sign-in.
+    Every other failure is ``product_check_failed``. cjapy does not give the HTTP
+    status of the answer, so the message gives Adobe's answer as cjapy saw it.
+    """
+    if isinstance(exc, (requests.RequestException, OSError)) and not isinstance(exc, ValueError):
+        error_text = _without_credential_values(str(exc) or type(exc).__name__, credentials)[:MESSAGE_LIMIT]
+        return "unreachable", (
+            f"{_SIGN_IN_AGAIN_FAILED}, because no answer came from Adobe's sign-in service ({error_text}). "
+            "Check the network and the proxy, then try again."
+        )
+    if isinstance(exc, ValueError):
+        # requests raises a ValueError when the answer is not JSON.
+        reason = "Adobe's sign-in service gave an answer that the tool could not read."
+    else:
+        text = str(exc)
+        text = text.removeprefix(_CJAPY_MISSING_FIELDS_TEXT)
+        adobe = _without_credential_values(text, credentials)[:MESSAGE_LIMIT]
+        reason = f"Adobe's sign-in service gave no token. Its answer: {adobe}"
+    return "product_check_failed", f"{_SIGN_IN_AGAIN_FAILED}. {reason} Wait a few minutes and try again."
+
+
 def _product_access_failure(
     exc: Exception,
     credentials: Mapping[str, Any] | None = None,
     answer: _ProductAnswer | None = None,
+    *,
+    sign_in_again: bool = False,
 ) -> tuple[str, str]:
     """Return the code and the message for a failed product call of the live test.
 
@@ -810,7 +883,10 @@ def _product_access_failure(
 
     The message can hold the text of an exception, so the secret, tokens and the
     full client ID are taken out of it before it is cut to the limit.
+    With *sign_in_again*, the error came while cjapy signed in again.
     """
+    if sign_in_again:
+        return _sign_in_again_failure(exc, credentials or {})
     status = _http_status_of(exc, answer)
     if status in _NO_ACCESS_STATUSES:
         return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE
@@ -844,6 +920,8 @@ def _profile_load_problem_code(profile_name: str, exc: Exception) -> str:
         return "profile_not_found"
     if not validate_profile_name(profile_name)[0]:
         return "invalid_profile_name"
+    if profile_config_problem(get_profile_path(profile_name)):
+        return "file_unreadable"
     return "no_credential"
 
 
@@ -929,17 +1007,19 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     say("4. Asking Customer Journey Analytics for the data views (getDataViews)...")
 
     answer = _ProductAnswer()
+    # True while cjapy creates its client, because cjapy then signs in again on its own.
+    signing_in_again = False
 
     def _print_profile_test_failure(exc: Exception) -> bool:
         """Render a controlled product-call failure with optional remediation hint."""
-        code, message = _product_access_failure(exc, credentials, answer)
+        code, message = _product_access_failure(exc, credentials, answer, sign_in_again=signing_in_again)
         result["product_access"] = {"ok": False, "code": code, "message": message}
         print(ConsoleColors.error(f"   Data views: FAILED ({code})"), file=sys.stderr)
         print(ConsoleColors.error(f"   {message}"), file=sys.stderr)
         print(file=sys.stderr)
         print(ConsoleColors.error("Profile test: FAILED"), file=sys.stderr)
         print(file=sys.stderr)
-        if code == "product_check_failed":
+        if code == "product_check_failed" or signing_in_again:
             # The answer says nothing about access, so the hints about access do not apply.
             return finish(False)
 
@@ -957,7 +1037,9 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
 
     try:
         generator._config_from_env(credentials, logger)
+        signing_in_again = True
         cja = generator.cjapy.CJA()
+        signing_in_again = False
         answer = _watch_product_answers(cja)
         dataviews = list_data_views(cja, logger)
         normalized_dataviews = (

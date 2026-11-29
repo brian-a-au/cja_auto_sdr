@@ -745,7 +745,8 @@ class TestTestProfile:
         assert result is False
         mock_config_from_env.assert_called_once()
         captured = capsys.readouterr()
-        assert "FAILED" in captured.err
+        assert "FAILED (unreachable)" in captured.err
+        assert "could not sign in again" in captured.err
         assert "invalid credentials" in captured.err
 
     def test_profile_test_uses_in_memory_config_path(self, tmp_path):

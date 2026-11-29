@@ -23,8 +23,8 @@
     },
     "sign_in_failed": {
       "result": "sign_in",
-      "meaning": "Sign-in failed for a reason the tool cannot name. The message holds Adobe's own text.",
-      "fix": "Read the message, then check the credential in the Adobe Developer Console."
+      "meaning": "Sign-in failed, and the answer names no fault that the tool can detect. This covers an error that the tool does not know, and HTTP 429 or a 5xx status that is still there after the tool's tries. The message holds Adobe's own text and names the HTTP status.",
+      "fix": "Read the message. For HTTP 429 or a 5xx status, wait a few minutes and try again, because the credential may be right. Otherwise check the credential in the Adobe Developer Console."
     },
     "no_product_access": {
       "result": "product_access",
@@ -46,13 +46,14 @@
     "no_credential": "No source gave a credential. The message names the ways to give one.",
     "partial_source": "A source had some of the four fields and not all of them. The message names the missing fields.",
     "profile_not_found": "The named profile does not exist.",
+    "file_unreadable": "A file that the lookup reads cannot be used. The file does not exist, is not valid JSON, or does not hold one JSON object. The message names the file and the problem.",
     "invalid_profile_name": "The profile name breaks rule L1.4.",
     "profile_and_config_both_given": "A profile and a config file were both given.",
     "variable_forms_differ": "The AHD_ names and the plain names are both set with different values."
   },
   "notices": {
     "dotenv_and_config_differ": "The .env file and the config file in one folder hold different complete credentials.",
-    "partial_source_skipped": "A source had some of the four fields and was skipped. The notice names the missing fields.",
+    "partial_source_skipped": "A source had some of the four fields and not all of them. This release skips the source, or uses it without the missing fields. The notice names the missing fields.",
     "mixed_sources": "The four fields came from more than one source.",
     "profile_and_config_both_given": "A profile and a config file were both given.",
     "profile_variable_not_used": "The profile variable is set and this release does not read it.",
@@ -63,7 +64,6 @@
   },
   "warnings": {
     "file_readable_by_others": "A credential file can be read by the group or by other users.",
-    "unknown_key": "A file holds a key the tool does not know. This is a debug line.",
-    "upper_case_key": "A file holds a credential key in upper case, and the key was not read."
+    "unknown_key": "A file holds a key the tool does not know. This is a debug line. In a file that also holds settings of the tool that are not credential fields, it can be a warning. Rule L2.1 says when."
   }
 }

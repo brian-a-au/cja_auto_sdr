@@ -202,6 +202,33 @@
           "partial_source_skipped"
         ]
       }
+    },
+    {
+      "id": "partial-009",
+      "level": 2,
+      "rule": "L2.4",
+      "until_rule": "L3.2",
+      "title": "Until Level 3 applies, a source without scopes is a partial source that gives a notice",
+      "given": {
+        "sources": {
+          "environment": {
+            "credential": "A",
+            "omit": [
+              "scopes"
+            ]
+          },
+          "default_config": {
+            "credential": "B"
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "notice": "partial_source_skipped",
+        "missing": [
+          "scopes"
+        ]
+      }
     }
   ]
 }

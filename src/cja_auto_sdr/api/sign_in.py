@@ -28,6 +28,7 @@ __all__ = [
     "IMS_SIGN_IN_URL",
     "NO_PRODUCT_ACCESS_MESSAGE",
     "SignInResult",
+    "adobe_text",
     "post_token_request",
     "request_token",
 ]
@@ -92,14 +93,36 @@ def post_token_request(fields: Mapping[str, str]) -> tuple[int, Any]:
     return response.status_code, body
 
 
-def _adobe_message(description: str, error: str, status: int, client_id: str, client_credential: str) -> str:
-    """Return Adobe's own message, cut to the limit, with no secret and no full client ID."""
-    text = description or error or f"Adobe answered HTTP {status}."
+def adobe_text(text: str, client_id: str, client_credential: str) -> str:
+    """Return a text from Adobe with no secret and no full client ID, cut to the limit.
+
+    The secret is removed first, so no part of it is left at the cut.
+    """
     if client_credential:
         text = text.replace(client_credential, HIDDEN_VALUE_DISPLAY)
     if client_id:
         text = text.replace(client_id, mask_client_id(client_id))
     return text[:MESSAGE_LIMIT]
+
+
+def _status_may_pass(status: int) -> bool:
+    """HTTP 429 and the 5xx statuses can come from Adobe while the credential is right."""
+    return status == 429 or status >= 500
+
+
+def _sign_in_failed_message(answer: Mapping[str, Any], status: int, client_id: str, client_credential: str) -> str:
+    """Return the message of ``sign_in_failed``: the HTTP status, a hint, and Adobe's own text.
+
+    Only Adobe's own text is cut to the limit. The words of the tool around it do not count.
+    """
+    message = f"Adobe's sign-in service answered HTTP {status}."
+    if _status_may_pass(status):
+        message += " The cause can be at Adobe, and the credential may be right. Wait a few minutes and try again."
+    words = answer.get("error_description") or answer.get("error") or answer.get("message") or ""
+    text = adobe_text(str(words), client_id, client_credential)
+    if text:
+        message += f" Adobe's message: {text}"
+    return message
 
 
 def request_token(credentials: Mapping[str, Any]) -> SignInResult:
@@ -134,6 +157,13 @@ def request_token(credentials: Mapping[str, Any]) -> SignInResult:
 
     error = str(answer.get("error") or "")
     description = str(answer.get("error_description") or "")
+    if _status_may_pass(status):
+        # HTTP 429 or a 5xx says nothing about the credential, whatever the body holds.
+        return SignInResult(
+            False,
+            "sign_in_failed",
+            _sign_in_failed_message(answer, status, client_id, client_credential),
+        )
     if error == "invalid_client" and "secret" in description:
         return SignInResult(False, "bad_secret", _MESSAGES["bad_secret"])
     if error == "invalid_client":
@@ -143,5 +173,5 @@ def request_token(credentials: Mapping[str, Any]) -> SignInResult:
     return SignInResult(
         False,
         "sign_in_failed",
-        _adobe_message(description, error, status, client_id, client_credential),
+        _sign_in_failed_message(answer, status, client_id, client_credential),
     )

@@ -17,6 +17,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -95,6 +96,8 @@ def schema_errors(instance: Any, schema: dict[str, Any], where: str = "$") -> li
         errors.append(f"{where}: expected {schema['const']!r}")
     if "enum" in schema and instance not in schema["enum"]:
         errors.append(f"{where}: {instance!r} is not one of {schema['enum']}")
+    if "pattern" in schema and isinstance(instance, str) and not re.search(schema["pattern"], instance):
+        errors.append(f"{where}: {instance!r} does not match {schema['pattern']!r}")
     if "type" in schema:
         names = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         if not any(isinstance(instance, _JSON_TYPES[name]) for name in names):
@@ -147,15 +150,25 @@ def _credential(spec: dict[str, Any]) -> dict[str, str]:
     return fields
 
 
+# The text of a file source that cannot be used, for each word of the source key "file".
+_UNUSABLE_FILE_TEXT = {"not_json": '{"org_id": ', "not_an_object": "[]"}
+
+
 def _write_json_file(path: Path, spec: dict[str, Any]) -> None:
-    payload = {**_credential(spec), **spec.get("extra_keys", {})}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload), encoding="utf-8")
+    kind = spec.get("file")
+    if kind == "missing":
+        # The tool is given the path, but no file is there.
+        return
+    if kind is not None and kind not in _UNUSABLE_FILE_TEXT:
+        raise AssertionError(f"The adapter does not know the file word {kind!r}")
+    payload = {**_credential(spec), **spec.get("extra_keys", {})}
+    path.write_text(_UNUSABLE_FILE_TEXT.get(kind) or json.dumps(payload), encoding="utf-8")
     path.chmod(int(spec.get("file_mode", "0600"), 8))
 
 
 def _write_profile(home: Path, spec: dict[str, Any]) -> None:
-    if "credential" in spec:
+    if "credential" in spec or "file" in spec:
         _write_json_file(home / ".cja" / "orgs" / spec["name"] / "config.json", spec)
 
 
@@ -380,7 +393,8 @@ def run_config_check_case(case: dict[str, Any], tmp_path, monkeypatch, capsys, c
     if "notice_one_of" in expect:
         assert set(expect["notice_one_of"]) & set(notices), list(notices)
     if expect.get("debug") == "unknown_key":
-        unknown = list(given["sources"]["default_config"]["extra_keys"])
+        unknown = [key for spec in given["sources"].values() for key in spec.get("extra_keys", {})]
+        assert unknown, "the case names no unknown key"
         debug_lines = [record.getMessage() for record in caplog.records if record.levelno == logging.DEBUG]
         for key in unknown:
             assert any(f"unknown key '{key}'" in line for line in debug_lines), debug_lines
@@ -595,3 +609,10 @@ def test_schema_check_rejects_a_wrong_shape():
     assert "$.credential.secret_set: expected type" in errors
     assert "must not have the keys ['secret']" in errors
     assert "$.sources[0].kind" in errors
+
+
+def test_schema_check_rejects_a_rule_that_is_not_a_bare_rule_id():
+    schema = _load_json(CASES_DIR / "known-differences-v1.schema.json")
+    wrong = {**KNOWN_DIFFERENCES, "not_applicable": [{"rule": "L2.2 (AHD_ names)", "reason": "x"}]}
+    errors = "\n".join(schema_errors(wrong, schema))
+    assert "$.not_applicable[0].rule: 'L2.2 (AHD_ names)' does not match" in errors
