@@ -1,6 +1,6 @@
 name: "cja_auto_sdr CodeQL configuration"
 
-# Turn off four queries from the security-and-quality suite.
+# Turn off three queries from the security-and-quality suite.
 #
 # py/cyclic-import flags modules that import each other, as aa_auto_sdr does.
 # This package has many such pairs, e.g., generator.py and the modules under
@@ -15,12 +15,6 @@ name: "cja_auto_sdr CodeQL configuration"
 # in every __all__ under src/ was checked to resolve with getattr, and
 # tests/test_lazy_forwarding.py tests the helper and many of these modules.
 #
-# py/catch-base-exception flags "except BaseException" blocks that do not raise
-# again. The only such block, in api/fetch.py, runs on a background thread and
-# hands every exception to a Future, as concurrent.futures does. Catching less
-# would leave the Future unfinished, and raising again would print a traceback
-# from the thread. Ruff rule E722 still reports a bare "except:".
-#
 # py/import-and-import-from flags a module that is imported both with
 # "import x" and with "from x import y". The tests do this on purpose in many
 # places. They import names from a module and also import the module itself, so
@@ -34,7 +28,5 @@ query-filters:
       id: py/cyclic-import
   - exclude:
       id: py/undefined-export
-  - exclude:
-      id: py/catch-base-exception
   - exclude:
       id: py/import-and-import-from
