@@ -69,6 +69,18 @@ class _CliArgumentParser(argparse.ArgumentParser):
         return None
 
 
+class _ProfileFlagAction(argparse.Action):
+    """Store the profile name and record that the option was given on the command line.
+
+    The default of --profile is the CJA_PROFILE variable, so the value alone does
+    not say where the name came from. ``profile_given`` does.
+    """
+
+    def __call__(self, _parser, namespace, values, _option_string=None):
+        setattr(namespace, self.dest, values)
+        namespace.profile_given = True
+
+
 def _apply_agent_mode_defaults(
     args: argparse.Namespace,
     argv: list[str] | None,
@@ -393,9 +405,11 @@ Requirements:
 
     parser.add_argument(
         "--config-file",
+        "--config",
+        dest="config_file",
         type=str,
         default="config.json",
-        help="Path to CJA configuration file (default: config.json)",
+        help="Path to CJA configuration file (default: config.json). --config is a second name for this option",
     )
 
     parser.add_argument(
@@ -644,6 +658,13 @@ Requirements:
         "--validate-config",
         action="store_true",
         help="Validate configuration and API connectivity without processing any data views",
+    )
+
+    parser.add_argument(
+        "--show-config",
+        action="store_true",
+        help="Show where the credential comes from, without an API call: every source that holds a value, "
+        "the path of each file, the masked client ID, and any notices. Use --format json for JSON output",
     )
 
     parser.add_argument(
@@ -979,9 +1000,11 @@ Requirements:
         "Manage organization/credential profiles stored in ~/.cja/orgs/",
     )
 
+    parser.set_defaults(profile_given=False)
     profile_group.add_argument(
         "--profile",
         "-p",
+        action=_ProfileFlagAction,
         type=str,
         metavar="NAME",
         default=os.environ.get("CJA_PROFILE"),
@@ -996,7 +1019,8 @@ Requirements:
         "--profile-test",
         type=str,
         metavar="NAME",
-        help="Test profile credentials and API connectivity",
+        help="Test a profile against Adobe. Reports sign-in and the data views call separately. "
+        "Use --format json for JSON output",
     )
 
     profile_group.add_argument(

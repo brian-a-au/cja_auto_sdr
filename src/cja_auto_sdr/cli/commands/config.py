@@ -12,6 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY, MIN_PYTHON_VERSION
+from cja_auto_sdr.core.credential_notices import (
+    mask_client_id,
+    note_file_keys,
+    warn_if_dotenv_readable_by_others,
+    warn_if_readable_by_others,
+)
 
 __all__ = [
     "_check_output_dir_access",
@@ -134,7 +140,14 @@ def _read_config_status_file(config_file: str, logger: logging.Logger) -> tuple[
     if not isinstance(payload, dict):
         return None, f"{config_file} must contain a JSON object"
 
+    _note_config_file(payload, config_file, logger)
     return payload, None
+
+
+def _note_config_file(payload: dict[str, Any], config_file: str, logger: logging.Logger) -> None:
+    """Print the warnings that a real run prints for this config file."""
+    warn_if_readable_by_others(config_file)
+    note_file_keys(payload, config_file, logger)
 
 
 def show_config_status(config_file: str = "config.json", profile: str | None = None, output_json: bool = False) -> bool:
@@ -182,6 +195,7 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
     if not config_source:
         env_credentials = generator.load_credentials_from_env()
         if env_credentials and generator.validate_env_credentials(env_credentials, logger):
+            warn_if_dotenv_readable_by_others()
             config_source = "Environment variables"
             config_source_type = "environment"
             config_data = env_credentials
@@ -215,11 +229,7 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
                 # No part of the secret is shown, in the text or in the JSON.
                 display_value = HIDDEN_VALUE_DISPLAY
             elif sensitive:
-                if isinstance(value, str) and len(value) > 8:
-                    masked = value[:4] + "*" * (len(value) - 8) + value[-4:]
-                else:
-                    masked = "****"
-                display_value = masked
+                display_value = mask_client_id(value)
             else:
                 display_value = value
             credentials_info[key] = {"value": display_value, "set": True, "required": required}
@@ -338,7 +348,7 @@ def validate_config_only(
                 if field_name == "secret":
                     masked = HIDDEN_VALUE_DISPLAY
                 elif field_name == "client_id":
-                    masked = value[:4] + "****" + value[-4:] if len(value) > 8 else "****"
+                    masked = mask_client_id(value)
                 else:
                     masked = value
                 print(generator.ConsoleColors.success(f"    \u2713 {field_name}: {masked}"))
@@ -381,7 +391,9 @@ def validate_config_only(
 
     print()
     print("[2/5] Checking dependencies...")
-    for pkg in generator._CORE_DEPENDENCIES:
+    # python-dotenv is required too. It is not in _CORE_DEPENDENCIES, which also names
+    # the packages of the run summary, so that the run summary keeps its keys.
+    for pkg in (*generator._CORE_DEPENDENCIES, "python-dotenv"):
         try:
             ver = importlib.metadata.version(pkg)
             print(generator.ConsoleColors.success(f"  \u2713 {pkg} {ver}"))
@@ -395,7 +407,6 @@ def validate_config_only(
     for pkg, purpose in (
         ("scipy", "for --org-report clustering"),
         ("argcomplete", "for shell tab-completion"),
-        ("python-dotenv", "for .env file loading"),
     ):
         try:
             ver = importlib.metadata.version(pkg)
@@ -441,6 +452,7 @@ def validate_config_only(
         if env_credentials:
             print(generator.ConsoleColors.success("  \u2713 Environment variables detected"))
             if generator.validate_env_credentials(env_credentials, logger):
+                warn_if_dotenv_readable_by_others()
                 if display_credentials(env_credentials, "Environment variables"):
                     active_credentials = env_credentials
                     credential_source = "env"
@@ -464,6 +476,8 @@ def validate_config_only(
                 with open(config_file, encoding="utf-8") as f:
                     config = json.load(f)
                 print(generator.ConsoleColors.success("  \u2713 Config file is valid JSON"))
+                if isinstance(config, dict):
+                    _note_config_file(config, config_file, logger)
                 if not isinstance(config, dict):
                     print(generator.ConsoleColors.error("  \u2717 Config file must contain a JSON object"))
                     all_passed = False
