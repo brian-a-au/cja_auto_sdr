@@ -64,7 +64,7 @@ TOOL_NAME = "cja_auto_sdr"
 PRODUCT = "cja"
 
 # The release that applies the strict lookup rules of the Adobe credentials standard.
-STRICT_LOOKUP_RELEASE = "4.0"
+STRICT_LOOKUP_RELEASE = "3.15"
 
 # The four credential fields of the standard, in the order they are reported.
 STANDARD_FIELDS: tuple[str, ...] = ("org_id", "client_id", "secret", "scopes")

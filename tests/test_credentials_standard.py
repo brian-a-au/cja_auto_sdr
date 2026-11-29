@@ -796,7 +796,7 @@ class TestLookupNotices:
         assert captured.err.count("Notice [partial_source_skipped]") == 1
         assert "Missing: SECRET, SCOPES." in captured.err
         assert "reads the config file" in captured.err
-        assert "Release 4.0 will stop with an error instead." in captured.err
+        assert "Release 3.15 will stop with an error instead." in captured.err
 
     def test_the_notice_is_shown_once_for_several_lookups(self, workdir, monkeypatch, capsys):
         _set_env(monkeypatch, _without(CRED_A, "secret"))
@@ -940,7 +940,7 @@ class TestLookupNotices:
         err = capsys.readouterr().err
         assert err.count("Notice [dotenv_and_config_differ]") == 1
         assert f"This run uses the .env file ({dotenv_path})." in err
-        assert "Release 4.0 will read a .env file in the working folder only." in err
+        assert "Release 3.15 will read a .env file in the working folder only." in err
 
     def test_a_dotenv_in_the_working_folder_has_no_parent_folder_sentence(self, workdir, capsys):
         _write_dotenv(workdir, CRED_A)
@@ -1446,7 +1446,7 @@ class TestConfigCheck:
         assert report["ok"] is True
         assert report["source"]["kind"] == "flag_profile"
         assert _codes(report["notices"]) == ["profile_and_config_both_given"]
-        assert "Release 4.0 will stop with an error instead." in report["notices"][0]["message"]
+        assert "Release 3.15 will stop with an error instead." in report["notices"][0]["message"]
 
     def test_profile_variable_and_config_flag_give_a_notice(self, workdir, monkeypatch):
         _write_config(_profile_folder("prod") / "config.json", CRED_A)
@@ -1456,7 +1456,7 @@ class TestConfigCheck:
         report = build_config_check(config_file=str(path), config_file_given=True)
 
         assert report["source"]["kind"] == "profile_variable"
-        assert "Release 4.0 will use the config file instead." in report["notices"][0]["message"]
+        assert "Release 3.15 will use the config file instead." in report["notices"][0]["message"]
 
     def test_dotenv_and_config_that_differ_give_a_notice(self, workdir):
         _write_dotenv(workdir, CRED_A)
@@ -2326,7 +2326,7 @@ class TestNoticeOnlyWhereACredentialIsLookedUp:
 
 @pytest.mark.usefixtures("clean_root_logging")
 class TestDotenvValueReplaced:
-    """Until release 4.0 applies rule L3.4, a value in .env with ${NAME} is filled in, with a notice."""
+    """Until release 3.15 applies rule L3.4, a value in .env with ${NAME} is filled in, with a notice."""
 
     @pytest.fixture
     def dotenv_with_a_name(self, workdir, monkeypatch):
@@ -2341,7 +2341,7 @@ class TestDotenvValueReplaced:
         lines = [line for line in err.splitlines() if line.startswith("Notice [dotenv_value_replaced]: ")]
         assert len(lines) == 1
         assert f"{dotenv_with_a_name} holds ${{NAME}} in the value of SCOPES." in lines[0]
-        assert "Release 4.0 will read each value in .env as written." in lines[0]
+        assert "Release 3.15 will read each value in .env as written." in lines[0]
         # The run still uses the value that python-dotenv filled in.
         assert os.environ["SCOPES"] == "openid,AdobeID,additional_info.projectedProductContext"
 
