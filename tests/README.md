@@ -9,6 +9,7 @@ tests/
 ├── __init__.py                      # Test package initialization
 ├── conftest.py                      # Pytest fixtures and configuration
 ├── category_rules.py                # Shared file-based marker/category rules
+├── logging_isolation.py             # Saves and restores logging state around each test
 ├── test_api_tuning.py               # API worker auto-tuning tests
 ├── test_backwards_compat.py         # Backwards compatibility tests
 ├── test_batch_processor.py          # Batch processor tests
@@ -42,6 +43,7 @@ tests/
 ├── test_inventory_pragma_coverage.py # Inventory pragma coverage hardening tests
 ├── test_inventory_summary_cjapy_payloads.py # Inventory summary cjapy payload classification tests
 ├── test_inventory_utils.py          # Inventory utilities tests
+├── test_logging_isolation.py        # Logging state restored between tests
 ├── test_logging_optimization.py     # Logging optimization tests
 ├── test_name_resolution.py          # Data view name resolution tests
 ├── test_optimized_validation.py     # Optimized validation tests
@@ -193,7 +195,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 10,224 comprehensive tests**
+**Total: 10,231 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -202,16 +204,16 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 10,062 | 174 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 10,069 | 175 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 123 | 3 | Cross-module integration suites |
 | `e2e` | 23 | 2 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| **Primary Total** | **10,224** | **181** | **unit + integration + e2e + smoke** |
+| **Primary Total** | **10,231** | **182** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 10,062 | 174 | `-m "unit and not slow"` |
+| `test-unit` | 10,069 | 175 | `-m "unit and not slow"` |
 | `test-integration` | 146 | 5 | `-m "integration or e2e or slow"` |
 | `smoke-test` | 16 | 2 | `-m smoke` |
 
@@ -256,6 +258,7 @@ tests/
 | `test_optimized_validation.py` | 14 | Optimized data quality validation |
 | `test_name_resolution.py` | 41 | Data view name to ID resolution |
 | `test_shared_cache.py` | 30 | Shared validation cache |
+| `test_logging_isolation.py` | 7 | Logging handlers, levels and flags restored between tests |
 | `test_logging_optimization.py` | 19 | Logging performance optimizations |
 | `test_env_credentials.py` | 17 | Environment variable credentials |
 | `test_dry_run.py` | 19 | Dry-run mode functionality |
@@ -402,7 +405,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 102 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 22 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **10,224** | **Collected via pytest --collect-only** |
+| **Total** | **10,231** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
@@ -728,6 +731,7 @@ Test fixtures are defined in `conftest.py`:
 - **`large_dimensions_df`**: Large dimensions DataFrame (1000 rows) for performance testing
 - **`mock_env_credentials`**: Mock OAuth environment credentials
 - **`clean_env`**: Temporarily clears credential environment variables
+- **`restore_logging_state_after_test`** (autouse): Puts the handlers, level, `propagate` flag and `disabled` flag of every logger back to the state they had before the test. A handler that a test added is removed and closed, so a handler on a closed `capsys` stream cannot write "--- Logging error ---" in a later test
 
 ## Writing New Tests
 
@@ -860,7 +864,7 @@ the `tests/README.md` inventory tree or count table.
 - [x] Performance benchmarking tests (implemented in test_optimized_validation.py)
 - [x] Tests for output formats including Excel (test_output_formats.py)
 - [x] Tests for batch processing functionality (test_batch_processor.py)
-- [x] Comprehensive test coverage (10,224 tests total)
+- [x] Comprehensive test coverage (10,231 tests total)
 - [x] Org-wide analysis tests (test_org_report.py) - 257 tests (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
 - [x] Org-wide analysis integration tests (test_org_report_integration.py) - 46 tests (end-to-end flows, caching, filtering, governance thresholds)
 - [x] Profile management tests (test_profiles.py) - 112 tests
