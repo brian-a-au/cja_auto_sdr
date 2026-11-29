@@ -19,6 +19,22 @@ from cja_auto_sdr.org.models import (
     SimilarityPair,
 )
 from tests.category_rules import auto_test_markers_for_file
+from tests.logging_isolation import restore_logging_state, snapshot_logging_state
+
+
+@pytest.fixture(autouse=True)
+def restore_logging_state_after_test():
+    """Put the logging module back to the state it had before the test.
+
+    setup_logging() and some commands add a StreamHandler that keeps the stream
+    of the moment, e.g., the capsys stream that is closed when the test ends.
+    If that handler stayed, a later test in the same process would get
+    "--- Logging error ---" on stderr. The fixture also restores the level, the
+    propagate flag and the disabled flag of every logger.
+    """
+    saved = snapshot_logging_state()
+    yield
+    restore_logging_state(saved)
 
 
 @pytest.fixture(autouse=True)
