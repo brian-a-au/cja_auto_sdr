@@ -19,7 +19,7 @@ CJA SDR Generator — a CLI tool for generating Solution Design Reference (SDR) 
 - Package manager: **uv**
 - Build system: **hatchling** (dynamic version from `src/cja_auto_sdr/core/version.py`)
 - Entry points: `cja_auto_sdr` and `cja-auto-sdr` (both via `__main__:main`)
-- Current version: v3.13.13
+- Current version: v3.14.0
 - Tests: **10,337** across 182 files at **95% coverage gate**
 - Dependencies: cjapy, numpy, pandas, xlsxwriter, tqdm, python-dotenv, requests
 - Optional deps: scipy (clustering), argcomplete (completion), notion-client (notion). The `env` extra still lists python-dotenv so that `cja-auto-sdr[env]` installs
