@@ -179,12 +179,59 @@
           },
           "field": {
             "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "org_id",
+                "client_id",
+                "secret",
+                "scopes"
+              ]
+            },
+            "description": "For a partial source, the fields it lacks."
           }
         }
       }
     },
     "notices": {
       "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "org_id",
+                "client_id",
+                "secret",
+                "scopes"
+              ]
+            },
+            "description": "For a partial source, the fields it lacks."
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "Optional. The warnings of the run, e.g., a credential file that others can read. The codes are under warnings in the codes file of the standard.",
       "items": {
         "type": "object",
         "required": [

@@ -28,12 +28,17 @@
     },
     "no_product_access": {
       "result": "product_access",
-      "meaning": "Sign-in worked and the product gave the credential nothing.",
+      "meaning": "Sign-in worked and the product answered that the credential has no access. Rule L2.6 says which answers these are.",
       "fix": "See rule L2.6 for the fix for each product."
+    },
+    "product_check_failed": {
+      "result": "product_access",
+      "meaning": "Sign-in worked and the product answered, but the answer shows neither access nor missing access. This is HTTP 429 or a 5xx status that is still there after the tool's retries, a 4xx status other than 401 and 403, or HTTP 200 with an answer that the tool cannot read.",
+      "fix": "Read the message, wait a few minutes and try again. If the problem stays, check Adobe's status page."
     },
     "unreachable": {
       "result": "either",
-      "meaning": "The tool could not reach Adobe, or the answer did not come from Adobe.",
+      "meaning": "No answer came, e.g., the connection failed or timed out. At sign-in, it also means that the answer did not come from Adobe, e.g., HTTP 200 with no token.",
       "fix": "Check the network, the proxy and Adobe's status page, then try again."
     }
   },
@@ -53,7 +58,8 @@
     "profile_variable_not_used": "The profile variable is set and this release does not read it.",
     "plain_variables_not_used": "ORG_ID, CLIENT_ID, SECRET and SCOPES are set and this release does not read them.",
     "variable_forms_differ": "The AHD_ names and the plain names are both set with different values.",
-    "default_scopes_used": "No scopes were given, so the tool used its built-in scopes."
+    "default_scopes_used": "No scopes were given, so the tool used its built-in scopes.",
+    "dotenv_value_replaced": "A value in .env holds ${NAME} or $NAME, and this release replaces it with the value of a variable. A later release reads the value as written."
   },
   "warnings": {
     "file_readable_by_others": "A credential file can be read by the group or by other users.",

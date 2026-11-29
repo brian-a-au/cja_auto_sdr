@@ -471,6 +471,7 @@ A notice is one line on stderr. It says that release 4.0 will act differently in
 | `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error |
 | `mixed_sources` | The four fields come from two places, e.g., the environment variables and `.env`, or the two files of a profile | It will take all four fields from one source |
 | `profile_and_config_both_given` | A profile and `--config-file` are both given. This run uses the profile | `--profile` with `--config-file` will be an error. With `CJA_PROFILE`, the config file will be used |
+| `dotenv_value_replaced` | A value that the `.env` file set holds `${NAME}`, and this run replaces it with the value of the variable `NAME`, or with empty text when `NAME` is not set. The notice names the variables and the file. It never shows a value | It will read each value in `.env` as written |
 
 A warning is also one line on stderr:
 
@@ -664,7 +665,7 @@ cja_auto_sdr --profile-import client-b ./client-b.json --profile-overwrite
 `--profile-test NAME` reports two results separately, because one can pass while the other fails:
 
 - **Sign-in.** The tool asks Adobe's sign-in service for a token.
-- **Product access.** The tool makes one `getDataViews` call. This step runs only when sign-in worked.
+- **Product access.** The tool makes one `getDataViews` call. This step runs only when sign-in worked. An empty list of data views passes, because a credential with access can see no data views.
 
 A failed result has one of these codes:
 
@@ -674,8 +675,9 @@ A failed result has one of these codes:
 | `bad_secret` | Sign-in | Adobe knows the client ID and rejected the secret |
 | `scopes_rejected` | Sign-in | Adobe rejected one or more scopes |
 | `sign_in_failed` | Sign-in | Sign-in failed for another reason. The message holds Adobe's own text, cut to 200 characters |
-| `no_product_access` | Product access | Sign-in worked, but the credential cannot reach Customer Journey Analytics. Add the Customer Journey Analytics API and the Adobe Experience Platform API to the credential, and add its technical account to a CJA product profile |
-| `unreachable` | Either | The tool could not reach Adobe, or the answer did not come from Adobe |
+| `no_product_access` | Product access | Customer Journey Analytics answered HTTP 401 or 403, so the credential cannot reach it. Add the Customer Journey Analytics API and the Adobe Experience Platform API to the credential, and add its technical account to a CJA product profile |
+| `product_check_failed` | Product access | Customer Journey Analytics answered, but the answer shows neither access nor missing access. This is HTTP 429 or a 5xx status that is still there after the retries, another 4xx status, or an answer that the tool cannot read. The message names the HTTP status, or says that the tool could not read the answer. Wait a few minutes and try again |
+| `unreachable` | Either | No answer came, e.g., the connection failed. At sign-in, it also means that the answer did not come from Adobe |
 
 With `--format json`, the output has the live test shape of the Adobe credentials standard, version 1:
 

@@ -1,7 +1,7 @@
 {
   "spec": "adobe-credentials/v1",
   "area": "sign-in-codes",
-  "note": "The code for each answer from a stubbed sign-in service and a stubbed product. The answers follow what aa-health-duckdb handles today. They were not recorded from Adobe.",
+  "note": "The code for each answer from a stubbed sign-in service and a stubbed product. The sign-in answers follow what aa-health-duckdb handles. The product answers are abstract words, which cases/README.md explains. None of them was recorded from Adobe.",
   "cases": [
     {
       "id": "signin-001",
@@ -243,6 +243,118 @@
         "product_access": {
           "ok": false,
           "code": "unreachable"
+        }
+      }
+    },
+    {
+      "id": "signin-011",
+      "level": 2,
+      "rule": "L2.5",
+      "title": "Sign-in works and the product answers HTTP 429 on every try",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 200,
+          "body": {
+            "access_token": "stub-token",
+            "expires_in": 86399
+          }
+        },
+        "product_answer": "rate_limited"
+      },
+      "expect": {
+        "sign_in": {
+          "ok": true,
+          "code": null
+        },
+        "product_access": {
+          "ok": false,
+          "code": "product_check_failed"
+        }
+      }
+    },
+    {
+      "id": "signin-012",
+      "level": 2,
+      "rule": "L2.5",
+      "title": "Sign-in works and the product answers HTTP 503 on every try",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 200,
+          "body": {
+            "access_token": "stub-token",
+            "expires_in": 86399
+          }
+        },
+        "product_answer": "server_error"
+      },
+      "expect": {
+        "sign_in": {
+          "ok": true,
+          "code": null
+        },
+        "product_access": {
+          "ok": false,
+          "code": "product_check_failed"
+        }
+      }
+    },
+    {
+      "id": "signin-013",
+      "level": 2,
+      "rule": "L2.5",
+      "title": "Sign-in works and the product answers HTTP 200 with a body that is not JSON",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 200,
+          "body": {
+            "access_token": "stub-token",
+            "expires_in": 86399
+          }
+        },
+        "product_answer": "unreadable"
+      },
+      "expect": {
+        "sign_in": {
+          "ok": true,
+          "code": null
+        },
+        "product_access": {
+          "ok": false,
+          "code": "product_check_failed"
+        }
+      }
+    },
+    {
+      "id": "signin-014",
+      "level": 2,
+      "rule": "L2.6",
+      "title": "Sign-in works and the product answers HTTP 403",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 200,
+          "body": {
+            "access_token": "stub-token",
+            "expires_in": 86399
+          }
+        },
+        "product_answer": "forbidden"
+      },
+      "expect": {
+        "sign_in": {
+          "ok": true,
+          "code": null
+        },
+        "product_access": {
+          "ok": false,
+          "code": "no_product_access",
+          "message_contains_by_product": {
+            "aa": "Analytics product profile",
+            "cja": "CJA product profile"
+          }
         }
       }
     }

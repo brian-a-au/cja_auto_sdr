@@ -37,7 +37,9 @@ __all__ = [
     "TOOL_NAME",
     "DotenvSnapshot",
     "bootstrap_dotenv",
+    "dotenv_replaced_names",
     "dotenv_snapshot",
+    "dotenv_value_replaced_message",
     "emit_notice",
     "emit_warning",
     "environment_field_origins",
@@ -45,6 +47,7 @@ __all__ = [
     "make_private_dirs",
     "mask_client_id",
     "note_file_keys",
+    "notice_dotenv_values_replaced",
     "record_dotenv_load",
     "reset_credential_notice_state",
     "set_json_log_lines",
@@ -475,6 +478,51 @@ def environment_field_origins(snapshot: DotenvSnapshot | None = None) -> dict[st
             continue
         origins[name] = "dotenv" if snapshot.supplied(variable) else "environment"
     return origins
+
+
+def dotenv_replaced_names(snapshot: DotenvSnapshot | None = None) -> list[str]:
+    """Return the variables whose value python-dotenv changed when it loaded the ``.env`` file.
+
+    python-dotenv replaces ``${NAME}`` in a value with the value of a variable, or
+    with empty text when the variable is not set. A variable counts when the file
+    set it and its value in the environment differs from the value as written.
+    """
+    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
+    if not snapshot.path:
+        return []
+    try:
+        from dotenv import dotenv_values
+
+        written = dotenv_values(snapshot.path, interpolate=False)
+    except (ImportError, OSError, ValueError):
+        return []
+    return sorted(
+        name
+        for name, value in written.items()
+        if isinstance(value, str) and snapshot.supplied(name) and os.environ.get(name) != value
+    )
+
+
+def dotenv_value_replaced_message(path: str, names: Iterable[str]) -> str:
+    """Return the notice text for values in ``.env`` that this release fills in. It names no value."""
+    return (
+        f"{path} holds ${{NAME}} in the value of {', '.join(names)}. This run replaces it with the value "
+        "of a variable, or with empty text when the variable is not set. "
+        f"Release {STRICT_LOOKUP_RELEASE} will read each value in .env as written."
+    )
+
+
+def notice_dotenv_values_replaced(snapshot: DotenvSnapshot | None = None) -> bool:
+    """Print the ``dotenv_value_replaced`` notice when the ``.env`` load filled in a value."""
+    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
+    names = dotenv_replaced_names(snapshot)
+    if not names or not snapshot.path:
+        return False
+    return emit_notice(
+        "dotenv_value_replaced",
+        dotenv_value_replaced_message(snapshot.path, names),
+        dedupe_key=f"{snapshot.path}|{','.join(names)}",
+    )
 
 
 def warn_if_dotenv_readable_by_others(snapshot: DotenvSnapshot | None = None) -> bool:

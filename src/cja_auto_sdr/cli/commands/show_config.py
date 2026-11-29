@@ -25,7 +25,9 @@ from cja_auto_sdr.core.credential_notices import (
     TOOL_NAME,
     DotenvSnapshot,
     bootstrap_dotenv,
+    dotenv_replaced_names,
     dotenv_snapshot,
+    dotenv_value_replaced_message,
     environment_field_origins,
     mask_client_id,
     note_file_keys,
@@ -332,6 +334,9 @@ class _ConfigCheck:
                 partial_environment_message(self.partial_environment, next_source=next_source),
                 missing=self.partial_environment,
             )
+        replaced = dotenv_replaced_names(self.snapshot)
+        if replaced and self.snapshot.path:
+            self._notice("dotenv_value_replaced", dotenv_value_replaced_message(self.snapshot.path, replaced))
         differ, dotenv_path = dotenv_and_config_differ(self.config_file)
         if differ and dotenv_path and self.winner:
             self._notice(

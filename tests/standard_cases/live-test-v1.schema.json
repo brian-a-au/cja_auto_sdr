@@ -76,7 +76,16 @@
             "string",
             "null"
           ],
-          "description": "A code from codes-v1.json, or null when ok."
+          "description": "A code from codes-v1.json whose result is this step or either, or null when ok.",
+          "enum": [
+            "bad_client_id",
+            "bad_secret",
+            "scopes_rejected",
+            "wrong_org",
+            "sign_in_failed",
+            "unreachable",
+            null
+          ]
         },
         "message": {
           "type": [
@@ -107,7 +116,13 @@
             "string",
             "null"
           ],
-          "description": "A code from codes-v1.json, or null when ok."
+          "description": "A code from codes-v1.json whose result is this step or either, or null when ok.",
+          "enum": [
+            "no_product_access",
+            "product_check_failed",
+            "unreachable",
+            null
+          ]
         },
         "message": {
           "type": [
@@ -117,6 +132,41 @@
         }
       },
       "description": "ok is null when sign-in failed, because the product call did not run."
+    },
+    "problems": {
+      "type": "array",
+      "description": "Optional. A problem that stopped the test before sign-in, e.g., a profile that does not exist. Both steps then have ok null. The codes are in codes-v1.json under errors.",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "org_id",
+                "client_id",
+                "secret",
+                "scopes"
+              ]
+            },
+            "description": "For a partial source, the fields it lacks."
+          }
+        }
+      }
     }
   }
 }

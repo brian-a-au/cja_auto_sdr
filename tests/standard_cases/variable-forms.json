@@ -49,6 +49,7 @@
       "id": "forms-003",
       "level": 2,
       "rule": "L2.2",
+      "until_rule": "L3.2",
       "tools": [
         "aa-health-duckdb"
       ],
