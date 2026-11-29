@@ -209,19 +209,19 @@ def _resolve_diff_input_or_exit(
         options,
         f"{role.capitalize()} name '{data_view_input}' matches {len(resolved_ids)} data views. Please select one:",
     )
-    if selected:
-        return selected
+    if not selected:
+        print(
+            generator.ConsoleColors.error(
+                f"ERROR: {role.capitalize()} name '{data_view_input}' is ambiguous - matches {len(resolved_ids)} data views:",
+            ),
+            file=sys.stderr,
+        )
+        for dv_id in resolved_ids:
+            print(f"  • {dv_id}", file=sys.stderr)
+        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
+        sys.exit(1)
 
-    print(
-        generator.ConsoleColors.error(
-            f"ERROR: {role.capitalize()} name '{data_view_input}' is ambiguous - matches {len(resolved_ids)} data views:",
-        ),
-        file=sys.stderr,
-    )
-    for dv_id in resolved_ids:
-        print(f"  • {dv_id}", file=sys.stderr)
-    print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
-    sys.exit(1)
+    return selected
 
 
 def _validate_keep_since(

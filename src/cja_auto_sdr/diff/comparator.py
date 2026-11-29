@@ -615,6 +615,7 @@ class DataViewComparator:
                 if pd.isna(value):
                     return ""
             except (TypeError, ValueError):
+                # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
                 pass
         if isinstance(value, str):
             return value.strip()

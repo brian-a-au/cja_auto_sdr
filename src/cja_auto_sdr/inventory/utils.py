@@ -160,6 +160,8 @@ def extract_short_name(full_id: Any, separator: str = "/") -> str:
         elif hasattr(is_na, "all") and bool(is_na.all()):
             return ""
     except (TypeError, ValueError):
+        # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
+        # The value is turned into text below.
         pass
 
     full_id = str(full_id).strip()
@@ -195,6 +197,8 @@ def coerce_scalar_text(value: Any) -> str:
         if isinstance(is_na, bool) and is_na:
             return ""
     except (TypeError, ValueError):
+        # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
+        # The value is turned into text below.
         pass
 
     if hasattr(value, "isoformat"):

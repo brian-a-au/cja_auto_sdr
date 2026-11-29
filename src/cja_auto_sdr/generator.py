@@ -4,14 +4,12 @@ import argparse
 import contextlib
 import csv
 import hashlib
-import html
 import importlib.metadata
 import io
 import json
 import logging
 import os
 import platform
-import re
 import shlex
 import shutil
 import subprocess
@@ -19,7 +17,6 @@ import sys
 import textwrap
 import threading
 import time
-import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
@@ -42,7 +39,6 @@ from cja_auto_sdr.api.quality_policy import (
     QUALITY_REPORT_PREFERRED_COLUMNS,
     _build_quality_report_dataframe,
     _canonical_quality_policy_key,
-    _parse_boolean_policy_flag,
     _parse_non_negative_policy_int,
     apply_quality_policy_defaults,
     count_quality_issues_by_severity,
@@ -132,24 +128,6 @@ from cja_auto_sdr.core.discovery_exceptions import (
 from cja_auto_sdr.core.discovery_exceptions import (
     iter_error_chain_nodes as _iter_error_chain_nodes_core,
 )
-from cja_auto_sdr.core.discovery_normalization import (
-    extract_owner_name as _extract_owner_name_normalized,
-)
-from cja_auto_sdr.core.discovery_normalization import (
-    extract_owner_name_from_record as _extract_owner_name_from_record_normalized,
-)
-from cja_auto_sdr.core.discovery_normalization import (
-    extract_tags as _extract_tags_normalized,
-)
-from cja_auto_sdr.core.discovery_normalization import (
-    is_missing_value as _is_missing_discovery_value,
-)
-from cja_auto_sdr.core.discovery_normalization import (
-    normalize_display_text as _normalize_display_text,
-)
-from cja_auto_sdr.core.discovery_normalization import (
-    pick_first_present_text as _pick_first_present_text,
-)
 from cja_auto_sdr.core.discovery_payloads import (
     TOLERATED_LEGACY_LOOKUP_REASONS as _TOLERATED_LEGACY_LOOKUP_REASONS,
 )
@@ -157,13 +135,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     PayloadKind as _PayloadKind,
 )
 from cja_auto_sdr.core.discovery_payloads import (
-    assess_component_payload as _assess_component_payload,
-)
-from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload as _assess_dataview_lookup_payload,
-)
-from cja_auto_sdr.core.discovery_payloads import (
-    count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.exceptions import (
     APIError,
@@ -351,7 +323,6 @@ class OutputWriter(Protocol):
         Raises:
             OutputError: If writing fails
         """
-        ...
 
 
 # Type alias for validation issues
@@ -1452,6 +1423,7 @@ def _display_data_view_name(raw: object) -> str:
         if pd.isna(raw):
             return "Unknown"
     except (TypeError, ValueError):
+        # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     try:
         text = str(raw)
@@ -2961,7 +2933,6 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
 # ==================== CONFIG VALIDATION (moved to core/config_validation.py) ====================
 # ==================== CJA CLIENT (moved to api/client.py) ====================
 from cja_auto_sdr.api.client import (
-    _bootstrap_dotenv,
     _build_cjapy_config_kwargs,
     _config_from_env,
     _describe_unexpected_probe_payload,
@@ -3173,7 +3144,6 @@ from cja_auto_sdr.api.quality import DataQualityChecker
 # - write_diff_pr_comment_output -> output.diff.pr_comment
 # - detect_breaking_changes -> output.diff.common
 # - write_diff_markdown_output -> output.diff.markdown
-# - _get_change_emoji -> output.diff.common
 # - _format_markdown_side_by_side -> output.diff.markdown
 from cja_auto_sdr.output.diff import (
     ANSIColors,
@@ -3181,7 +3151,6 @@ from cja_auto_sdr.output.diff import (
     _format_markdown_side_by_side,
     _format_side_by_side,
     _get_change_detail,
-    _get_change_emoji,
     _get_change_symbol,
     _get_colored_symbol,
     _get_inventory_change_detail,
@@ -4599,6 +4568,8 @@ def process_single_dataview(
                     else:
                         total_size += os.path.getsize(file_path)
                 except OSError:
+                    # A file whose size cannot be read is left out of the total. The
+                    # total size is only shown to the user and must not fail the run.
                     pass
 
             # Collect inventory statistics for result
@@ -4854,13 +4825,11 @@ def run_dry_run(
         print(ConsoleColors.warning("Dry-run cancelled."))
         raise
     except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
-        all_passed = False
         return _fail_dry_run_api_connection(e)
     except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
         if isinstance(e, SystemError):
             raise
         logger.debug("Unexpected dry-run API connection failure", exc_info=True)
-        all_passed = False
         return _fail_dry_run_api_connection(e)
 
     # Step 3: Validate each data view
@@ -5193,9 +5162,11 @@ def _build_data_view_cache_key(
     Includes credential context so multiple profiles/credential sources using
     the same config path do not share stale cache entries.
     """
-    config_path = str(Path(config_file).expanduser())
-    with contextlib.suppress(OSError):
-        config_path = str(Path(config_file).expanduser().resolve())
+    expanded_config_path = Path(config_file).expanduser()
+    try:
+        config_path = str(expanded_config_path.resolve())
+    except OSError:
+        config_path = str(expanded_config_path)
 
     normalized_credentials: dict[str, str] = {}
     if credentials:
@@ -5480,7 +5451,6 @@ from cja_auto_sdr.cli.commands.discovery import (
     _CALCULATED_METRICS_COMPONENT_FETCH_SPEC,
     _DIMENSIONS_COMPONENT_FETCH_SPEC,
     _METRICS_COMPONENT_FETCH_SPEC,
-    _NUMERIC_SORT_VALUE_RE,
     _SEGMENTS_COMPONENT_FETCH_SPEC,
     RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS,
     DiscoveryArgumentError,
@@ -5489,26 +5459,17 @@ from cja_auto_sdr.cli.commands.discovery import (
     OutputContractError,
     _apply_discovery_filters_and_sort,
     _approved_display,
-    _assess_dataview_lookup,
     _build_calculated_metric_display_row,
-    _build_component_list_fetcher,
-    _build_dimension_display_row,
-    _build_metric_display_row,
     _build_segment_display_row,
     _coerce_valid_dataview_lookup_payload,
-    _compile_discovery_pattern,
     _ComponentFetchSpec,
     _count_component_items_for_fetch_spec,
-    _count_component_items_for_fetch_spec_best_effort,
     _count_component_items_for_fetch_spec_with_retry,
     _emit_discovery_error,
     _emit_json_output,
-    _emit_output_contract_error,
     _extract_connections_list,
     _extract_dataset_info,
     _extract_owner_name,
-    _extract_owner_name_from_record,
-    _extract_timestamp_from_record,
     _fetch_calculated_metrics_list,
     _fetch_component_payload,
     _fetch_connections,
@@ -5516,16 +5477,10 @@ from cja_auto_sdr.cli.commands.discovery import (
     _fetch_dataview_lookup_payload,
     _fetch_dataviews,
     _fetch_describe_dataview,
-    _fetch_dimensions_list,
     _fetch_metrics_list,
-    _fetch_segments_list,
-    _format_discovery_json,
-    _format_governance_rows_for_tabular,
     _is_machine_readable_output,
     _is_missing_sort_value,
     _normalize_component_records_or_raise,
-    _normalize_component_text_fields,
-    _normalize_describe_dataview_metadata,
     _normalize_optional_component_int,
     _normalize_optional_text,
     _require_accessible_dataview,
@@ -5534,7 +5489,6 @@ from cja_auto_sdr.cli.commands.discovery import (
     _tags_display,
     _to_numeric_sort_value,
     _to_searchable_text,
-    _validate_discovery_query_inputs,
 )
 
 
@@ -8533,6 +8487,149 @@ def main():
                 )
                 if exit_code == 0:
                     raise SystemExit(1) from e
+
+
+# Names imported above only so that older code and tests can still import or
+# patch them from this module. Listing them here marks them as re-exports, so
+# linters and code scanning do not report them as unused imports. This list is
+# not the whole public surface of this module.
+__all__ = [
+    "AUTO_WORKERS_SENTINEL",
+    "CONFIG_SCHEMA",
+    "CREDENTIAL_FIELDS",
+    "DEFAULT_CACHE",
+    "DEFAULT_CACHE_SIZE",
+    "DEFAULT_CACHE_TTL",
+    "DEFAULT_LOG",
+    "DEFAULT_RETRY",
+    "DEFAULT_RETRY_CONFIG",
+    "DEFAULT_VALIDATION_WORKERS",
+    "DEFAULT_WORKERS",
+    "ENV_VAR_MAPPING",
+    "EXTENSION_TO_FORMAT",
+    "JWT_DEPRECATED_FIELDS",
+    "LOG_FILE_BACKUP_COUNT",
+    "LOG_FILE_MAX_BYTES",
+    "QUALITY_POLICY_ALLOWED_KEYS",
+    "QUALITY_REPORT_PREFERRED_COLUMNS",
+    "RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS",
+    "RETRYABLE_EXCEPTIONS",
+    "RETRYABLE_STATUS_CODES",
+    "TQDM_BAR_FORMAT",
+    "_CALCULATED_METRICS_COMPONENT_FETCH_SPEC",
+    "_CORE_DEPENDENCIES",
+    "_SEGMENTS_COMPONENT_FETCH_SPEC",
+    "ANSIColors",
+    "APIWorkerTuner",
+    "BatchConfig",
+    "CacheConfig",
+    "ChangeType",
+    "CircuitBreakerOpen",
+    "CircuitState",
+    "ComponentDiff",
+    "ComponentDistribution",
+    "ComponentInfo",
+    "ConfigValidator",
+    "CredentialLoader",
+    "DataViewCluster",
+    "DataViewComparator",
+    "DataViewSummary",
+    "DiffResult",
+    "DiffSummary",
+    "DiscoveryArgumentError",
+    "DiscoveryOutputContractError",
+    "DotenvCredentialLoader",
+    "EnvironmentCredentialLoader",
+    "InventoryItemDiff",
+    "JsonFileCredentialLoader",
+    "LogConfig",
+    "MetadataDiff",
+    "OrgReportComparisonInput",
+    "ProfileConfigError",
+    "ProfileError",
+    "ProfileNotFoundError",
+    "RetryConfig",
+    "SDRConfig",
+    "SimilarityPair",
+    "ValidationError",
+    "WorkerConfig",
+    "_apply_discovery_filters_and_sort",
+    "_approved_display",
+    "_bounded_float",
+    "_build_calculated_metric_display_row",
+    "_build_cjapy_config_kwargs",
+    "_build_quality_report_dataframe",
+    "_build_segment_display_row",
+    "_canonical_quality_policy_key",
+    "_config_from_env",
+    "_count_component_items_for_fetch_spec",
+    "_extract_connections_list",
+    "_extract_dataset_info",
+    "_extract_owner_name",
+    "_fetch_calculated_metrics_list",
+    "_fetch_component_payload",
+    "_fetch_connections",
+    "_fetch_datasets",
+    "_fetch_dataviews",
+    "_fetch_describe_dataview",
+    "_fetch_metrics_list",
+    "_flatten_recommendation_for_tabular",
+    "_format_diff_value",
+    "_format_markdown_side_by_side",
+    "_format_recommendation_context_entries",
+    "_format_side_by_side",
+    "_get_change_detail",
+    "_get_change_symbol",
+    "_get_colored_symbol",
+    "_get_credential_fields",
+    "_get_inventory_change_detail",
+    "_is_missing_sort_value",
+    "_normalize_component_records_or_raise",
+    "_normalize_optional_component_int",
+    "_normalize_optional_text",
+    "_normalize_recommendation_for_json",
+    "_normalize_recommendation_severity",
+    "_parse_non_negative_policy_int",
+    "_render_distribution_bar",
+    "_require_accessible_dataview",
+    "_resolve_dataview_name",
+    "_safe_env_number",
+    "_tags_display",
+    "_to_numeric_sort_value",
+    "_to_searchable_text",
+    "auto_detect_workers",
+    "build_diff_step_summary",
+    "detect_breaking_changes",
+    "filter_credentials",
+    "format_file_size",
+    "generate_git_commit_message",
+    "git_commit_snapshot",
+    "git_get_user_info",
+    "git_repository_state",
+    "is_git_repository",
+    "load_credentials_from_env",
+    "normalize_credential_value",
+    "normalize_quality_severity",
+    "open_file_in_default_app",
+    "parse_positive_retention_period",
+    "retry_with_backoff",
+    "save_git_friendly_snapshot",
+    "should_generate_format",
+    "tqdm",
+    "validate_config_file",
+    "validate_credentials",
+    "validate_env_credentials",
+    "write_diff_console_output",
+    "write_diff_csv_output",
+    "write_diff_excel_output",
+    "write_diff_grouped_by_field_output",
+    "write_diff_html_output",
+    "write_diff_json_output",
+    "write_diff_markdown_output",
+    "write_diff_output",
+    "write_diff_pr_comment_output",
+    "write_excel_output",
+]
 
 
 if __name__ == "__main__":

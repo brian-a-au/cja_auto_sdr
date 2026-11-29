@@ -38,9 +38,8 @@ def _build_name_resolution_result(
     include_diagnostics: bool,
 ):
     """Return either legacy 2-tuple or extended 3-tuple name-resolution output."""
-    if include_diagnostics:
-        return resolved_ids, name_to_ids_map, diagnostics
-    return resolved_ids, name_to_ids_map
+    result = (resolved_ids, name_to_ids_map, diagnostics)
+    return result if include_diagnostics else result[:2]
 
 
 def _coerce_name_resolution_result(result):
@@ -80,7 +79,6 @@ def resolve_data_view_names(
 
     if logger is None:
         logger = logging.getLogger(__name__)
-    resolution_diagnostics = generator.NameResolutionDiagnostics()
 
     match_mode = (match_mode or "exact").strip().lower()
     if match_mode not in {"exact", "insensitive", "fuzzy"}:

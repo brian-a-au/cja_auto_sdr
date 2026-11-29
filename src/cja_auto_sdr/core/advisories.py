@@ -10,6 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+# _ADVISORY_SEVERITY_ORDER is private, but advisory_builders.py and the tests
+# import it from here, so it is listed with the public names.
+__all__ = ["_ADVISORY_SEVERITY_ORDER", "AdvisoryFinding", "AdvisorySummary"]
+
 _ADVISORY_SEVERITY_ORDER = ("info", "warning", "critical")
 
 

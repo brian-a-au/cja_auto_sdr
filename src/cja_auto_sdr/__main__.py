@@ -23,6 +23,9 @@ from typing import NamedTuple
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token as _resolve_long_option_token
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
 
+# main is the entry point. _COMPLETION_SCRIPTS is read only by the tests.
+__all__ = ["_COMPLETION_SCRIPTS", "main"]
+
 _VERSION_OPTION = "--version"
 _VERSION_SHORT_OPTION = "-V"
 
@@ -450,6 +453,7 @@ def _render_completion_script(shell: str, command_name: str) -> str:
 
 
 # Backward-compatible default snippets for tests and static validation.
+# Nothing in this module reads them, so they are listed in __all__.
 _COMPLETION_SCRIPTS: dict[str, str] = {
     shell: _render_completion_script(shell, _DEFAULT_COMPLETION_COMMAND) for shell in _SUPPORTED_SHELLS
 }

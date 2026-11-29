@@ -315,7 +315,7 @@ def _is_windows_process_running(pid: int) -> bool:
     so it would send Ctrl+C to that process group. Query the process instead.
     """
     import ctypes  # Windows-only path; keep off the import-time path
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
 
     if pid > _WINDOWS_MAX_PID:
         return False
@@ -640,6 +640,8 @@ class FcntlFileLockBackend:
             assert fcntl is not None  # For type checkers.
             fcntl.flock(handle.fd, fcntl.LOCK_UN)
         except OSError:
+            # Closing the file below also releases the lock, so a failed unlock
+            # needs no action.
             pass
         finally:
             with contextlib.suppress(OSError):

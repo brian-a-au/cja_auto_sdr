@@ -80,6 +80,7 @@ def _display_name(value: object) -> str:
         if pd.isna(value):
             return ""
     except (TypeError, ValueError):
+        # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     return str(value)
 
@@ -92,6 +93,7 @@ def _format_diff_value(val: Any, truncate: bool = True, max_len: int = 30) -> st
         if pd.isna(val):
             return "(empty)"
     except (TypeError, ValueError):
+        # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     result = str(val)
     if truncate and len(result) > max_len:

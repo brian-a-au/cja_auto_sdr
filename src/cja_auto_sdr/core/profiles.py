@@ -307,11 +307,10 @@ def _read_profile_org_id(profile_path: Path) -> str | None:
                 value = data.get("org_id")
                 if value and isinstance(value, str) and value.strip():
                     org_id = value.strip()
-        except OSError:
-            pass
-        except json.JSONDecodeError:
-            pass
-        except ValueError:
+        except (OSError, ValueError):
+            # json.JSONDecodeError is a ValueError. A config.json that cannot be
+            # read or parsed gives no org_id, and the .env file below can still
+            # give one.
             pass
 
     env_credentials = generator.load_profile_dotenv(profile_path)
