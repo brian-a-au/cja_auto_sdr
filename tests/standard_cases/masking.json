@@ -57,7 +57,7 @@
       "rule": "L1.1",
       "title": "A secret that is set shows as four stars",
       "given": {
-        "secret": "fake-secret-A-not-a-credential-0001"
+        "secret": "Zq7Kx-Vw3Jy-Qp9Mz-Hv6Rk-A01"
       },
       "expect": {
         "masked": "****"

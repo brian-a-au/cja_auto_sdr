@@ -18,10 +18,12 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import cjapy
 import pytest
 import requests
 
@@ -31,7 +33,6 @@ from cja_auto_sdr.cli.commands.show_config import build_config_check
 from cja_auto_sdr.core import profiles
 from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.credential_notices import mask_client_id
-from cja_auto_sdr.core.exceptions import APIError
 from cja_auto_sdr.pipeline.models import WorkerArgs
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +52,9 @@ def _load_json(path: Path) -> Any:
 FIXTURES = _load_json(CASES_DIR / "fixtures.json")["credentials"]
 KNOWN_DIFFERENCES = _load_json(REPO_ROOT / "known-differences.json")
 EXPECTED_TO_FAIL = {case_id for item in KNOWN_DIFFERENCES["differences"] for case_id in item.get("cases", [])}
+# The Level 3 rules that the tool does not meet yet. A case with "until_rule" runs only
+# while its rule is in this set, because a tool that meets the rule has no notice to print.
+RULES_NOT_MET = {item["rule"] for item in KNOWN_DIFFERENCES["differences"]}
 
 
 def _all_cases() -> list[dict[str, Any]]:
@@ -67,6 +71,8 @@ ALL_CASES = _all_cases()
 
 def _applies(case: dict[str, Any]) -> bool:
     if "products" in case and PRODUCT not in case["products"]:
+        return False
+    if "until_rule" in case and case["until_rule"] not in RULES_NOT_MET:
         return False
     return "tools" not in case or TOOL in case["tools"]
 
@@ -161,6 +167,8 @@ def build_case(case: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.chdir(work)
     built = Built(home=home, work=work)
+    for name, value in case["given"].get("variables", {}).items():
+        monkeypatch.setenv(name, value)
 
     sources = case["given"].get("sources", {})
     for kind, spec in sources.items():
@@ -241,16 +249,9 @@ def real_lookup(built: Built) -> tuple[bool, dict[str, str] | None]:
     return success, credentials
 
 
-# The shapes of the standard put the key "secret_set" and the schema name
-# "adobe-credentials/v1/..." in the output, and the made-up secrets hold the words
-# "secret" and "-credential". Runs of 4 characters inside those two terms are
-# therefore not counted as a leak. Every other run of 4 characters is.
-_WORDS_THE_OUTPUT_NEEDS = ("secret", "adobe-credentials")
-
-
 def secret_runs(secret: str) -> set[str]:
-    runs = {secret[index : index + 4] for index in range(len(secret) - 3)}
-    return {run for run in runs if not any(run in word for word in _WORDS_THE_OUTPUT_NEEDS)}
+    """Every run of 4 characters in *secret*. None of them may appear in the output."""
+    return {secret[index : index + 4] for index in range(len(secret) - 3)}
 
 
 def assert_no_secret_in(output: str, secrets: list[str]) -> None:
@@ -410,17 +411,65 @@ def _stub_sign_in(answer: Any):
     return _post
 
 
-def _stub_product(answer: str | None) -> MagicMock:
-    cja = MagicMock()
-    if answer == "has_access":
-        cja.getDataViews.return_value = [{"id": "dv_stub", "name": "Stub"}]
-    elif answer == "no_access":
-        cja.getDataViews.side_effect = APIError("Forbidden", status_code=403, operation="getDataViews")
-    elif answer == "connection_error":
-        cja.getDataViews.side_effect = ConnectionError("stubbed connection error")
-    else:
-        cja.getDataViews.side_effect = AssertionError("the product call must not run when sign-in failed")
+# The HTTP answer of the stubbed data views endpoint for each product answer of the cases.
+# "rate_limited" and "server_error" give the same status on every try.
+_PRODUCT_HTTP_ANSWERS: dict[str, tuple[int, bytes]] = {
+    "has_access": (200, json.dumps({"content": [{"id": "dv_stub", "name": "Stub"}], "last": True}).encode()),
+    "no_access": (403, b'{"error_code": "403003", "message": "Forbidden"}'),
+    "forbidden": (403, b'{"error_code": "403003", "message": "Forbidden"}'),
+    "rate_limited": (429, b'{"error_code": "429050", "message": "Too many requests"}'),
+    "server_error": (503, b'{"error_code": "503", "message": "Service unavailable"}'),
+    "unreadable": (200, b"<html>not json</html>"),
+}
+
+
+class _StubProductTransport(requests.adapters.BaseAdapter):
+    """Answers every request with one HTTP status and body, or with a connection error. No network."""
+
+    def __init__(self, status: int | None, body: bytes = b"") -> None:
+        super().__init__()
+        self.status = status
+        self.body = body
+
+    def send(self, request, **_kwargs):
+        if self.status is None:
+            raise requests.ConnectionError("stubbed connection error")
+        response = requests.Response()
+        response.status_code = self.status
+        response._content = self.body
+        response.request = request
+        response.url = request.url
+        return response
+
+    def close(self) -> None:
+        """Nothing to close."""
+
+
+def stub_cjapy_client(status: int | None, body: bytes = b"") -> Any:
+    """A real cjapy client whose requests all get *status* and *body*. None is a connection error.
+
+    cjapy reads every answer as JSON and then its "content" key, so the tool sees
+    the same error for a 403, a 429 and a body that is not JSON, as it does with Adobe.
+    """
+    # A token that is still valid, so cjapy does not ask the sign-in service for one.
+    config = {**cjapy.config.config_object, "org_id": "stub-org", "client_id": "stub-client", "token": "stub-token"}
+    config["date_limit"] = time.time() + 3600
+    cja = cjapy.CJA(config_object=config)
+    for prefix in ("https://", "http://"):
+        cja.connector.session.mount(prefix, _StubProductTransport(status, body))
     return cja
+
+
+def _stub_product(answer: str | None) -> Any:
+    if answer is None:
+        cja = MagicMock()
+        cja.getDataViews.side_effect = AssertionError("the product call must not run when sign-in failed")
+        return cja
+    if answer == "connection_error":
+        return stub_cjapy_client(None)
+    if answer not in _PRODUCT_HTTP_ANSWERS:
+        raise AssertionError(f"The adapter does not know the product answer {answer!r}")
+    return stub_cjapy_client(*_PRODUCT_HTTP_ANSWERS[answer])
 
 
 def run_live_test_case(case: dict[str, Any], tmp_path, monkeypatch, capsys) -> None:

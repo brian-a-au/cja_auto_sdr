@@ -37,6 +37,13 @@
           },
           "reason": {
             "type": "string"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional. When only part of the rule does not apply, the shared cases that the tool skips for that part."
           }
         }
       }

@@ -636,9 +636,8 @@ class TestTestProfile:
         assert result is False
         mock_config_from_env.assert_called_once()
         captured = capsys.readouterr()
-        assert "Data views: FAILED" in captured.err
-        assert "Unexpected getDataViews() payload" in captured.err
-        assert "statusCode=500" in captured.err
+        assert "Data views: FAILED (product_check_failed)" in captured.err
+        assert "answered the data views call with HTTP 500" in captured.err
         assert "Profile test: FAILED" in captured.err
 
     def test_api_connection_failure(self, tmp_path, capsys):

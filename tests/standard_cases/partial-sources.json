@@ -153,6 +153,7 @@
       "id": "partial-007",
       "level": 2,
       "rule": "L2.4",
+      "until_rule": "L3.2",
       "title": "Until Level 3 applies, a partial source that is skipped gives a notice with the missing fields",
       "given": {
         "sources": {
@@ -179,6 +180,7 @@
       "id": "partial-008",
       "level": 2,
       "rule": "L2.4",
+      "until_rule": "L3.2",
       "title": "Until Level 3 applies, fields from more than one source give a notice",
       "given": {
         "sources": {

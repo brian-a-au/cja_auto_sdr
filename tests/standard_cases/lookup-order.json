@@ -251,6 +251,7 @@
       "id": "lookup-012",
       "level": 2,
       "rule": "L2.4",
+      "until_rule": "L3.1",
       "title": "Until Level 3 applies, different complete credentials in .env and the config file give a notice",
       "given": {
         "sources": {
@@ -265,6 +266,75 @@
       },
       "expect": {
         "notice": "dotenv_and_config_differ"
+      }
+    },
+    {
+      "id": "lookup-013",
+      "level": 3,
+      "rule": "L3.4",
+      "title": "A ${NAME} in a .env value is read as written and is not filled in from the environment",
+      "given": {
+        "sources": {
+          "dotenv": {
+            "credential": "A",
+            "override": {
+              "scopes": "openid,AdobeID,${EXTRA_SCOPE}"
+            }
+          }
+        },
+        "variables": {
+          "EXTRA_SCOPE": "additional_info.projectedProductContext"
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "source": "dotenv",
+        "scopes": "openid,AdobeID,${EXTRA_SCOPE}"
+      }
+    },
+    {
+      "id": "lookup-014",
+      "level": 3,
+      "rule": "L3.4",
+      "title": "A ${NAME} in a .env value whose variable is not set is read as written",
+      "given": {
+        "sources": {
+          "dotenv": {
+            "credential": "A",
+            "override": {
+              "scopes": "openid,AdobeID,${EXTRA_SCOPE}"
+            }
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "source": "dotenv",
+        "scopes": "openid,AdobeID,${EXTRA_SCOPE}"
+      }
+    },
+    {
+      "id": "lookup-015",
+      "level": 2,
+      "rule": "L2.4",
+      "until_rule": "L3.4",
+      "title": "Until Level 3 applies, a .env value with ${NAME} that the tool fills in gives a notice",
+      "given": {
+        "sources": {
+          "dotenv": {
+            "credential": "A",
+            "override": {
+              "scopes": "openid,AdobeID,${EXTRA_SCOPE}"
+            }
+          }
+        },
+        "variables": {
+          "EXTRA_SCOPE": "additional_info.projectedProductContext"
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "notice": "dotenv_value_replaced"
       }
     }
   ]

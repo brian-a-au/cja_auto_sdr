@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import cjapy
 import pytest
 import requests
 
@@ -41,18 +42,18 @@ from cja_auto_sdr.core.credential_notices import (
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.credentials import CredentialResolver, dotenv_and_config_differ
-from tests.test_standard_cases import assert_matches_schema, assert_no_secret_in, run_cli
+from tests.test_standard_cases import assert_matches_schema, assert_no_secret_in, run_cli, stub_cjapy_client
 
 CRED_A = {
     "org_id": "A1B2C3D4E5F6A7B8C9D0E1F2@AdobeOrg",
     "client_id": "aaaa1111bbbb2222cccc3333dddd4444",
-    "secret": "fake-secret-A-not-a-credential-0001",
+    "secret": "Zq7Kx-Vw3Jy-Qp9Mz-Hv6Rk-A01",
     "scopes": "openid,AdobeID,additional_info.projectedProductContext",
 }
 CRED_B = {
     "org_id": "B9B8B7B6B5B4B3B2B1B0BABB@AdobeOrg",
     "client_id": "bbbb5555cccc6666dddd7777eeee8888",
-    "secret": "fake-secret-B-not-a-credential-0002",
+    "secret": "Yk4Rw-Xq8Lv-Jz2Np-Gm5Tc-B02",
     "scopes": "openid,AdobeID,read_organizations",
 }
 ENV_NAMES = {"org_id": "ORG_ID", "client_id": "CLIENT_ID", "secret": "SECRET", "scopes": "SCOPES"}
@@ -1706,11 +1707,15 @@ class TestProfileAndConfigNotice:
 
 
 def _run_profile_test(capsys, *, product=None, output_format="table", name="prod"):
-    cja = MagicMock()
-    if isinstance(product, Exception):
-        cja.getDataViews.side_effect = product
+    """Run the live test. *product* is the answer of getDataViews, an error, or a cjapy client."""
+    if isinstance(product, cjapy.CJA):
+        cja = product
     else:
-        cja.getDataViews.return_value = product
+        cja = MagicMock()
+        if isinstance(product, Exception):
+            cja.getDataViews.side_effect = product
+        else:
+            cja.getDataViews.return_value = product
     with (
         patch("cja_auto_sdr.generator.cjapy") as cjapy_module,
         patch("cja_auto_sdr.generator._config_from_env"),
@@ -1838,11 +1843,16 @@ class TestProfileTest:
         assert "Data views: FAILED (no_product_access)" in err
 
     @pytest.mark.usefixtures("sign_in_ok")
-    def test_an_empty_answer_from_the_product_is_no_access(self, capsys):
-        passed, out, _err, _cja = _run_profile_test(capsys, product=KeyError("content"), output_format="json")
+    def test_an_answer_without_content_is_a_failed_check_and_not_no_access(self, capsys):
+        # cjapy raises KeyError("content") for any answer without a listing in it. That
+        # does not show whether the credential has access.
+        passed, out, err, _cja = _run_profile_test(capsys, product=KeyError("content"), output_format="json")
 
+        product_access = json.loads(out)["product_access"]
         assert passed is False
-        assert json.loads(out)["product_access"]["code"] == "no_product_access"
+        assert product_access["code"] == "product_check_failed"
+        assert "the tool could not read the answer" in product_access["message"]
+        assert "Data views: FAILED (product_check_failed)" in err
 
     @pytest.mark.usefixtures("sign_in_ok")
     def test_a_product_that_cannot_be_reached(self, capsys):
@@ -1860,6 +1870,95 @@ class TestProfileTest:
         message = json.loads(out)["product_access"]["message"]
         assert passed is False
         assert message == "The Customer Journey Analytics call failed: " + "y" * 200
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    @pytest.mark.parametrize("status", [429, 500, 503, 400, 404])
+    def test_an_http_error_other_than_401_and_403_is_a_failed_check(self, capsys, status):
+        cja = stub_cjapy_client(status, b'{"error_code": "x", "message": "stub"}')
+
+        passed, out, _err, _cja = _run_profile_test(capsys, product=cja, output_format="json")
+
+        result = json.loads(out)
+        assert passed is False
+        assert_matches_schema(result, "live-test-v1")
+        assert result["sign_in"]["ok"] is True
+        assert result["product_access"]["ok"] is False
+        assert result["product_access"]["code"] == "product_check_failed"
+        assert f"answered the data views call with HTTP {status}." in result["product_access"]["message"]
+        assert "CJA product profile" not in result["product_access"]["message"]
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_http_401_and_403_from_cjapy_are_no_access(self, capsys, status):
+        cja = stub_cjapy_client(status, b'{"error_code": "403003", "message": "Forbidden"}')
+
+        passed, out, _err, _cja = _run_profile_test(capsys, product=cja, output_format="json")
+
+        product_access = json.loads(out)["product_access"]
+        assert passed is False
+        assert product_access["code"] == "no_product_access"
+        assert "CJA product profile" in product_access["message"]
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_an_answer_that_is_not_json_is_a_failed_check(self, capsys):
+        cja = stub_cjapy_client(200, b"<html>not json</html>")
+
+        passed, out, err, _cja = _run_profile_test(capsys, product=cja)
+
+        assert passed is False
+        assert "Data views: FAILED (product_check_failed)" in err
+        assert "the tool could not read the answer" in err
+        # The hints about access do not apply to an answer that says nothing about access.
+        assert "Common issues:" not in out
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_an_empty_list_from_cjapy_is_access(self, capsys):
+        cja = stub_cjapy_client(200, b'{"content": [], "last": true}')
+
+        passed, out, _err, _cja = _run_profile_test(capsys, product=cja, output_format="json")
+
+        product_access = json.loads(out)["product_access"]
+        assert passed is True
+        assert product_access == {"ok": True, "code": None, "message": None, "data_views": 0}
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_no_answer_from_cjapy_is_unreachable(self, capsys):
+        passed, out, _err, _cja = _run_profile_test(capsys, product=stub_cjapy_client(None), output_format="json")
+
+        product_access = json.loads(out)["product_access"]
+        assert passed is False
+        assert product_access["code"] == "unreachable"
+        assert "stubbed connection error" in product_access["message"]
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_an_error_payload_with_a_status_is_a_failed_check(self, capsys):
+        passed, out, _err, _cja = _run_profile_test(
+            capsys, product={"statusCode": 502, "message": "bad gateway"}, output_format="json"
+        )
+
+        product_access = json.loads(out)["product_access"]
+        assert passed is False
+        assert product_access["code"] == "product_check_failed"
+        assert "with HTTP 502." in product_access["message"]
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_a_payload_that_is_not_a_listing_is_a_failed_check(self, capsys):
+        passed, out, _err, _cja = _run_profile_test(capsys, product="not a listing", output_format="json")
+
+        product_access = json.loads(out)["product_access"]
+        assert passed is False
+        assert product_access["code"] == "product_check_failed"
+        assert "the tool could not read the answer" in product_access["message"]
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_an_api_error_with_a_status_is_a_failed_check(self, capsys):
+        from cja_auto_sdr.core.exceptions import APIError
+
+        error = APIError("Service unavailable", status_code=503, operation="getDataViews")
+        passed, out, _err, _cja = _run_profile_test(capsys, product=error, output_format="json")
+
+        assert passed is False
+        assert json.loads(out)["product_access"]["code"] == "product_check_failed"
 
     def test_a_missing_profile_in_json(self, capsys):
         passed, out, err, _cja = _run_profile_test(capsys, output_format="json", name="missing")
@@ -2220,3 +2319,120 @@ class TestNoticeOnlyWhereACredentialIsLookedUp:
 
         assert code == 0
         assert err.count("Notice [profile_and_config_both_given]") == 1
+
+
+# ==================== A VALUE IN .ENV THAT IS FILLED IN ====================
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestDotenvValueReplaced:
+    """Until release 4.0 applies rule L3.4, a value in .env with ${NAME} is filled in, with a notice."""
+
+    @pytest.fixture
+    def dotenv_with_a_name(self, workdir, monkeypatch):
+        monkeypatch.setenv("EXTRA_SCOPE", "additional_info.projectedProductContext")
+        cred = {**CRED_A, "scopes": "openid,AdobeID,${EXTRA_SCOPE}"}
+        return _write_dotenv(workdir, cred)
+
+    def test_a_command_that_looks_up_the_credential_prints_the_notice(self, dotenv_with_a_name, capsys):
+        code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        lines = [line for line in err.splitlines() if line.startswith("Notice [dotenv_value_replaced]: ")]
+        assert len(lines) == 1
+        assert f"{dotenv_with_a_name} holds ${{NAME}} in the value of SCOPES." in lines[0]
+        assert "Release 4.0 will read each value in .env as written." in lines[0]
+        # The run still uses the value that python-dotenv filled in.
+        assert os.environ["SCOPES"] == "openid,AdobeID,additional_info.projectedProductContext"
+
+    @pytest.mark.parametrize("flags", [["--agent-mode"], ["--log-format", "json"]], ids=["agent-mode", "log-format"])
+    def test_the_notice_is_a_json_log_record_with_json_logs(self, dotenv_with_a_name, capsys, flags):
+        _code, _out, err = run_cli(["--config-status", "--config-json", *flags], capsys)
+
+        assert "Notice [" not in err
+        records = [record for record in _notice_records(err) if record["code"] == "dotenv_value_replaced"]
+        assert len(records) == 1
+        assert records[0]["kind"] == "notice"
+        assert records[0]["level"] == "WARNING"
+        assert "in the value of SCOPES" in records[0]["message"]
+
+    def test_the_config_check_lists_the_notice(self, dotenv_with_a_name, capsys):
+        code, out, err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        report = json.loads(out)
+        assert code == 0
+        assert_matches_schema(report, "config-check-v1")
+        assert report["credential"]["scopes"] == "openid,AdobeID,additional_info.projectedProductContext"
+        notice = next(item for item in report["notices"] if item["code"] == "dotenv_value_replaced")
+        assert "in the value of SCOPES" in notice["message"]
+        # The report holds the notice, so it is not printed on stderr as well.
+        assert "Notice [" not in err
+
+    def test_the_text_config_check_lists_the_notice(self, dotenv_with_a_name, capsys):
+        _code, out, _err = run_cli(["--show-config"], capsys)
+
+        assert "  - [dotenv_value_replaced] " in out
+
+    def test_a_name_that_is_not_set_becomes_empty_text_with_the_notice(self, workdir, capsys):
+        _write_dotenv(workdir, {**CRED_A, "scopes": "openid,AdobeID,${EXTRA_SCOPE}"})
+
+        report = build_config_check()
+
+        assert report["credential"]["scopes"] == "openid,AdobeID,"
+        assert "dotenv_value_replaced" in _codes(report["notices"])
+
+    def test_a_value_without_a_name_gives_no_notice(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_A)
+
+        _code, out, err = run_cli(["--show-config", "--format", "json"], capsys)
+        _code, _out, status_err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "dotenv_value_replaced" not in _codes(json.loads(out)["notices"])
+        assert "dotenv_value_replaced" not in err + status_err
+
+    def test_a_name_without_braces_is_not_filled_in_and_gives_no_notice(self, workdir, monkeypatch):
+        monkeypatch.setenv("EXTRA_SCOPE", "additional_info.projectedProductContext")
+        _write_dotenv(workdir, {**CRED_A, "scopes": "openid,AdobeID,$EXTRA_SCOPE"})
+
+        report = build_config_check()
+
+        assert report["credential"]["scopes"] == "openid,AdobeID,$EXTRA_SCOPE"
+        assert "dotenv_value_replaced" not in _codes(report["notices"])
+
+    def test_a_variable_that_was_already_set_gives_no_notice(self, dotenv_with_a_name, monkeypatch):
+        # The file does not set SCOPES, so nothing from the file is filled in.
+        monkeypatch.setenv("SCOPES", CRED_B["scopes"])
+
+        report = build_config_check()
+
+        assert report["credential"]["scopes"] == CRED_B["scopes"]
+        assert "dotenv_value_replaced" not in _codes(report["notices"])
+
+    def test_a_command_that_looks_up_no_credential_gives_no_notice(self, dotenv_with_a_name, capsys):
+        code, _out, err = run_cli(["--profile-list"], capsys)
+
+        assert code == 0
+        assert "dotenv_value_replaced" not in err
+
+    @pytest.mark.parametrize("flags", [[], ["--agent-mode"]], ids=["text", "agent-mode"])
+    def test_the_notice_shows_no_part_of_a_secret(self, workdir, monkeypatch, capsys, flags):
+        monkeypatch.setenv("OTHER_SECRET", CRED_B["secret"])
+        _write_dotenv(workdir, {**CRED_A, "secret": "${OTHER_SECRET}"})
+
+        _code, out, err = run_cli(["--config-status", "--config-json", *flags], capsys)
+        _code, check_out, check_err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        assert "in the value of SECRET." in err
+        assert "dotenv_value_replaced" in _codes(json.loads(check_out)["notices"])
+        assert_no_secret_in(out + err + check_out + check_err, [CRED_B["secret"]])
+
+    def test_the_names_come_from_the_record_of_the_load(self, dotenv_with_a_name):
+        credential_notices.bootstrap_dotenv(logging.getLogger("test_credentials_standard"))
+
+        assert credential_notices.dotenv_replaced_names() == ["SCOPES"]
+        assert credential_notices.notice_dotenv_values_replaced() is True
+        assert credential_notices.notice_dotenv_values_replaced() is False
+
+    def test_no_dotenv_file_gives_no_names(self, workdir):
+        assert credential_notices.dotenv_replaced_names() == []
+        assert credential_notices.notice_dotenv_values_replaced() is False

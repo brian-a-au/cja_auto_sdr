@@ -10,6 +10,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ from cja_auto_sdr.core.credential_notices import (
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.credentials import filter_credentials, normalize_credential_field
+from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
 from cja_auto_sdr.core.exceptions import (
     ProfileConfigError,
     ProfileNotFoundError,
@@ -742,14 +744,84 @@ def show_profile(profile_name: str) -> bool:
     return True
 
 
-def _product_access_failure(exc: Exception, credentials: Mapping[str, Any] | None = None) -> tuple[str, str]:
+# The operation name of the payload check in the live test. An error with this name
+# means that the product answered with something that is not a data view listing.
+_PROFILE_TEST_OPERATION = "getDataViews (profile test)"
+_NO_ACCESS_STATUSES = frozenset({401, 403})
+
+
+@dataclass
+class _ProductAnswer:
+    """The last HTTP answer that the data views call got, as a response hook saw it."""
+
+    status: int | None = None
+
+
+def _watch_product_answers(cja: Any) -> _ProductAnswer:
+    """Record the HTTP status of each answer that the cjapy client gets.
+
+    cjapy reads every answer as JSON and then reads its ``content`` key. A 403, a
+    429 that is still there after its retries and a body that is not JSON therefore
+    all end in the same ``KeyError``. The status of the last answer tells them apart.
+    The hook runs after the retries, so it sees the answer that cjapy reads.
+    """
+    answer = _ProductAnswer()
+    hooks = getattr(getattr(getattr(cja, "connector", None), "session", None), "hooks", None)
+    if not isinstance(hooks, dict):
+        return answer
+
+    def _record(response: Any, *_args: Any, **_kwargs: Any) -> None:
+        answer.status = getattr(response, "status_code", None)
+
+    hooks.setdefault("response", []).append(_record)
+    return answer
+
+
+def _http_status_of(exc: Exception, answer: _ProductAnswer | None) -> int | None:
+    """Return the HTTP status of the product's answer, or None when it is not known."""
+    if answer is not None and answer.status is not None:
+        return answer.status
+    statuses = extract_http_status_codes(exc)
+    return min(statuses) if statuses else None
+
+
+def _product_check_failed_message(status: int | None) -> str:
+    if status is not None and status >= 400:
+        answered = f"Customer Journey Analytics answered the data views call with HTTP {status}"
+    else:
+        answered = "Customer Journey Analytics answered the data views call, but the tool could not read the answer"
+    return (
+        f"{answered}. This answer shows neither access nor missing access. "
+        "Wait a few minutes and try again. If the problem stays, check Adobe's status page."
+    )
+
+
+def _product_access_failure(
+    exc: Exception,
+    credentials: Mapping[str, Any] | None = None,
+    answer: _ProductAnswer | None = None,
+) -> tuple[str, str]:
     """Return the code and the message for a failed product call of the live test.
+
+    HTTP 401 and 403 mean that the credential has no access. Any other answer
+    that shows neither access nor missing access is ``product_check_failed``:
+    another HTTP error, or an answer that the tool cannot read. ``unreachable``
+    means that no answer came. *answer* is what the response hook saw.
 
     The message can hold the text of an exception, so the secret, tokens and the
     full client ID are taken out of it before it is cut to the limit.
     """
-    if api_connection_hint(exc) is not None:
+    status = _http_status_of(exc, answer)
+    if status in _NO_ACCESS_STATUSES:
         return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE
+    if status is not None:
+        return "product_check_failed", _product_check_failed_message(status)
+    if not isinstance(exc, KeyError) and api_connection_hint(exc) is not None:
+        # The text of the error names HTTP 401 or 403.
+        return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE
+    if isinstance(exc, (KeyError, json.JSONDecodeError)) or getattr(exc, "operation", None) == _PROFILE_TEST_OPERATION:
+        # cjapy found no "content" in the answer, or the answer is not a data view listing.
+        return "product_check_failed", _product_check_failed_message(None)
     summary = api_connection_error_summary(exc) or str(exc) or type(exc).__name__
     summary = _without_credential_values(summary, credentials or {})
     return "unreachable", f"The Customer Journey Analytics call failed: {summary[:MESSAGE_LIMIT]}"
@@ -856,15 +928,20 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
 
     say("4. Asking Customer Journey Analytics for the data views (getDataViews)...")
 
+    answer = _ProductAnswer()
+
     def _print_profile_test_failure(exc: Exception) -> bool:
         """Render a controlled product-call failure with optional remediation hint."""
-        code, message = _product_access_failure(exc, credentials)
+        code, message = _product_access_failure(exc, credentials, answer)
         result["product_access"] = {"ok": False, "code": code, "message": message}
         print(ConsoleColors.error(f"   Data views: FAILED ({code})"), file=sys.stderr)
         print(ConsoleColors.error(f"   {message}"), file=sys.stderr)
         print(file=sys.stderr)
         print(ConsoleColors.error("Profile test: FAILED"), file=sys.stderr)
         print(file=sys.stderr)
+        if code == "product_check_failed":
+            # The answer says nothing about access, so the hints about access do not apply.
+            return finish(False)
 
         hint = api_connection_hint(exc)
         if hint:
@@ -881,13 +958,14 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     try:
         generator._config_from_env(credentials, logger)
         cja = generator.cjapy.CJA()
+        answer = _watch_product_answers(cja)
         dataviews = list_data_views(cja, logger)
         normalized_dataviews = (
             []
             if dataviews is None
             else _normalize_dataview_listing_payload_or_raise(
                 dataviews,
-                operation="getDataViews (profile test)",
+                operation=_PROFILE_TEST_OPERATION,
             )
         )
     except generator.RECOVERABLE_CONFIG_API_EXCEPTIONS as e:

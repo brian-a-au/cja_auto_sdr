@@ -806,6 +806,21 @@ def _notice_profile_and_config_both_given(args: argparse.Namespace, inferred_mod
     )
 
 
+def _notice_dotenv_values_replaced(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
+    """Print a notice when the .env load replaced ${NAME} in a value. The run uses the new value.
+
+    --show-config lists the notice in its own report, so it is not printed there.
+    A command that looks up no credential prints no notice, as above.
+    """
+    if getattr(args, "show_config", False):
+        return
+    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
+        return
+    from cja_auto_sdr.core.credential_notices import notice_dotenv_values_replaced
+
+    notice_dotenv_values_replaced()
+
+
 @lru_cache(maxsize=1)
 def _known_long_options() -> frozenset[str]:
     """Return canonical long-option strings from the configured parser."""
@@ -7866,6 +7881,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         sys.exit(0)
 
     _notice_profile_and_config_both_given(args, inferred_mode)
+    _notice_dotenv_values_replaced(args, inferred_mode)
 
     # Handle --watch mode (continuous monitoring loop). Dispatched before color theme
     # setup and the other CLI subcommand handlers so that --watch takes precedence over
