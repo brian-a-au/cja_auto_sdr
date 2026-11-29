@@ -48,6 +48,17 @@ This release makes the tool meet Levels 1 and 2 of the Adobe credentials standar
 ### Security
 
 - The tool creates a new profile folder with mode 0700, so only your user account can open it. This also applies to `~/.cja` and `~/.cja/orgs` when the tool creates them. A folder that already exists keeps its mode. A new folder has mode 0700 from the moment it exists, so other users cannot open it at any time. `config.json` in a profile was already written with mode 0600.
+- The tool now writes these files with mode 0600, so only your user account can read them:
+  - data view snapshots that `--snapshot` or `--auto-snapshot` writes
+  - the org report cache, `~/.cja_auto_sdr/cache/org_report_cache.json`
+  - the org report history files under `~/.cja_auto_sdr/cache/org_report_snapshots/`
+
+  Before, these files got their mode from the umask, which is often 0644, so other users on the same computer could read them. The files hold no credential, but they hold data from your organization, e.g., data view names, component definitions and owner names. A narrower umask still applies, e.g., with umask 0277 a file is 0400. You can notice the change in these cases:
+  - Another user account, or a program that runs as another user, reads these files, e.g., a team snapshot folder on a shared server, or a container that runs as root and writes snapshots into a folder that you mount. Run `chmod 644` on the files to give that access back.
+  - The tool writes a file again that already exists, e.g., `org_report_cache.json`, or a path that you give to `--snapshot` again. The file then changes from its old mode to 0600.
+
+  SDR reports, diff output, the files that `--git-commit` writes and the other report files keep the mode from the umask, as before. The modes of folders do not change.
+- A diagnostic log line now masks a field with a secret-like name, e.g., `client_secret`, before the line is written, and the rest of the line goes through the same check for secrets as other log lines. Before, the mask came only from the filter on the tool's own log handlers. No diagnostic line in the tool passes such a field, so the output of the tool does not change.
 
 ## [3.13.13] - 2026-11-27
 
