@@ -4,6 +4,7 @@ Validates construction, attribute storage, __str__ formatting, and inheritance
 for every exception class.
 """
 
+import operator
 import os
 import sys
 
@@ -358,9 +359,8 @@ class TestLockOwnershipLostError:
 
     def test_reason_is_keyword_only(self):
         # Pass the reason by position on purpose. The call must fail.
-        positional_args = ("/tmp/lock", "some reason")
         with pytest.raises(TypeError, match="positional argument"):
-            raise LockOwnershipLostError(*positional_args)
+            operator.call(LockOwnershipLostError, "/tmp/lock", "some reason")
 
     def test_inherits_cjasdr_error(self):
         assert issubclass(LockOwnershipLostError, CJASDRError)
