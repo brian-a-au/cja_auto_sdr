@@ -213,8 +213,7 @@ class TestDiagnosticRedaction:
     def test_sensitive_top_level_field_redacted_in_json(self):
         buf = io.StringIO()
         logger = _make_logger(_json_handler(buf))
-        secret_val = "xyz"
-        emit_diagnostic(logger, "ev", "cat", client_secret=secret_val)
+        emit_diagnostic(logger, "ev", "cat", client_secret="xyz")  # noqa: S106
         record = json.loads(buf.getvalue().strip())
         assert record["client_secret"] == "[REDACTED]"
 
