@@ -916,7 +916,7 @@ class TestCreateSnapshotPrefetch:
             try:
                 with patch("cja_auto_sdr.diff.snapshot.fetch_component_payload", side_effect=fake_fetch):
                     manager.create_snapshot(self._cja(), "dv_test", quiet=True)
-            except BaseException as exc:
+            except (Exception, KeyboardInterrupt) as exc:
                 outcome["exc"] = exc
 
         runner = threading.Thread(target=run, daemon=True)

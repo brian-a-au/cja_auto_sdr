@@ -48,6 +48,17 @@ from cja_auto_sdr.org.cache import OrgReportLock
 XLSX_NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
 
+def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
+    """Call run_org_report and return its (success, thresholds_exceeded) pair.
+
+    CodeQL cannot work out the length of the tuple that run_org_report returns,
+    so this helper checks the length and builds the pair itself.
+    """
+    outcome = run_org_report(*args, **kwargs)
+    assert len(outcome) == 2
+    return outcome[0], outcome[1]
+
+
 def _mark_full_fidelity_baseline(payload):
     payload = dict(payload)
     parameters = dict(payload.get("parameters", {}))
@@ -3084,7 +3095,7 @@ class TestOrgReportOutputHandling:
             ):
                 mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-                success, thresholds = run_org_report(
+                success, thresholds = _run_org_report_pair(
                     config_file="config.json",
                     output_format="json",
                     output_path=None,
@@ -3110,7 +3121,7 @@ class TestOrgReportOutputHandling:
             ):
                 mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-                success, _ = run_org_report(
+                success, _ = _run_org_report_pair(
                     config_file="config.json",
                     output_format="all",
                     output_path=str(base_path),
@@ -3136,7 +3147,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="json",
                 output_path="-",
@@ -3160,7 +3171,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="console",
                 output_path="-",
@@ -3187,7 +3198,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, thresholds = run_org_report(
+            success, thresholds = _run_org_report_pair(
                 config_file="config.json",
                 output_format="console",
                 output_path="stdout",
@@ -3276,7 +3287,7 @@ class TestOrgReportOutputHandling:
             patch("cja_auto_sdr.generator.append_github_step_summary"),
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="json",
                 output_path=None,
@@ -3303,7 +3314,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="csv",
                 output_path="-",
@@ -3331,7 +3342,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="markdown",
                 output_path="-",
@@ -3359,7 +3370,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="data",
                 output_path="-",
@@ -3387,7 +3398,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="all",
                 output_path="-",
@@ -3415,7 +3426,7 @@ class TestOrgReportOutputHandling:
         ):
             mock_analyzer.return_value.run_analysis.return_value = sample_result
 
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="not-a-format",
                 output_path=None,
@@ -4860,7 +4871,7 @@ class TestRunOrgReportRuntimeDetails:
 
         org_config = OrgReportConfig(lock_stale_threshold_seconds=600)
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path=str(tmp_path / "report.json"),
@@ -4907,7 +4918,7 @@ class TestRunOrgReportRuntimeDetails:
 
         org_config = OrgReportConfig(org_stats_only=True, lock_stale_threshold_seconds=900)
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -4949,7 +4960,7 @@ class TestRunOrgReportRuntimeDetails:
 
         org_config = OrgReportConfig(lock_stale_threshold_seconds=1800)
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -4991,7 +5002,7 @@ class TestRunOrgReportRuntimeDetails:
 
         org_config = OrgReportConfig(lock_stale_threshold_seconds=1800)
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -5029,7 +5040,7 @@ class TestRunOrgReportRuntimeDetails:
 
         org_config = OrgReportConfig()
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -5068,7 +5079,7 @@ class TestRunOrgReportRuntimeDetails:
         mock_write_json.return_value = str(tmp_path / "report.json")
 
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path=str(tmp_path / "report.json"),
@@ -5107,7 +5118,7 @@ class TestRunOrgReportRuntimeDetails:
         mock_write_json.side_effect = RuntimeError("disk full")
 
         details: dict = {}
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path=str(tmp_path / "report.json"),
@@ -5126,7 +5137,7 @@ class TestRunOrgReportRuntimeDetails:
         """run_org_report should not crash when runtime_details is None (default)."""
         with patch("cja_auto_sdr.generator.configure_cjapy") as mock_configure:
             mock_configure.return_value = (False, "bad config", None)
-            success, _ = run_org_report(
+            success, _ = _run_org_report_pair(
                 config_file="config.json",
                 output_format="console",
                 output_path=None,
@@ -5151,7 +5162,7 @@ class TestRunOrgReportRuntimeDetails:
             "lock_started_at": "2026-03-15T10:00:00",
         }
 
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,

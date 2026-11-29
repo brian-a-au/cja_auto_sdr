@@ -206,7 +206,7 @@ def test_inventory_summary_keyboard_interrupt_does_not_wait_for_dimensions(mock_
     def run():
         try:
             _run_derived_summary(mock_cja, fake_fetch)
-        except BaseException as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             outcome["exc"] = exc
 
     runner = threading.Thread(target=run, daemon=True)

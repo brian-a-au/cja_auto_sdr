@@ -11,6 +11,7 @@ import logging
 import os
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -611,8 +612,8 @@ class TestQualityIdentityExports:
             str(tmp_path),
             logging.getLogger(),
         )
-        assert "a, b" in open(html_path).read()
-        assert "| a, b |" in open(md_path).read()
+        assert "a, b" in Path(html_path).read_text(encoding="utf-8")
+        assert "| a, b |" in Path(md_path).read_text(encoding="utf-8")
 
 
 # ===================================================================

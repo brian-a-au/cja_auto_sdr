@@ -1,6 +1,7 @@
 """Characterization and regression tests for org pairwise Jaccard similarity."""
 
 import logging
+import operator
 from copy import deepcopy
 from unittest.mock import MagicMock, patch
 
@@ -274,7 +275,7 @@ def test_pairwise_mapping_preserves_raw_float_and_key_behavior():
     assert list(pairwise.items()) == [((0, 1), 1 / 3)]
     for key in [(1, 0), (0, 0), (-1, 1), (0, 2), "invalid"]:
         with pytest.raises(KeyError):
-            pairwise[key]
+            operator.getitem(pairwise, key)
     pairs = analyzer._compute_similarity_matrix(summaries, precomputed=precomputed)
     assert len(pairs) == 1
     assert pairs[0].shared_count == 1

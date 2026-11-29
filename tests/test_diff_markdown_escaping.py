@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.models import DataViewSnapshot
@@ -68,7 +69,7 @@ def _assert_tables_consistent(text: str) -> int:
 
 def test_diff_markdown_tables_escape_pipes_and_newlines(tmp_path):
     path = write_diff_markdown_output(_result(), "d", str(tmp_path), log, side_by_side=True)
-    text = open(path, encoding="utf-8").read()
+    text = Path(path).read_text(encoding="utf-8")
     assert _assert_tables_consistent(text) >= 3
     assert "Orders \\| Net" in text
     assert "Line one<br>Line two" in text
@@ -121,8 +122,8 @@ def test_nan_name_blank_in_text_writers(tmp_path):
     from cja_auto_sdr.output.diff.html import write_diff_html_output
 
     result = _nan_name_result()
-    md = open(write_diff_markdown_output(result, "d", str(tmp_path), log), encoding="utf-8").read()
-    html_text = open(write_diff_html_output(result, "d", str(tmp_path), log), encoding="utf-8").read()
+    md = Path(write_diff_markdown_output(result, "d", str(tmp_path), log)).read_text(encoding="utf-8")
+    html_text = Path(write_diff_html_output(result, "d", str(tmp_path), log)).read_text(encoding="utf-8")
     outputs = {
         "markdown": md,
         "pr_comment": write_diff_pr_comment_output(result),

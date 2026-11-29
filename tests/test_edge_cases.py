@@ -302,9 +302,11 @@ class TestOutputWriterProtocol:
             def write_data(self):  # Wrong method name
                 pass
 
-        # Note: Protocol isinstance checks require runtime_checkable
-        # and may not work perfectly for structural subtyping
+        # OutputWriter is runtime_checkable, so isinstance checks that the
+        # write method is present. It does not check the method signature.
         writer = ValidWriter()
+        assert isinstance(writer, OutputWriter)
+        assert not isinstance(InvalidWriter(), OutputWriter)
         # At minimum, the writer should have the write method
         assert hasattr(writer, "write")
         assert callable(writer.write)

@@ -18,6 +18,17 @@ from cja_auto_sdr.org.models import ComponentInfo, OrgReportComparison, OrgRepor
 from cja_auto_sdr.org.writers import build_org_report_json_data
 
 
+def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
+    """Call run_org_report and return its (success, thresholds_exceeded) pair.
+
+    CodeQL cannot work out the length of the tuple that run_org_report returns,
+    so this helper checks the length and builds the pair itself.
+    """
+    outcome = generator.run_org_report(*args, **kwargs)
+    assert len(outcome) == 2
+    return outcome[0], outcome[1]
+
+
 def _mock_data_views() -> list[dict[str, object]]:
     return [
         {"id": "dv_001", "name": "Marketing DV", "owner": {"name": "Alice"}},
@@ -245,7 +256,7 @@ def test_run_org_report_all_formats_branch(tmp_path: Path, rich_org_report_resul
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
 
-        success, thresholds_exceeded = generator.run_org_report(
+        success, thresholds_exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="all",
             output_path=str(tmp_path / "org_output"),
@@ -284,7 +295,7 @@ def test_run_org_report_stats_only_and_csv_stdout_guard(tmp_path: Path, rich_org
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
 
-        success, thresholds_exceeded = generator.run_org_report(
+        success, thresholds_exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path=str(tmp_path / "org_stats"),
@@ -312,7 +323,7 @@ def test_run_org_report_stats_only_and_csv_stdout_guard(tmp_path: Path, rich_org
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
 
-        success, thresholds_exceeded = generator.run_org_report(
+        success, thresholds_exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="csv",
             output_path="stdout",
@@ -363,7 +374,7 @@ def test_run_org_report_reports_alias_and_individual_format_branches(tmp_path: P
         mock_analyzer_cls.return_value = analyzer
 
         # Alias branch
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="reports",
             output_path=str(base_output),
@@ -376,7 +387,7 @@ def test_run_org_report_reports_alias_and_individual_format_branches(tmp_path: P
 
         # Single-format branches
         for fmt in ("console", "json", "excel", "markdown", "html", "csv"):
-            ok, exceeded = generator.run_org_report(
+            ok, exceeded = _run_org_report_pair(
                 config_file="config.json",
                 output_format=fmt,
                 output_path=str(base_output),
@@ -411,7 +422,7 @@ def test_run_org_report_cache_and_comparison_error_paths(tmp_path: Path, rich_or
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -454,7 +465,7 @@ def test_run_org_report_trending_window_uses_persistent_snapshot_cache(tmp_path:
         analyzer.run_analysis.side_effect = [first_result, second_result]
         mock_analyzer_cls.return_value = analyzer
 
-        ok1, exceeded1 = generator.run_org_report(
+        ok1, exceeded1 = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -463,7 +474,7 @@ def test_run_org_report_trending_window_uses_persistent_snapshot_cache(tmp_path:
             quiet=False,
             trending_window=3,
         )
-        ok2, exceeded2 = generator.run_org_report(
+        ok2, exceeded2 = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -522,7 +533,7 @@ def test_run_org_report_trending_window_includes_legacy_snapshot_history(tmp_pat
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -566,7 +577,7 @@ def test_run_org_report_trending_window_prunes_snapshot_history(tmp_path: Path, 
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -625,7 +636,7 @@ def test_run_org_report_trending_window_pins_compare_baseline_into_window(tmp_pa
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -690,7 +701,7 @@ def test_run_org_report_trending_window_deduplicates_explicit_previous_trending_
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -749,7 +760,7 @@ def test_run_org_report_trending_window_renders_across_file_formats_with_persist
             "html": tmp_path / "html" / "org_report.html",
         }
 
-        ok_console, exceeded_console = generator.run_org_report(
+        ok_console, exceeded_console = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -763,7 +774,7 @@ def test_run_org_report_trending_window_renders_across_file_formats_with_persist
         assert "TRENDING" in capsys.readouterr().out
 
         for fmt, output_path in format_outputs.items():
-            ok, exceeded = generator.run_org_report(
+            ok, exceeded = _run_org_report_pair(
                 config_file="config.json",
                 output_format=fmt,
                 output_path=str(output_path),
@@ -775,7 +786,7 @@ def test_run_org_report_trending_window_renders_across_file_formats_with_persist
             assert ok is True
             assert exceeded is False
 
-        ok_csv, exceeded_csv = generator.run_org_report(
+        ok_csv, exceeded_csv = _run_org_report_pair(
             config_file="config.json",
             output_format="csv",
             output_path=None,
@@ -821,7 +832,7 @@ def test_run_org_report_trending_window_persists_sampled_history_for_inspection(
         analyzer.run_analysis.return_value = sampled_result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -888,7 +899,7 @@ def test_run_org_report_trending_window_preserves_eligible_history_across_inelig
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -925,7 +936,7 @@ def test_run_org_report_without_trending_window_leaves_output_unchanged(tmp_path
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path=str(output_path),
@@ -963,7 +974,7 @@ def test_run_org_report_comparison_os_error_still_writes_report_then_fails(
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1014,7 +1025,7 @@ def test_run_org_report_comparison_ineligible_legacy_baseline_still_writes_repor
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1032,7 +1043,7 @@ def test_run_org_report_comparison_ineligible_legacy_baseline_still_writes_repor
 
 def test_run_org_report_failure_paths(tmp_path: Path, rich_org_report_result):
     with patch("cja_auto_sdr.generator.configure_cjapy", return_value=(False, "bad credentials", None)):
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1055,7 +1066,7 @@ def test_run_org_report_failure_paths(tmp_path: Path, rich_org_report_result):
         analyzer.run_analysis.return_value = empty_result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1076,7 +1087,7 @@ def test_run_org_report_failure_paths(tmp_path: Path, rich_org_report_result):
         analyzer.run_analysis.side_effect = CJASDRError("analysis failed")
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1103,7 +1114,7 @@ def test_run_org_report_alias_output_value_error_returns_controlled_failure(
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="data",
             output_path=".",
@@ -1125,7 +1136,7 @@ def test_run_org_report_unexpected_cja_runtime_error_returns_controlled_failure(
     ):
         mock_cjapy.CJA.side_effect = RuntimeError("bootstrap exploded")
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1149,7 +1160,7 @@ def test_run_org_report_hint_stays_on_stdout_for_console_errors(tmp_path: Path, 
     ):
         mock_cjapy.CJA.side_effect = KeyError("content")
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1183,7 +1194,7 @@ def test_run_org_report_org_stats_json_stdout_branch(tmp_path: Path, capsys, ric
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="json",
             output_path="stdout",
@@ -1239,7 +1250,7 @@ def test_run_org_report_org_stats_console_uses_cached_trending_for_low_fidelity_
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1301,7 +1312,7 @@ def test_run_org_report_trending_window_uses_current_snapshot_when_persist_fails
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,
@@ -1374,7 +1385,7 @@ def test_run_org_report_defensive_unsupported_format_fallback(tmp_path: Path, ri
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="unsupported_internal_mode",
             output_path=None,
@@ -1403,7 +1414,7 @@ def test_run_org_report_data_alias_and_internal_csv_stdout_branch(tmp_path: Path
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="data",
             output_path=str(tmp_path / "org_data"),
@@ -1427,7 +1438,7 @@ def test_run_org_report_data_alias_and_internal_csv_stdout_branch(tmp_path: Path
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="csv",
             output_path="stdout",
@@ -1441,7 +1452,7 @@ def test_run_org_report_data_alias_and_internal_csv_stdout_branch(tmp_path: Path
 
 def test_run_org_report_file_not_found_and_keyboard_interrupt_paths(tmp_path: Path):
     with patch("cja_auto_sdr.generator.configure_cjapy", side_effect=FileNotFoundError):
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="missing.json",
             output_format="console",
             output_path=None,

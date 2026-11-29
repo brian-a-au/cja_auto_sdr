@@ -438,6 +438,7 @@ class TestIncludeAllInventory:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the inventory flags on args, not the exit code.
                 pass
 
         # After expansion args should have derived enabled
@@ -482,6 +483,7 @@ class TestIncludeAllInventory:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the inventory flags and the printed output, not the exit code.
                 pass
 
         assert args.include_derived_inventory is False
@@ -517,6 +519,7 @@ class TestIncludeAllInventory:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -916,6 +919,7 @@ class TestDataViewNameResolutionDisplay:
                 try:
                     _main_impl()
                 except SystemExit:
+                    # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                     pass
         out = capsys.readouterr().out
         assert "Data view name resolution:" in out
@@ -1041,6 +1045,7 @@ class TestLargeBatchConfirmation:
                             try:
                                 _main_impl()
                             except SystemExit:
+                                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                                 pass
         out = capsys.readouterr().out
         assert "Large batch detected" not in out
@@ -1062,6 +1067,7 @@ class TestLargeBatchConfirmation:
                             try:
                                 _main_impl()
                             except SystemExit:
+                                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                                 pass
         out = capsys.readouterr().out
         assert "Large batch detected" not in out
@@ -1100,6 +1106,7 @@ class TestProductionModeLogLevel:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the log level passed to process_single_dataview, not the exit code.
                 pass
 
         # Verify process_single_dataview was called with WARNING log level
@@ -1151,6 +1158,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1172,6 +1180,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1193,6 +1202,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1219,6 +1229,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1245,6 +1256,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1270,6 +1282,7 @@ class TestInventorySummaryDisplay:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1330,6 +1343,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the save call, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1383,6 +1397,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1427,6 +1442,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the commit call, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1463,6 +1479,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1493,6 +1510,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1676,6 +1694,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the saved snapshot, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1719,6 +1738,7 @@ class TestGitCommitIntegration:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the saved snapshot, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1848,6 +1868,7 @@ class TestOpenFileInBatchMode:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the open calls, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1879,6 +1900,7 @@ class TestOpenFileInBatchMode:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1908,6 +1930,7 @@ class TestOpenFileInBatchMode:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks that no file is opened, not the exit code.
                 pass
 
         mock_open.assert_not_called()
@@ -1938,6 +1961,7 @@ class TestOpenFileInBatchMode:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output and the open call, not the exit code.
                 pass
 
         out = capsys.readouterr().out
@@ -1970,6 +1994,7 @@ class TestOpenFileInBatchMode:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. This test checks the printed output, not the exit code.
                 pass
 
         out = capsys.readouterr().out

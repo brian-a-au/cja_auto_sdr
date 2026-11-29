@@ -480,15 +480,21 @@ def emit_diagnostic(
 
     The call respects the effective log level and ``--quiet`` behaviour for the
     requested *level*. INFO remains the default diagnostic severity.
+
+    Fields are redacted here, before the message and ``extra`` are built, so a
+    secret is masked even when a handler has no ``SensitiveDataFilter``. A field
+    with a secret-like name, e.g. ``client_secret``, is replaced by
+    ``[REDACTED]`` as a whole.
     """
     if not logger.isEnabledFor(level):
         return
-    extra: dict[str, object] = {"event": event, "event_category": category, **fields}
+    safe_fields = _safe_redact_extra_fields(fields)
+    extra: dict[str, object] = {"event": event, "event_category": category, **safe_fields}
 
     # Build human-readable text representation.
-    kv_parts = [f"{k}={_format_diagnostic_text_value(v)}" for k, v in fields.items()]
+    kv_parts = [f"{k}={_format_diagnostic_text_value(v)}" for k, v in safe_fields.items()]
     text_suffix = f": {', '.join(kv_parts)}" if kv_parts else ""
-    message = f"[DIAG] {event}{text_suffix}"
+    message = _safe_redact_message(f"[DIAG] {event}{text_suffix}")
 
     logger.log(level, message, extra=extra, stacklevel=stacklevel)
 

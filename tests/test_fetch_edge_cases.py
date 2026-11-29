@@ -135,7 +135,8 @@ class TestErrorContextPropagation:
         cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"], "name": ["Dim"]})
         cja.getDataView.return_value = {"id": "dv_test", "name": "Test"}
 
-        _metrics, _dimensions, _dataview = fetcher.fetch_all_data("dv_test")
+        fetched = fetcher.fetch_all_data("dv_test")
+        assert len(fetched) == 3
 
         # Metrics failed but others succeeded
         statuses = fetcher.get_fetch_statuses()
