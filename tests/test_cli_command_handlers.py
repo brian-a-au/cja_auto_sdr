@@ -3226,15 +3226,14 @@ class TestDescribeDataviewIgnoresFilterSortLimit:
         """describe_dataview() should fail fast on unsupported kwargs."""
         from cja_auto_sdr.generator import describe_dataview
 
-        with pytest.raises(TypeError):
-            describe_dataview(
-                "dv_1",
-                output_format="json",
-                filter_pattern="anything",
-                exclude_pattern="something",
-                limit=10,
-                sort_expression="-name",
-            )
+        unsupported_kwargs = {
+            "filter_pattern": "anything",
+            "exclude_pattern": "something",
+            "limit": 10,
+            "sort_expression": "-name",
+        }
+        with pytest.raises(TypeError, match="unexpected keyword argument 'filter_pattern'"):
+            describe_dataview("dv_1", output_format="json", **unsupported_kwargs)
 
 
 # ---------------------------------------------------------------------------

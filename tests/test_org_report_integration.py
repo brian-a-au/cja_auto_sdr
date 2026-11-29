@@ -218,8 +218,6 @@ class TestOrgReportIntegration:
 
     def test_full_analysis_flow_console_output(self, mock_cja_with_realistic_data, capsys):
         """Test complete analysis with console output."""
-        import logging
-
         logger = logging.getLogger("test_console")
         # Use cja_per_thread=False to avoid creating per-thread clients that bypass mocking
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False)
@@ -243,8 +241,6 @@ class TestOrgReportIntegration:
 
     def test_full_analysis_flow_json_output(self, mock_cja_with_realistic_data, tmp_path):
         """Test complete analysis with JSON file output."""
-        import logging
-
         logger = logging.getLogger("test_json")
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False)
 
@@ -268,8 +264,6 @@ class TestOrgReportIntegration:
 
     def test_full_analysis_flow_excel_output(self, mock_cja_with_realistic_data, tmp_path):
         """Test complete analysis with Excel output."""
-        import logging
-
         logger = logging.getLogger("test_excel")
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False)
 
@@ -286,8 +280,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_with_filtering(self, mock_cja_with_realistic_data):
         """Test --filter and --exclude patterns work correctly."""
-        import logging
-
         logger = logging.getLogger("test_filter")
 
         # Filter to include only DVs with "1" or "2" in name
@@ -304,8 +296,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_with_exclude(self, mock_cja_with_realistic_data):
         """Test --exclude pattern works correctly."""
-        import logging
-
         logger = logging.getLogger("test_exclude")
 
         # Exclude DVs with "5" in name
@@ -321,8 +311,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_with_limit(self, mock_cja_with_realistic_data):
         """Test --limit works correctly."""
-        import logging
-
         logger = logging.getLogger("test_limit")
 
         config = OrgReportConfig(limit=2, skip_lock=True, cja_per_thread=False)
@@ -334,8 +322,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_with_sampling(self, mock_cja_with_realistic_data):
         """Test --sample with reproducible seed."""
-        import logging
-
         logger = logging.getLogger("test_sample")
 
         config = OrgReportConfig(sample_size=3, sample_seed=42, skip_lock=True, cja_per_thread=False)
@@ -360,8 +346,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_with_skip_similarity(self, mock_cja_with_realistic_data):
         """Test --skip-similarity works correctly."""
-        import logging
-
         logger = logging.getLogger("test_skip_sim")
 
         config = OrgReportConfig(skip_similarity=True, skip_lock=True, cja_per_thread=False)
@@ -376,8 +360,6 @@ class TestOrgReportIntegration:
 
     def test_analysis_org_stats_mode(self, mock_cja_with_realistic_data):
         """Test --org-stats quick mode."""
-        import logging
-
         logger = logging.getLogger("test_stats")
 
         config = OrgReportConfig(org_stats_only=True, skip_lock=True, cja_per_thread=False)
@@ -394,8 +376,6 @@ class TestOrgReportIntegration:
 
     def test_high_similarity_detection(self, mock_cja_with_duplicates):
         """Test that high-similarity pairs are detected correctly."""
-        import logging
-
         logger = logging.getLogger("test_duplicates")
 
         config = OrgReportConfig(overlap_threshold=0.8, skip_lock=True, cja_per_thread=False)
@@ -413,8 +393,6 @@ class TestOrgReportIntegration:
 
     def test_governance_threshold_violations(self, mock_cja_with_duplicates):
         """Test governance threshold detection."""
-        import logging
-
         logger = logging.getLogger("test_governance")
 
         config = OrgReportConfig(
@@ -434,8 +412,6 @@ class TestOrgReportIntegration:
 
     def test_memory_limit_exceeded(self, mock_cja_with_realistic_data):
         """Test --memory-limit aborts when exceeded."""
-        import logging
-
         logger = logging.getLogger("test_memory_limit")
 
         # Set a very low memory limit that will be exceeded
@@ -458,8 +434,6 @@ class TestOrgReportIntegration:
 
     def test_clustering_enabled(self, mock_cja_with_realistic_data):
         """Test --cluster produces cluster results."""
-        import logging
-
         pytest.importorskip("scipy", reason="scipy required for clustering")
 
         logger = logging.getLogger("test_cluster")
@@ -480,8 +454,6 @@ class TestOrgReportIntegration:
 
     def test_core_component_detection(self, mock_cja_with_realistic_data):
         """Test that core components are detected correctly."""
-        import logging
-
         logger = logging.getLogger("test_core")
 
         config = OrgReportConfig(
@@ -505,8 +477,6 @@ class TestOrgReportIntegration:
 
     def test_empty_org_handling(self):
         """Test handling of organization with no data views."""
-        import logging
-
         mock_cja = Mock()
         mock_cja.getDataViews.return_value = []
 
@@ -522,8 +492,6 @@ class TestOrgReportIntegration:
 
     def test_data_view_with_error(self):
         """Test handling of data views that return errors."""
-        import logging
-
         mock_cja = Mock()
         mock_cja.getDataViews.return_value = create_mock_data_views(2)
 
@@ -565,8 +533,6 @@ class TestCacheValidationBatch:
 
     def test_cache_validation_uses_batch_metadata(self):
         """Test that cache validation uses metadata from getDataViews() instead of individual calls."""
-        import logging
-
         from cja_auto_sdr.org.cache import OrgReportCache
 
         mock_cja = Mock()
@@ -592,7 +558,8 @@ class TestCacheValidationBatch:
         analyzer = OrgComponentAnalyzer(mock_cja, config, logger, org_id="test@AdobeOrg", cache=mock_cache)
 
         # Call the validation method directly
-        _to_fetch, _valid, _valid_count, _stale_count = analyzer._validate_cache_entries(data_views)
+        validation_result = analyzer._validate_cache_entries(data_views)
+        assert len(validation_result) == 4
 
         # getDataView should NOT be called (batch optimization)
         mock_cja.getDataView.assert_not_called()

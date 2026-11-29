@@ -588,6 +588,7 @@ class TestAgentModeOutputFileLogRouting:
             try:
                 _main_impl()
             except SystemExit:
+                # _main_impl may end with sys.exit. The callers check the patched calls, not the exit code.
                 pass
 
     def test_main_passes_log_to_stderr_for_agent_mode_single(self, tmp_path):

@@ -2478,7 +2478,7 @@ class TestQualityReportListFields:
         from cja_auto_sdr.api.quality_policy import write_quality_report_output
 
         p = write_quality_report_output(self.ISSUES, "csv", None, tmp_path)
-        text = open(p, encoding="utf-8").read()
+        text = Path(p).read_text(encoding="utf-8")
         assert "m1, m2" in text
         assert "['m1'" not in text
 
@@ -2487,18 +2487,18 @@ class TestQualityReportListFields:
 
         a = write_quality_report_output(self.ISSUES, "csv", str(tmp_path / "a.csv"), tmp_path)
         b = write_quality_report_output([], "csv", str(tmp_path / "b.csv"), tmp_path)
-        ha = open(a, encoding="utf-8").readline()
-        hb = open(b, encoding="utf-8").readline()
+        with open(a, encoding="utf-8") as fh:
+            ha = fh.readline()
+        with open(b, encoding="utf-8") as fh:
+            hb = fh.readline()
         assert ha == hb
         assert "Component IDs" in ha
 
     def test_json_keeps_lists(self, tmp_path):
-        import json
-
         from cja_auto_sdr.api.quality_policy import write_quality_report_output
 
         p = write_quality_report_output(self.ISSUES, "json", None, tmp_path)
-        assert json.load(open(p, encoding="utf-8"))[0]["Component IDs"] == ["m1", "m2"]
+        assert json.loads(Path(p).read_text(encoding="utf-8"))[0]["Component IDs"] == ["m1", "m2"]
 
 
 class TestLoadQualityPolicyUnsearchableParent:

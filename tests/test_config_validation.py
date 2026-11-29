@@ -277,7 +277,8 @@ class TestValidateCredentials:
             "unknown_field": "value",
             "another_unknown": "value2",
         }
-        _is_valid, _issues = validate_credentials(credentials, logger, strict=False, source="test")
+        validation_result = validate_credentials(credentials, logger, strict=False, source="test")
+        assert len(validation_result) == 2
         logger.debug.assert_called()
         debug_call_args = logger.debug.call_args[0]
         debug_msg = debug_call_args[0] % debug_call_args[1:]

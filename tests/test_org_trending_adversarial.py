@@ -288,7 +288,6 @@ class TestDriftScoreRobustness:
         payload = _make_valid_snapshot(timestamp="2026-01-01T00:00:00Z")
         snap1 = self._snapshot_from_payload(payload, source_path="snap1.json")
         # Same content, different timestamp for sequencing
-        payload2 = dict(payload)
         payload2 = {**payload, "generated_at": "2026-02-01T00:00:00Z"}
         snap2 = self._snapshot_from_payload(payload2, source_path="snap2.json")
         assert snap1 is not None and snap2 is not None

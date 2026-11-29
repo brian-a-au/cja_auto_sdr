@@ -4,6 +4,7 @@ Validates construction, attribute storage, __str__ formatting, and inheritance
 for every exception class.
 """
 
+import operator
 import os
 import sys
 
@@ -184,12 +185,15 @@ class TestProfileError:
         assert isinstance(err, ProfileError)
 
     def test_catch_as_parent(self):
+        def raise_error(error):
+            raise error
+
         with pytest.raises(ProfileError):
-            raise ProfileNotFoundError("not found")
+            raise_error(ProfileNotFoundError("not found"))
         with pytest.raises(ProfileError):
-            raise ProfileConfigError("bad config")
+            raise_error(ProfileConfigError("bad config"))
         with pytest.raises(CJASDRError):
-            raise ProfileNotFoundError("not found")
+            raise_error(ProfileNotFoundError("not found"))
 
 
 class TestCredentialSourceError:
@@ -354,8 +358,9 @@ class TestLockOwnershipLostError:
         assert str(err) == "Lock ownership was lost for '/tmp/lock': stale lock"
 
     def test_reason_is_keyword_only(self):
-        with pytest.raises(TypeError):
-            LockOwnershipLostError("/tmp/lock", "some reason")
+        # Pass the reason by position on purpose. The call must fail.
+        with pytest.raises(TypeError, match="positional argument"):
+            operator.call(LockOwnershipLostError, "/tmp/lock", "some reason")
 
     def test_inherits_cjasdr_error(self):
         assert issubclass(LockOwnershipLostError, CJASDRError)

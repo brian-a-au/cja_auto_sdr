@@ -275,6 +275,7 @@ class TestHelpTextImprovements:
             with contextlib.redirect_stdout(buf):
                 parse_arguments(["--help"])
         except SystemExit:
+            # argparse exits after it prints the help text. The test checks the help text.
             pass
         output = buf.getvalue()
         assert "exit code" in output.lower()
@@ -291,6 +292,7 @@ class TestHelpTextImprovements:
             with contextlib.redirect_stdout(buf):
                 parse_arguments(["--help"])
         except SystemExit:
+            # argparse exits after it prints the help text. The test checks the help text.
             pass
         output = buf.getvalue()
         assert "Enable batch processing mode: process multiple data" in output
@@ -308,6 +310,7 @@ class TestHelpTextImprovements:
             with contextlib.redirect_stdout(buf):
                 parse_arguments(["--help"])
         except SystemExit:
+            # argparse exits after it prints the help text. The test checks the help text.
             pass
         output = buf.getvalue()
         assert "quiet" in output.lower()
@@ -323,6 +326,7 @@ class TestHelpTextImprovements:
             with contextlib.redirect_stdout(buf):
                 parse_arguments(["--help"])
         except SystemExit:
+            # argparse exits after it prints the help text. The test checks the help text.
             pass
         output = buf.getvalue()
         assert "shorthand" in output.lower() or "Shorthand" in output

@@ -1075,8 +1075,6 @@ class TestDisplayInventorySummary:
 
     def test_summary_json_output(self, tmp_path):
         """Test that JSON output is created when format is json"""
-        import json
-
         from cja_auto_sdr.generator import display_inventory_summary
 
         display_inventory_summary(

@@ -313,6 +313,9 @@ def test_fcntl_unsupported_path_does_not_unlink_existing_sidecar(
 
         result = backend.acquire_result(lock_path, stale_threshold_seconds=10)
         assert result.status == AcquireStatus.BACKEND_UNAVAILABLE
+        # The backend must have closed the descriptor, so closing it again fails.
+        with pytest.raises(OSError):
+            os.close(fd)
         assert metadata_path.exists()
         current = backend.read_info(lock_path)
         assert current is not None
@@ -378,6 +381,7 @@ def test_fcntl_backend_blocks_when_lease_lock_created_after_path_check() -> None
             try:
                 os.close(preopened_fd)
             except OSError:
+                # The fcntl backend may have closed the descriptor already when it gave up on the lock.
                 pass
 
         lease_manager.release()
@@ -423,8 +427,11 @@ def test_fcntl_backend_retries_when_lock_path_disappears_mid_acquire(monkeypatch
         assert handle.fd == second_fd
         backend.release(handle)
 
+        # Both descriptors must be closed by now, so closing either again fails.
         with pytest.raises(OSError):
-            os.fstat(first_fd)
+            os.close(first_fd)
+        with pytest.raises(OSError):
+            os.close(second_fd)
 
 
 def test_lease_backend_does_not_expire_local_live_pid_even_if_old(live_foreign_pid: int) -> None:

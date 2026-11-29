@@ -27,8 +27,6 @@ from cja_auto_sdr.generator import (
 
 @pytest.fixture
 def malformed_config(tmp_path):
-    import json
-
     cfg = {"org_id": "x@AdobeOrg", "client_id": "x", "secret": "x", "scopes": "openid"}
     p = tmp_path / "cfg.json"
     p.write_text(json.dumps(cfg))
