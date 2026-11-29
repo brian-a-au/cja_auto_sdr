@@ -446,6 +446,8 @@ def parse_retention_period(period_str: str) -> int | None:
         if period_str.endswith("m"):
             return int(period_str[:-1]) * 30
     except ValueError:
+        # The text before the unit is not a whole number, so the period is
+        # not valid and None is returned below.
         pass
 
     return None

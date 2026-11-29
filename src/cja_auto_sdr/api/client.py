@@ -86,6 +86,11 @@ def _build_cjapy_config_kwargs(credentials: Mapping[str, CredentialConfigValue])
     }
 
 
+def _temp_cleanup_due(now: float) -> bool:
+    """Return True when the next scan for stale temp config files is due."""
+    return now >= _temp_cleanup_next_check_monotonic
+
+
 def _config_from_env(credentials: dict[str, str], logger: logging.Logger):
     """
     Configure cjapy directly from in-memory OAuth credentials.
@@ -101,7 +106,7 @@ def _config_from_env(credentials: dict[str, str], logger: logging.Logger):
     """
     global _temp_cleanup_next_check_monotonic  # noqa: PLW0603
     now = time.monotonic()
-    if now >= _temp_cleanup_next_check_monotonic:
+    if _temp_cleanup_due(now):
         next_scan_in = _cleanup_stale_temp_configs(logger)
         _temp_cleanup_next_check_monotonic = now + max(0.0, next_scan_in)
     cjapy.configure(**_build_cjapy_config_kwargs(credentials))

@@ -640,6 +640,8 @@ class FcntlFileLockBackend:
             assert fcntl is not None  # For type checkers.
             fcntl.flock(handle.fd, fcntl.LOCK_UN)
         except OSError:
+            # Closing the file below also releases the lock, so a failed unlock
+            # needs no action.
             pass
         finally:
             with contextlib.suppress(OSError):

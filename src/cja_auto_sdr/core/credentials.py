@@ -129,7 +129,6 @@ class CredentialLoader(ABC):
     @abstractmethod
     def source_name(self) -> str:
         """Return the name of this credential source."""
-        ...
 
     def load(self, logger: logging.Logger) -> dict[str, str] | None:
         """Load credentials, handling errors gracefully.
@@ -159,7 +158,6 @@ class CredentialLoader(ABC):
         Returns:
             Raw credentials dictionary, or None if not available
         """
-        ...
 
 
 class JsonFileCredentialLoader(CredentialLoader):

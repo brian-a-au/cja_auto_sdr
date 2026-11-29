@@ -1029,8 +1029,6 @@ class TestSetupLoggingConsoleOnly:
     def test_logging_console_only_init(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         import cja_auto_sdr.core.logging as log_mod
 
-        monkeypatch.setattr(log_mod, "_logging_initialized", False)
-        monkeypatch.setattr(log_mod, "_current_log_file", None)
         monkeypatch.chdir(tmp_path)
 
         logger = log_mod.setup_logging(data_view_id=None, batch_mode=True, log_level="INFO")
@@ -1049,11 +1047,7 @@ class TestSetupLoggingConsoleOnlyPermissionDenied:
     def test_console_only_when_permission_denied(self) -> None:
         from cja_auto_sdr.core.logging import setup_logging
 
-        with (
-            patch("cja_auto_sdr.core.logging._logging_initialized", False),
-            patch("cja_auto_sdr.core.logging._current_log_file", None),
-            patch("pathlib.Path.mkdir", side_effect=PermissionError("denied")),
-        ):
+        with patch("pathlib.Path.mkdir", side_effect=PermissionError("denied")):
             logger = setup_logging(data_view_id="test_dv")
 
         assert logger is not None

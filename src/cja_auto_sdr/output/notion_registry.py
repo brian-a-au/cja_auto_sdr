@@ -70,6 +70,7 @@ def _exclusive_registry_lock(registry_path: Path):
                 fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
             return
         except ImportError:
+            # fcntl exists only on POSIX. On Windows, use msvcrt below.
             pass
 
         import msvcrt  # Windows

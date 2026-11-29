@@ -1,14 +1,32 @@
 name: "cja_auto_sdr CodeQL configuration"
 
-# Turn off one import-style query from the security-and-quality suite, as
-# aa_auto_sdr does.
+# Turn off three queries from the security-and-quality suite.
 #
-# py/cyclic-import flags modules that import each other. This package has many
-# such pairs, e.g., generator.py and the modules under cli/commands. The
-# package imports and runs with them, and the tests import every module, so a
-# cycle that failed at import time would fail the tests.
+# py/cyclic-import flags modules that import each other, as aa_auto_sdr does.
+# This package has many such pairs, e.g., generator.py and the modules under
+# cli/commands. The package imports and runs with them, and the tests import
+# every module, so a cycle that failed at import time would fail the tests.
+#
+# py/undefined-export flags names in __all__ that the module does not define.
+# Many modules in this package, e.g., the package __init__ files and the small
+# forwarding modules such as diff/writers.py, list names in __all__ and load
+# them on first use through a module __getattr__ made by core/lazy.py. CodeQL
+# does not follow that __getattr__, so it reports every such name. Every name
+# in every __all__ under src/ was checked to resolve with getattr, and
+# tests/test_lazy_forwarding.py tests the helper and many of these modules.
+#
+# py/import-and-import-from flags a module that is imported both with
+# "import x" and with "from x import y". The tests do this on purpose in many
+# places. They import names from a module and also import the module itself, so
+# that they can patch or reset a value on it, e.g.,
+# _client_module._temp_cleanup_next_check_monotonic. aa_auto_sdr and
+# cja-audit-log-monitor turn this query off for the same reason.
 #
 # Every other security and quality query still runs.
 query-filters:
   - exclude:
       id: py/cyclic-import
+  - exclude:
+      id: py/undefined-export
+  - exclude:
+      id: py/import-and-import-from

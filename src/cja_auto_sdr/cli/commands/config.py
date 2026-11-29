@@ -483,7 +483,6 @@ def validate_config_only(
                     all_passed = False
                 elif display_credentials(_clean_config_file_values(config), f"Config file ({config_file})"):
                     active_credentials = config
-                    credential_source = "file"
                 else:
                     all_passed = False
             except json.JSONDecodeError as e:

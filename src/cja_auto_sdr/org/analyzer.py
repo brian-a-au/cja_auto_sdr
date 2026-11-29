@@ -1672,6 +1672,8 @@ class OrgComponentAnalyzer:
                             },
                         )
                 except (ValueError, TypeError):
+                    # The modified value is not an ISO date string, so its age is unknown
+                    # and this data view gets no stale recommendation.
                     pass
 
             # Missing descriptions
