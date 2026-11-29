@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pandas as pd
@@ -291,7 +292,7 @@ class TestCoverageSerialization:
 
         output_path = write_html_output(data_dict, {"Generated At": "now"}, "cov", str(tmp_path), LOGGER)
 
-        html_text = open(output_path, encoding="utf-8").read()
+        html_text = Path(output_path).read_text(encoding="utf-8")
         assert "<td>None</td>" not in html_text
         assert "<td>NaN</td>" not in html_text
         assert "<td>2</td>" in html_text
@@ -359,7 +360,7 @@ class TestWritersRenderCoverage:
             validation_status_detail="Skipped (--skip-validation)",
         )
         path = write_markdown_output(data_dict, {"Data View ID": "dv_1"}, "sdr", str(tmp_path), LOGGER)
-        text = open(path, encoding="utf-8").read()
+        text = Path(path).read_text(encoding="utf-8")
         assert "## Coverage" in text
         assert text.index("## Coverage") < text.index("## Data Quality")
         assert "*Quality audit skipped: --skip-validation.*" in text
@@ -374,7 +375,7 @@ class TestWritersRenderCoverage:
         data_dict, _ = _writer_data_dict(metrics_count=0, dimensions_count=0, validation_status="completed")
         data_dict["Unlabelled"] = pd.DataFrame()
         path = write_html_output(data_dict, {"Data View ID": "dv_1"}, "sdr", str(tmp_path), LOGGER)
-        text = open(path, encoding="utf-8").read()
+        text = Path(path).read_text(encoding="utf-8")
         assert "Coverage</h2>" in text
         assert "Metrics</h2>" in text
         assert "Collected — no components" in text

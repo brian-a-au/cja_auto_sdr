@@ -4,7 +4,15 @@ Tests for enhanced error message functionality
 Tests the ErrorMessageHelper class and its integration with the codebase.
 """
 
+import re
+from urllib.parse import urlparse
+
 from cja_auto_sdr.generator import ErrorMessageHelper
+
+
+def _url_hosts(text):
+    """Return the host names of the http and https links in text."""
+    return {urlparse(url).hostname for url in re.findall(r"https?://\S+", text)}
 
 
 class TestErrorMessageHelper:
@@ -43,7 +51,7 @@ class TestErrorMessageHelper:
         """Test 503 service unavailable message"""
         msg = ErrorMessageHelper.get_http_error_message(503, "API call")
         assert "Service Unavailable" in msg
-        assert "status.adobe.com" in msg
+        assert {"status.adobe.com"} <= _url_hosts(msg)
         assert "maintenance" in msg
 
     def test_unknown_http_status_code(self):
@@ -59,7 +67,7 @@ class TestErrorMessageHelper:
         msg = ErrorMessageHelper.get_network_error_message(error, "fetchData")
         assert "ConnectionError" in msg
         assert "internet connection" in msg
-        assert "adobe.io" in msg
+        assert "reach adobe.io in your browser" in msg
 
     def test_timeout_error_message(self):
         """Test timeout error message"""
@@ -84,7 +92,7 @@ class TestErrorMessageHelper:
         )
         assert "Invalid JSON" in msg
         assert "Line 5, Column 12" in msg
-        assert "jsonlint.com" in msg
+        assert {"jsonlint.com"} <= _url_hosts(msg)
         assert "trailing commas" in msg.lower()
 
     def test_missing_credentials_message(self):

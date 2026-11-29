@@ -101,7 +101,7 @@ class TestAddCacheStatistics:
         """Create a simple stub object with a get_statistics method."""
 
         class CacheStub:
-            def get_statistics(self_inner):
+            def get_statistics(self):
                 return {
                     "total_requests": total_requests,
                     "hits": hits,

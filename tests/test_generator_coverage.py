@@ -6,6 +6,7 @@ These tests exercise pure utility functions that do not require API mocking.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -1054,7 +1055,7 @@ class TestJsonTypedGeneration:
         file_dir = tmp_path / "file"
         result = _run_typed_generation(file_dir, mock_config_file, output_format="json", json_typed=True)
         assert result.success is True
-        file_payload = json.loads(open(result.output_file, encoding="utf-8").read())
+        file_payload = json.loads(Path(result.output_file).read_text(encoding="utf-8"))
 
         stdout_dir = tmp_path / "stdout"
         capsys.readouterr()
@@ -1073,7 +1074,7 @@ class TestJsonTypedGeneration:
         import json
 
         result = _run_typed_generation(tmp_path, mock_config_file, output_format="json")
-        payload = json.loads(open(result.output_file, encoding="utf-8").read())
+        payload = json.loads(Path(result.output_file).read_text(encoding="utf-8"))
         assert "schema_version" not in payload
         assert payload["metrics"][0]["fieldDefinition"] == json.dumps(_TYPED_METRICS[0]["fieldDefinition"], indent=2)
         assert payload["data_view"]["components"] == "c1, c2, c3"
@@ -1099,8 +1100,6 @@ class TestJsonTypedGeneration:
             md = stamp.sub("", Path(files[".md"]).read_text())
             data = json.loads(Path(files[".json"]).read_text())
             return sheets, csvs, html, md, data
-
-        from pathlib import Path
 
         legacy = _outputs(tmp_path / "legacy", False)
         typed = _outputs(tmp_path / "typed", True)

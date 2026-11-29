@@ -1060,14 +1060,16 @@ class TestPrCommentOutputWithInventory:
     def test_pr_comment_rejects_private_changes_only_keyword(self):
         result = _make_diff_result_with_inventory()
 
+        private_kwargs = {"_changes_only": True}
         with pytest.raises(TypeError, match="unexpected keyword argument '_changes_only'"):
-            write_diff_pr_comment_output(result, _changes_only=True)
+            write_diff_pr_comment_output(result, **private_kwargs)
 
     def test_pr_comment_rejects_unexpected_keyword(self):
         result = _make_diff_result_with_inventory()
 
+        unknown_kwargs = {"unexpected": True}
         with pytest.raises(TypeError, match="unexpected keyword argument 'unexpected'"):
-            write_diff_pr_comment_output(result, unexpected=True)
+            write_diff_pr_comment_output(result, **unknown_kwargs)
 
 
 # ==================== _get_inventory_change_detail ====================

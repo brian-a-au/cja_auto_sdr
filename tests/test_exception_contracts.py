@@ -20,6 +20,17 @@ from cja_auto_sdr.core.logging import RECOVERABLE_LOGGING_BOUNDARY_EXCEPTIONS
 from cja_auto_sdr.org.models import OrgReportConfig
 
 
+def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
+    """Call run_org_report and return its (success, thresholds_exceeded) pair.
+
+    CodeQL cannot work out the length of the tuple that run_org_report returns,
+    so this helper checks the length and builds the pair itself.
+    """
+    outcome = generator.run_org_report(*args, **kwargs)
+    assert len(outcome) == 2
+    return outcome[0], outcome[1]
+
+
 def test_command_handler_exception_policy_keeps_generic_fallback() -> None:
     """CLI command handlers must retain a generic Exception fallback."""
     assert Exception in generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS
@@ -194,7 +205,7 @@ def test_run_org_report_unexpected_runtime_error_returns_controlled_failure(tmp_
     ):
         mock_cjapy.CJA.side_effect = RuntimeError("bootstrap exploded")
 
-        ok, exceeded = generator.run_org_report(
+        ok, exceeded = _run_org_report_pair(
             config_file="config.json",
             output_format="console",
             output_path=None,

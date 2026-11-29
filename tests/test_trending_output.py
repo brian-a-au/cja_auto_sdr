@@ -365,7 +365,7 @@ class TestMarkdownWithTrending:
         result = _make_result()
         logger = MagicMock()
         path = write_org_report_markdown(result, tmp_path / "test.md", str(tmp_path), logger, trending=None)
-        content = open(path, encoding="utf-8").read()
+        content = Path(path).read_text(encoding="utf-8")
         assert "Trending" not in content
 
     def test_trending_adds_section(self, tmp_path):
@@ -373,7 +373,7 @@ class TestMarkdownWithTrending:
         logger = MagicMock()
         trending = _make_trending()
         path = write_org_report_markdown(result, tmp_path / "test.md", str(tmp_path), logger, trending=trending)
-        content = open(path, encoding="utf-8").read()
+        content = Path(path).read_text(encoding="utf-8")
         assert "## Trending" in content
         assert "Data Views" in content
         assert "### Period Deltas" in content
@@ -392,7 +392,7 @@ class TestHtmlWithTrending:
         result = _make_result()
         logger = MagicMock()
         path = write_org_report_html(result, tmp_path / "test.html", str(tmp_path), logger, trending=None)
-        content = open(path, encoding="utf-8").read()
+        content = Path(path).read_text(encoding="utf-8")
         assert "trending" not in content.lower() or "Trending" not in content
 
     def test_trending_adds_section(self, tmp_path):
@@ -400,7 +400,7 @@ class TestHtmlWithTrending:
         logger = MagicMock()
         trending = _make_trending()
         path = write_org_report_html(result, tmp_path / "test.html", str(tmp_path), logger, trending=trending)
-        content = open(path, encoding="utf-8").read()
+        content = Path(path).read_text(encoding="utf-8")
         assert "Trending" in content
         assert "Period Deltas" in content
         assert ">+2<" in content

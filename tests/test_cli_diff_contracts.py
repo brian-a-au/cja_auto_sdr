@@ -272,8 +272,6 @@ class TestConfigCommandSignatures:
         assert result is False
 
     def test_read_config_status_file_returns_tuple(self, tmp_path: Path) -> None:
-        import logging
-
         from cja_auto_sdr.cli.commands.config import _read_config_status_file
 
         config_path = tmp_path / "config.json"
@@ -285,8 +283,6 @@ class TestConfigCommandSignatures:
         assert isinstance(error, str) or error is None
 
     def test_read_config_status_file_success_path(self, tmp_path: Path) -> None:
-        import logging
-
         from cja_auto_sdr.cli.commands.config import _read_config_status_file
 
         config_path = tmp_path / "config.json"
@@ -298,8 +294,6 @@ class TestConfigCommandSignatures:
         assert error is None
 
     def test_read_config_status_file_bad_json_returns_error_string(self, tmp_path: Path) -> None:
-        import logging
-
         from cja_auto_sdr.cli.commands.config import _read_config_status_file
 
         config_path = tmp_path / "config.json"
@@ -311,8 +305,6 @@ class TestConfigCommandSignatures:
         assert isinstance(error, str)
 
     def test_read_config_status_file_non_dict_returns_error(self, tmp_path: Path) -> None:
-        import logging
-
         from cja_auto_sdr.cli.commands.config import _read_config_status_file
 
         config_path = tmp_path / "config.json"
@@ -1164,8 +1156,6 @@ def test_summary_text_for_counted_metadata_only_change():
     ("include", "expected"), [(False, "(not counted; use --include-metadata-changes)"), (True, "(counted)")]
 )
 def test_console_report_shows_metadata_line(include, expected):
-    import logging
-
     from cja_auto_sdr.diff.comparator import DataViewComparator
     from cja_auto_sdr.output.diff.console import write_diff_console_output
 
@@ -1176,8 +1166,6 @@ def test_console_report_shows_metadata_line(include, expected):
 
 
 def test_markdown_report_shows_metadata_line(tmp_path):
-    import logging
-
     from cja_auto_sdr.diff.comparator import DataViewComparator
     from cja_auto_sdr.output.diff.markdown import write_diff_markdown_output
 
@@ -1341,8 +1329,6 @@ class TestJsonNameResolutionLogs:
 
     @pytest.fixture(autouse=True)
     def _isolate(self, tmp_path, monkeypatch):
-        import logging
-
         for var in ("ORG_ID", "CLIENT_ID", "SECRET", "SCOPES", "SANDBOX"):
             monkeypatch.delenv(var, raising=False)
         monkeypatch.setenv("CJA_HOME", str(tmp_path / ".cja"))

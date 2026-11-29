@@ -253,8 +253,12 @@ class TestCoerceIntIndexOverflowGuard:
         class BadFloat(float):
             """A float subclass that passes isfinite but fails int()."""
 
+            fail_int = True
+
             def __int__(self):
-                raise OverflowError("cannot convert")
+                if self.fail_int:
+                    raise OverflowError("cannot convert")
+                return super().__int__()
 
         val = BadFloat(1.0)
         result = builder._coerce_int_index(val, default=42)

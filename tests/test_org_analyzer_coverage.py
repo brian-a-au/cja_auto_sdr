@@ -1774,7 +1774,7 @@ class TestComputeClusters:
 
     def test_too_few_data_views_returns_none(self, mock_cja, logger, caplog):
         """With fewer than 2 valid DVs, clustering should return None."""
-        scipy = pytest.importorskip("scipy")  # noqa: F841
+        pytest.importorskip("scipy")
 
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False, enable_clustering=True)
         analyzer = _make_analyzer(mock_cja, logger, config=config)
@@ -1795,7 +1795,7 @@ class TestComputeClusters:
 
     def test_full_clustering_with_precomputed(self, mock_cja, logger):
         """Full clustering path with precomputed pairwise distances."""
-        scipy = pytest.importorskip("scipy")  # noqa: F841
+        pytest.importorskip("scipy")
 
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False, enable_clustering=True)
         analyzer = _make_analyzer(mock_cja, logger, config=config)
@@ -1838,7 +1838,7 @@ class TestComputeClusters:
 
     def test_clustering_without_precomputed(self, mock_cja, logger):
         """Clustering should work without precomputed data too."""
-        scipy = pytest.importorskip("scipy")  # noqa: F841
+        pytest.importorskip("scipy")
 
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False, enable_clustering=True)
         analyzer = _make_analyzer(mock_cja, logger, config=config)
@@ -1867,7 +1867,7 @@ class TestComputeClusters:
 
     def test_cluster_has_inferred_name(self, mock_cja, logger):
         """Clusters from similarly-named DVs should have an inferred name."""
-        scipy = pytest.importorskip("scipy")  # noqa: F841
+        pytest.importorskip("scipy")
 
         config = OrgReportConfig(skip_lock=True, cja_per_thread=False, enable_clustering=True)
         analyzer = _make_analyzer(mock_cja, logger, config=config)
@@ -2066,7 +2066,7 @@ class TestRunAnalysisImplClustering:
 
     def test_clustering_success_logging(self, mock_cja, logger, caplog):
         """enable_clustering=True with 3+ DVs should log cluster count."""
-        scipy = pytest.importorskip("scipy")  # noqa: F841
+        pytest.importorskip("scipy")
 
         analyzer, patches = self._setup_analyzer_with_3_dvs(
             mock_cja,
@@ -3588,8 +3588,6 @@ def _run_with_hash_seed(seed: str) -> str:
 
 
 def test_org_report_output_independent_of_hash_seed():
-    import re
-
     # Strip the generated timestamp-like or tmp path text if any appear.
     first = re.sub(r"/tmp\S*|/var/\S*", "", _run_with_hash_seed("1"))
     second = re.sub(r"/tmp\S*|/var/\S*", "", _run_with_hash_seed("2"))

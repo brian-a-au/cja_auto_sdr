@@ -767,8 +767,6 @@ class TestInventoryOrderAcrossFormats:
     INV = ("Segments", "Derived Fields")
 
     def _sections(self, tmp_path, inventory_order):
-        import re
-
         import openpyxl
 
         from tests.test_process_single_dataview import _run_real_writers

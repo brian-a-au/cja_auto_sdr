@@ -69,6 +69,17 @@ from cja_auto_sdr.org.writers import (
 # ---------------------------------------------------------------------------
 
 
+def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
+    """Call run_org_report and return its (success, thresholds_exceeded) pair.
+
+    CodeQL cannot work out the length of the tuple that run_org_report returns,
+    so this helper checks the length and builds the pair itself.
+    """
+    outcome = run_org_report(*args, **kwargs)
+    assert len(outcome) == 2
+    return outcome[0], outcome[1]
+
+
 def _make_component_info(comp_id, comp_type="metric", name=None, data_views=None):
     """Build a ComponentInfo with the given fields."""
     info = ComponentInfo(component_id=comp_id, component_type=comp_type, name=name)
@@ -2113,7 +2124,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig(org_stats_only=True)
-        success, thresholds = run_org_report(
+        success, thresholds = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2141,7 +2152,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig(org_stats_only=True)
-        success, _thresholds = run_org_report(
+        success, _thresholds = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="json",
             output_path=None,
@@ -2184,7 +2195,7 @@ class TestRunOrgReport:
         prev_path.write_text(json.dumps(prev_report), encoding="utf-8")
 
         config = OrgReportConfig(compare_org_report=str(prev_path))
-        success, _thresholds = run_org_report(
+        success, _thresholds = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2211,7 +2222,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig(compare_org_report="/nonexistent/prev.json")
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2245,7 +2256,7 @@ class TestRunOrgReport:
         bad_path.write_text("not valid json {{{", encoding="utf-8")
 
         config = OrgReportConfig(compare_org_report=str(bad_path))
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2273,7 +2284,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="all",
             output_path=None,
@@ -2300,7 +2311,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="excel",
             output_path=None,
@@ -2327,7 +2338,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="markdown",
             output_path=None,
@@ -2354,7 +2365,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="html",
             output_path=None,
@@ -2381,7 +2392,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="csv",
             output_path=None,
@@ -2400,7 +2411,7 @@ class TestRunOrgReport:
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="invalid_format",
             output_path=None,
@@ -2419,7 +2430,7 @@ class TestRunOrgReport:
         mock_configure.return_value = (False, "Bad credentials", None)
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2447,7 +2458,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2474,7 +2485,7 @@ class TestRunOrgReport:
         mock_analyzer_cls.return_value.run_analysis.return_value = result
 
         config = OrgReportConfig(fail_on_threshold=True)
-        success, thresholds = run_org_report(
+        success, thresholds = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="console",
             output_path=None,
@@ -2494,7 +2505,7 @@ class TestRunOrgReport:
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
 
         config = OrgReportConfig()
-        success, _ = run_org_report(
+        success, _ = _run_org_report_pair(
             config_file=str(tmp_path / "config.json"),
             output_format="excel",
             output_path="stdout",

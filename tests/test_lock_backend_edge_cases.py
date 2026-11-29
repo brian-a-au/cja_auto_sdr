@@ -1378,6 +1378,9 @@ class TestFcntlReleaseEdgeCases:
         backend = FcntlFileLockBackend()
         backend.release(handle)
         assert handle.closed is True
+        # release() must have closed the descriptor, so closing it again fails.
+        with pytest.raises(OSError):
+            os.close(fd)
 
 
 # ---------------------------------------------------------------------------
@@ -1544,6 +1547,9 @@ class TestLeaseReleaseEdgeCases:
         backend = LeaseFileLockBackend()
         backend.release(handle)
         assert handle.closed is True
+        # release() must have closed the descriptor, so closing it again fails.
+        with pytest.raises(OSError):
+            os.close(fd)
         # File should still exist because ownership check returned early
         assert lock_file.exists()
 
@@ -1567,6 +1573,9 @@ class TestLeaseReleaseEdgeCases:
         monkeypatch.setattr(backend, "_safe_unlink_if_inode", lambda *a: False)
         backend.release(handle)
         assert handle.closed is True
+        # release() must have closed the descriptor, so closing it again fails.
+        with pytest.raises(OSError):
+            os.close(fd)
         # Should have written tombstone metadata
         meta = _read_info_path(_metadata_path(lock_file))
         assert meta is not None

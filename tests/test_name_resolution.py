@@ -612,8 +612,6 @@ class TestUnresolvedNamesThroughMain:
         assert mock_dry.call_args.kwargs["unresolved_names"] == ["Bogus"]
 
     def test_run_dry_run_reports_unresolved_as_invalid(self, capsys):
-        import logging
-
         from cja_auto_sdr import generator
 
         with (

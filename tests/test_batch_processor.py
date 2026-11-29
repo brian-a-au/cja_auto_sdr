@@ -975,7 +975,7 @@ class TestBatchStopOnErrorCollectsRunningViews:
                         if future.set_running_or_notify_cancel():
                             try:
                                 future.set_result(fn(*args))
-                            except BaseException as exc:
+                            except (Exception, KeyboardInterrupt) as exc:
                                 future.set_exception(exc)
 
                     t = threading.Thread(target=run)
@@ -1050,7 +1050,7 @@ class TestBatchStopOnErrorCollectsRunningViews:
                     if future.set_running_or_notify_cancel():
                         try:
                             future.set_result(fn(*args))
-                        except BaseException as exc:
+                        except (Exception, KeyboardInterrupt) as exc:
                             future.set_exception(exc)
 
                 thread = threading.Thread(target=run)
