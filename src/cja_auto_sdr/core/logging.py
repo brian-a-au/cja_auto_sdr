@@ -421,10 +421,13 @@ class JSONFormatter(logging.Formatter):
             return _safe_json_dumps(_json_formatter_fallback_entry(record))
 
 
-# Module-level tracking to prevent duplicate logger initialization
-_logging_initialized = False
-_current_log_file = None
+# Whether setup_logging has registered logging.shutdown with atexit
 _atexit_registered = False
+
+
+def _atexit_shutdown_registered() -> bool:
+    """Return True when logging.shutdown is already registered with atexit."""
+    return _atexit_registered
 
 
 class ContextLoggerAdapter(logging.LoggerAdapter):
@@ -605,10 +608,10 @@ def setup_logging(
 
     Priority: 1) Passed parameter, 2) Environment variable LOG_LEVEL, 3) Default INFO
     """
-    global _logging_initialized, _current_log_file, _atexit_registered
+    global _atexit_registered
 
     # Register atexit handler once to ensure logs are flushed on exit
-    if not _atexit_registered:
+    if not _atexit_shutdown_registered():
         atexit.register(logging.shutdown)
         _atexit_registered = True
 
@@ -687,10 +690,6 @@ def setup_logging(
     # Ensure it propagates to root and doesn't have its own restrictive level
     logger.propagate = True
     logger.setLevel(logging.NOTSET)
-
-    # Track initialization state to prevent duplicates
-    _logging_initialized = True
-    _current_log_file = log_file
 
     if logger.isEnabledFor(logging.INFO):
         if log_file is not None:
