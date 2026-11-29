@@ -463,9 +463,9 @@ The `kind` of a source is one of `flag_profile`, `profile_variable`, `environmen
 
 ### Notices and Warnings
 
-A notice is one line on stderr. It says that release 4.0 will act differently in your setup. A notice never changes the result of the run, the exit code, or stdout. Each notice is printed once per run.
+A notice is one line on stderr. It says that release 3.15 will act differently in your setup. A notice never changes the result of the run, the exit code, or stdout. Each notice is printed once per run.
 
-| Notice | When it is printed | What release 4.0 will do |
+| Notice | When it is printed | What release 3.15 will do |
 |--------|--------------------|--------------------------|
 | `dotenv_and_config_differ` | The `.env` file and the config file hold different credentials. The notice names the source that this run uses | It will read `.env` in the working folder only, as a source of its own |
 | `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error |
