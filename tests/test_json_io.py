@@ -86,6 +86,47 @@ def test_write_json_atomic_applies_explicit_file_mode(tmp_path):
     assert stat.S_IMODE(output_path.stat().st_mode) == 0o600
 
 
+@pytest.mark.skipif(_SKIP_PERMISSION_SEMANTICS, reason="requires POSIX non-root permission semantics")
+def test_write_json_atomic_default_mode_is_owner_only(tmp_path):
+    output_path = tmp_path / "cache.json"
+    before = os.umask(0o022)
+    try:
+        write_json_atomic(output_path, {"key": "value"})
+    finally:
+        os.umask(before)
+
+    assert stat.S_IMODE(output_path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(_SKIP_PERMISSION_SEMANTICS, reason="requires POSIX non-root permission semantics")
+def test_write_json_atomic_default_mode_replaces_wider_existing_file(tmp_path):
+    output_path = tmp_path / "cache.json"
+    before = os.umask(0o022)
+    try:
+        # Under umask 022, the old default created this file with mode 0644.
+        output_path.write_text("{}", encoding="utf-8")
+        assert stat.S_IMODE(output_path.stat().st_mode) == 0o644
+
+        write_json_atomic(output_path, {"key": "value"})
+    finally:
+        os.umask(before)
+
+    assert stat.S_IMODE(output_path.stat().st_mode) == 0o600
+    assert json.loads(output_path.read_text(encoding="utf-8")) == {"key": "value"}
+
+
+@pytest.mark.skipif(_SKIP_PERMISSION_SEMANTICS, reason="requires POSIX non-root permission semantics")
+def test_write_json_atomic_default_mode_still_honours_narrower_umask(tmp_path):
+    output_path = tmp_path / "cache.json"
+    before = os.umask(0o277)
+    try:
+        write_json_atomic(output_path, {"key": "value"})
+    finally:
+        os.umask(before)
+
+    assert stat.S_IMODE(output_path.stat().st_mode) == 0o400
+
+
 # ---------------------------------------------------------------------------
 # Coverage gap tests (moved from test_small_gap_coverage.py)
 # ---------------------------------------------------------------------------
@@ -180,11 +221,12 @@ class TestWriteJsonAtomicCompatible:
     def test_preserves_existing_file_mode_on_overwrite(self, tmp_path):
         out = tmp_path / "out.json"
         out.write_text("{}", encoding="utf-8")
-        os.chmod(out, 0o644)
+        # A new file never gets the execute bit, so this mode shows that the old file was kept.
+        os.chmod(out, 0o700)
 
         write_json_atomic_compatible(out, {"updated": True})
 
-        assert stat.S_IMODE(out.stat().st_mode) == 0o644
+        assert stat.S_IMODE(out.stat().st_mode) == 0o700
 
     @pytest.mark.skipif(not hasattr(os, "link"), reason="requires hard-link support")
     def test_hard_linked_overwrite_preserves_existing_inode(self, tmp_path):
@@ -234,7 +276,7 @@ class TestWriteJsonAtomicCompatible:
     def test_explicit_file_mode_overrides_existing(self, tmp_path):
         out = tmp_path / "out.json"
         out.write_text("{}", encoding="utf-8")
-        os.chmod(out, 0o644)
+        os.chmod(out, 0o700)
 
         write_json_atomic_compatible(out, {"secret": True}, file_mode=0o600)
 
@@ -275,7 +317,7 @@ class TestWriteJsonAtomicCompatible:
     def test_read_only_existing_file_matches_open_permissions(self, tmp_path):
         out = tmp_path / "readonly.json"
         out.write_text("{}", encoding="utf-8")
-        os.chmod(out, 0o444)
+        os.chmod(out, 0o400)
 
         with pytest.raises(PermissionError):
             write_json_atomic_compatible(out, {"blocked": True})
@@ -313,11 +355,11 @@ class TestWriteJsonAtomicCompatible:
         out = out_dir / "report.json"
         out.write_text('{"old": true}', encoding="utf-8")
 
-        os.chmod(out_dir, 0o555)  # noqa: S103
+        os.chmod(out_dir, 0o500)
         try:
             write_json_atomic_compatible(out, {"new": True})
         finally:
-            os.chmod(out_dir, 0o755)  # noqa: S103
+            os.chmod(out_dir, 0o700)
 
         assert json.loads(out.read_text(encoding="utf-8")) == {"new": True}
 
@@ -401,11 +443,12 @@ class TestWriteTextAtomicCompatible:
     def test_preserves_existing_file_mode_on_overwrite(self, tmp_path):
         out = tmp_path / "out.md"
         out.write_text("old", encoding="utf-8")
-        os.chmod(out, 0o644)
+        # A new file never gets the execute bit, so this mode shows that the old file was kept.
+        os.chmod(out, 0o700)
 
         write_text_atomic_compatible(out, "new")
 
-        assert stat.S_IMODE(out.stat().st_mode) == 0o644
+        assert stat.S_IMODE(out.stat().st_mode) == 0o700
 
     @pytest.mark.skipif(not hasattr(os, "link"), reason="requires hard-link support")
     def test_hard_linked_overwrite_preserves_existing_inode(self, tmp_path):
@@ -435,7 +478,7 @@ class TestWriteTextAtomicCompatible:
     def test_explicit_file_mode_overrides_existing(self, tmp_path):
         out = tmp_path / "out.md"
         out.write_text("old", encoding="utf-8")
-        os.chmod(out, 0o644)
+        os.chmod(out, 0o700)
 
         write_text_atomic_compatible(out, "secret", file_mode=0o600)
 
@@ -459,11 +502,11 @@ class TestWriteTextAtomicCompatible:
         out = out_dir / "report.md"
         out.write_text("old", encoding="utf-8")
 
-        os.chmod(out_dir, 0o555)  # noqa: S103
+        os.chmod(out_dir, 0o500)
         try:
             write_text_atomic_compatible(out, "new content")
         finally:
-            os.chmod(out_dir, 0o755)  # noqa: S103
+            os.chmod(out_dir, 0o700)
 
         assert out.read_text(encoding="utf-8") == "new content"
 

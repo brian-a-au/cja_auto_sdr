@@ -20,6 +20,10 @@ _DIRECTORY_FSYNC_BEST_EFFORT_ERRNOS = {
     getattr(errno, "ENOTSUP", errno.EINVAL),
 }
 
+# Mode for a file that write_json_atomic creates when the caller gives no file_mode.
+# Only the owner can read or write it. The umask can narrow it further.
+_DEFAULT_ATOMIC_FILE_MODE = 0o600
+
 
 # Exact builtin types that replace_non_finite() always returns unchanged. They are
 # most of a payload's leaves, so checking them first skips the container, float and
@@ -115,7 +119,12 @@ def write_json_atomic(
     file_mode: int | None = None,
     trailing_newline: bool = False,
 ) -> Path:
-    """Persist JSON atomically, rejecting existing target symlinks and fsyncing the parent dir."""
+    """Persist JSON atomically, rejecting existing target symlinks and fsyncing the parent dir.
+
+    The new file replaces any existing file, so it never keeps the old file's mode.
+    Without *file_mode* the file is created with mode 0600, narrowed by the umask.
+    With *file_mode* the file gets exactly that mode.
+    """
     text = _dumps_json_text(
         payload,
         indent=indent,
@@ -129,7 +138,7 @@ def write_json_atomic(
     _reject_symlink_destination(target_path)
     tmp_path = target_path.with_name(f".{target_path.name}.{uuid.uuid4().hex}.tmp")
     open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    create_mode = file_mode if file_mode is not None else 0o666
+    create_mode = file_mode if file_mode is not None else _DEFAULT_ATOMIC_FILE_MODE
 
     try:
         fd = os.open(tmp_path, open_flags, create_mode)
