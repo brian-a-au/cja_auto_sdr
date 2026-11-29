@@ -410,6 +410,14 @@ The report holds these things:
 
 The command exits 0 when the credential is ready to use, and 1 when it is not.
 
+A file that the lookup reads and cannot use is the problem `file_unreadable`. This covers these files:
+
+- A `--config-file` or `--config` file that does not exist.
+- A config file that is not valid JSON, or that does not hold one JSON object.
+- A profile's `config.json` that is not valid JSON, or that does not hold one JSON object, when the profile has no `.env` file with a credential.
+
+The message names the file and the problem. The lookup stops there and does not go on to a lower source. `--profile-test` reports the same code for such a profile. Other commands stop with an error that names the file and the problem. A default `config.json` that does not exist is not a problem of its own. When no source gives a credential, the problem is `no_credential`.
+
 With `--format json`, the output has the config check shape of the Adobe credentials standard, version 1:
 
 ```json
@@ -469,16 +477,23 @@ A notice is one line on stderr. It says that release 3.15 will act differently i
 |--------|--------------------|--------------------------|
 | `dotenv_and_config_differ` | The `.env` file and the config file hold different credentials. The notice names the source that this run uses | It will read `.env` in the working folder only, as a source of its own |
 | `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error |
+| `partial_source_skipped` | A source has `org_id`, `client_id` and `secret` and no scopes. The source is the environment variables, a profile or a config file. This run still uses the source, so sign-in cannot start. The notice names `SCOPES` for the variables and `scopes` for a file. `--show-config` also lists the problem `partial_source` | It will report the source as a partial source that lacks scopes |
 | `mixed_sources` | The four fields come from two places, e.g., the environment variables and `.env`, or the two files of a profile | It will take all four fields from one source |
 | `profile_and_config_both_given` | A profile and `--config-file` are both given. This run uses the profile | `--profile` with `--config-file` will be an error. With `CJA_PROFILE`, the config file will be used |
 | `dotenv_value_replaced` | A value that the `.env` file set holds `${NAME}`, and this run replaces it with the value of the variable `NAME`, or with empty text when `NAME` is not set. The notice names the variables and the file. It never shows a value | It will read each value in `.env` as written |
 
-A warning is also one line on stderr:
+A warning is also one line on stderr. `file_readable_by_others` is a code of the Adobe credentials standard:
 
 | Warning | When it is printed |
 |---------|--------------------|
 | `file_readable_by_others` | The group or other users can read a credential file that the tool reads. This covers a `.env` file that set a credential variable of the run. Run `chmod 600` on the file. The check is skipped on Windows |
+
+The tool also prints these warnings. Their codes belong to this tool and are not codes of the standard:
+
+| Warning | When it is printed |
+|---------|--------------------|
 | `upper_case_key` | A JSON file holds a credential key in upper case, e.g., `ORG_ID`. File keys are lower case, so the key was not read |
+| `profile_config_not_read` | A profile's `config.json` is not valid JSON, or does not hold one JSON object, and the profile also has a `.env` file with a credential. The run does not read `config.json` and uses the `.env` file, as earlier releases did. Fix `config.json` or remove it |
 
 With `--log-format json`, which `--agent-mode` sets, a notice or a warning is not a plain text line. It is a JSON log record on stderr with the level `WARNING` and the logger `cja_auto_sdr.credentials`. The text is in `message`, the code is in `code`, and `kind` is `notice` or `warning`. `--log-level` does not hide these records.
 
@@ -674,7 +689,7 @@ A failed result has one of these codes:
 | `bad_client_id` | Sign-in | Adobe does not know the client ID |
 | `bad_secret` | Sign-in | Adobe knows the client ID and rejected the secret |
 | `scopes_rejected` | Sign-in | Adobe rejected one or more scopes |
-| `sign_in_failed` | Sign-in | Sign-in failed for another reason. The message holds Adobe's own text, cut to 200 characters |
+| `sign_in_failed` | Sign-in | Sign-in failed for another reason. The message names the HTTP status and holds Adobe's own text, cut to 200 characters. HTTP 429 and a 5xx status are always this code, and the message then says that the cause can be at Adobe, so you can wait a few minutes and try again |
 | `no_product_access` | Product access | Customer Journey Analytics answered HTTP 401 or 403, so the credential cannot reach it. Add the Customer Journey Analytics API and the Adobe Experience Platform API to the credential, and add its technical account to a CJA product profile |
 | `product_check_failed` | Product access | Customer Journey Analytics answered, but the answer shows neither access nor missing access. This is HTTP 429 or a 5xx status that is still there after the retries, another 4xx status, or an answer that the tool cannot read. The message names the HTTP status, or says that the tool could not read the answer. Wait a few minutes and try again |
 | `unreachable` | Either | No answer came, e.g., the connection failed. At sign-in, it also means that the answer did not come from Adobe |
@@ -695,6 +710,15 @@ With `--format json`, the output has the live test shape of the Adobe credential
 ```
 
 `ok` is `null` for a step that did not run. The command exits 0 when both steps pass, and 1 when one does not.
+
+For the data views call, cjapy asks Adobe's sign-in service for a token of its own. When that second sign-in fails, the product access step fails with one of these codes:
+
+- `unreachable` when no answer came.
+- `product_check_failed` for any other answer. cjapy does not give the HTTP status of the answer, so this also covers an answer that the sign-in step would report as `unreachable`, e.g., HTTP 200 with no token.
+
+The message says that the tool could not sign in again, and it gives Adobe's answer. A failed second sign-in does not mean that access to the product is missing, because the first sign-in worked.
+
+A message that the tool takes from Adobe, at sign-in or in the data views call, is cut to 200 characters. The tool removes the secret and the full client ID first, so no part of the secret is left at the cut. The words of the tool around Adobe's text do not count toward the limit.
 
 ### Profile Credential Precedence
 

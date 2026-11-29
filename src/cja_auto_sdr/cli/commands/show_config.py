@@ -28,6 +28,7 @@ from cja_auto_sdr.core.credential_notices import (
     dotenv_replaced_names,
     dotenv_snapshot,
     dotenv_value_replaced_message,
+    emit_warning,
     environment_field_origins,
     mask_client_id,
     note_file_keys,
@@ -37,13 +38,16 @@ from cja_auto_sdr.core.credential_notices import (
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.credentials import (
+    credential_file_problem,
     describe_environment_source,
     dotenv_and_config_differ,
     dotenv_and_config_message,
+    file_unreadable_message,
     filter_credentials,
     load_credentials_from_env,
     missing_standard_fields,
     mixed_environment_message,
+    no_scopes_message,
     partial_environment_message,
     validate_env_credentials,
 )
@@ -90,6 +94,10 @@ def _source(kind: str, name: str, path: str | None, fields: list[str]) -> dict[s
 
 def _problem(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"code": code, "message": message, **extra}
+
+
+def _file_unreadable_problem(path: str | Path, problem: str) -> dict[str, Any]:
+    return _problem("file_unreadable", file_unreadable_message(path, problem), path=str(path))
 
 
 def _partial_problem(name: str, missing: list[str]) -> dict[str, Any]:
@@ -183,6 +191,16 @@ class _ConfigCheck:
         from_json = profiles.load_profile_config_json(folder) or {}
         from_dotenv = profiles.load_profile_dotenv(folder) or {}
         merged = {**from_json, **from_dotenv}
+        config_problem = profiles.profile_config_problem(folder)
+        if config_problem and not from_dotenv:
+            # The lookup stops at a profile file that it cannot use.
+            self.problems.append(_file_unreadable_problem(config_path, config_problem))
+            return True
+        if config_problem:
+            # This release still uses the .env file of the profile, as the lookup does.
+            message = profiles.profile_config_not_read_message(folder, config_problem)
+            emit_warning("profile_config_not_read", message, dedupe_key=str(config_path))
+            self.warnings.append({"code": "profile_config_not_read", "message": message, "path": str(config_path)})
 
         entries: dict[str, dict[str, Any]] = {}
         for label, path, values in (("config.json", config_path, from_json), (".env", dotenv_path, from_dotenv)):
@@ -201,6 +219,8 @@ class _ConfigCheck:
             for entry in entries.values():
                 entry["skipped"], entry["missing"] = "partial", missing
             self.problems.append(_partial_problem(f"The profile {profile}", missing))
+            if missing == ["scopes"]:
+                self._no_scopes_notice("scopes", f"the profile {profile}")
             return True
 
         # The profile's .env wins key by key over its config.json.
@@ -257,6 +277,8 @@ class _ConfigCheck:
                     else:
                         entry["skipped"] = "lower_priority"
                 self.problems.append(_partial_problem("The credential in the environment variables", missing))
+                if missing == ["scopes"]:
+                    self._no_scopes_notice("SCOPES", "the environment variables")
                 return True
             for kind, entry in entries.items():
                 entry["used"] = any(origins.get(name) == kind for name in STANDARD_FIELDS)
@@ -289,6 +311,14 @@ class _ConfigCheck:
         path = Path(self.config_file)
         kind = "flag_config" if self.config_file_given else "default_config"
         exists = os.path.exists(path)
+        if not decided and (exists or self.config_file_given):
+            problem = credential_file_problem(path)
+            if problem:
+                if exists:
+                    self._note_file(path)
+                # The lookup stops at a file that it cannot use.
+                self.problems.append(_file_unreadable_problem(path.resolve() if exists else path, problem))
+                return
         credentials = self._read_config_file(path) if exists else None
         if credentials:
             entry = _source(kind, f"config file {path.name}", str(path.resolve()), _fields_of(credentials))
@@ -301,6 +331,8 @@ class _ConfigCheck:
             if missing:
                 entry["skipped"], entry["missing"] = "partial", missing
                 self.problems.append(_partial_problem(f"The config file {path.resolve()}", missing))
+                if missing == ["scopes"]:
+                    self._no_scopes_notice("scopes", f"the config file {path.resolve()}")
                 return
             entry["used"] = True
             self.winner = entry
@@ -310,8 +342,6 @@ class _ConfigCheck:
             return
         if exists:
             message = f"The config file {path.resolve()} holds no credential field that the tool can read. "
-        elif self.config_file_given:
-            message = f"The config file {path} was not found, and no other source gave a credential. "
         else:
             message = "No source gave a credential. "
         self.problems.append(_problem("no_credential", message + _WAYS_TO_GIVE_A_CREDENTIAL))
@@ -320,6 +350,10 @@ class _ConfigCheck:
 
     def _notice(self, code: str, message: str, **extra: Any) -> None:
         self.notices.append({"code": code, "message": message, **extra})
+
+    def _no_scopes_notice(self, field: str, where: str) -> None:
+        """Until rule L3.2 applies, a source with no scopes gives a notice as well as the problem."""
+        self._notice("partial_source_skipped", no_scopes_message(field, where), missing=["scopes"])
 
     def _add_lookup_notices(self) -> None:
         if self.profile and self.config_file_given:

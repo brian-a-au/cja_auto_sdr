@@ -205,7 +205,13 @@ def stderr_debug_logger(name: str) -> logging.Logger:
     return logger
 
 
-def _emit_once(label: str, code: str, message: str, dedupe_key: str | None) -> bool:
+def _emit_once(
+    label: str,
+    code: str,
+    message: str,
+    dedupe_key: str | None,
+    missing: list[str] | None = None,
+) -> bool:
     token = _message_token(code, dedupe_key if dedupe_key is not None else message)
     shown = [item for item in os.environ.get(SHOWN_MESSAGES_VARIABLE, "").split(",") if item]
     if token in shown:
@@ -213,23 +219,38 @@ def _emit_once(label: str, code: str, message: str, dedupe_key: str | None) -> b
     shown.append(token)
     os.environ[SHOWN_MESSAGES_VARIABLE] = ",".join(shown)
     if _json_log_lines():
-        _notice_logger().warning("%s", message, extra={"code": code, "kind": label.lower()})
+        extra: dict[str, Any] = {"code": code, "kind": label.lower()}
+        if missing:
+            extra["missing"] = list(missing)
+        _notice_logger().warning("%s", message, extra=extra)
     else:
         sys.stderr.write(f"{label} [{code}]: {message}\n")
     return True
 
 
-def emit_notice(code: str, message: str, *, dedupe_key: str | None = None) -> bool:
+def emit_notice(
+    code: str,
+    message: str,
+    *,
+    dedupe_key: str | None = None,
+    missing: list[str] | None = None,
+) -> bool:
     """Print one notice line on stderr, once per run. Returns True when it was printed.
 
     A notice says that a later release will act differently. *code* is a notice
-    code of the standard.
+    code of the standard. *missing* names the fields of a partial source. The
+    message names them too, and a JSON log record also has them in ``missing``.
     """
-    return _emit_once("Notice", code, message, dedupe_key)
+    return _emit_once("Notice", code, message, dedupe_key, missing)
 
 
 def emit_warning(code: str, message: str, *, dedupe_key: str | None = None) -> bool:
-    """Print one warning line on stderr, once per run. Returns True when it was printed."""
+    """Print one warning line on stderr, once per run. Returns True when it was printed.
+
+    *code* is ``file_readable_by_others`` or ``unknown_key`` from the standard, or a
+    code of this tool: ``upper_case_key`` and ``profile_config_not_read``. The
+    standard does not list the codes of this tool.
+    """
     return _emit_once("Warning", code, message, dedupe_key)
 
 
@@ -328,7 +349,8 @@ def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: logging
 
     A key the tool does not know gives one debug line that names the key. A
     credential key in upper case, e.g. ``ORG_ID``, also gives a warning, because
-    file keys are lower case and the key was not read.
+    file keys are lower case and the key was not read. ``upper_case_key`` is a
+    code of this tool. Version 1 of the standard no longer lists it.
     """
     known = CREDENTIAL_FIELDS["all"]
     for key in payload:

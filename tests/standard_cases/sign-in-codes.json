@@ -357,6 +357,58 @@
           }
         }
       }
+    },
+    {
+      "id": "signin-015",
+      "level": 2,
+      "rule": "L2.5",
+      "title": "The sign-in service answers HTTP 429 on every try",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 429,
+          "body": {
+            "message": "Too many requests"
+          }
+        }
+      },
+      "expect": {
+        "sign_in": {
+          "ok": false,
+          "code": "sign_in_failed",
+          "message_contains": "429"
+        },
+        "product_access": {
+          "ok": null,
+          "code": null
+        }
+      }
+    },
+    {
+      "id": "signin-016",
+      "level": 2,
+      "rule": "L2.5",
+      "title": "The sign-in service answers HTTP 503 on every try",
+      "given": {
+        "command": "live_test",
+        "sign_in_answer": {
+          "status": 503,
+          "body": {
+            "message": "Service unavailable"
+          }
+        }
+      },
+      "expect": {
+        "sign_in": {
+          "ok": false,
+          "code": "sign_in_failed",
+          "message_contains": "503"
+        },
+        "product_access": {
+          "ok": null,
+          "code": null
+        }
+      }
     }
   ]
 }

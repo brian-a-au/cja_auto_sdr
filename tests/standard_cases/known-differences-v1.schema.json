@@ -33,7 +33,8 @@
         "additionalProperties": false,
         "properties": {
           "rule": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^L[123]\\.[0-9]+$"
           },
           "reason": {
             "type": "string"
@@ -76,6 +77,10 @@
           "planned": {
             "type": "string",
             "description": "The release that removes the difference, when one is planned."
+          },
+          "decision": {
+            "type": "boolean",
+            "description": "Optional. True when the tool keeps the difference on purpose, so no release will remove it. The summary gives the reason. An entry with decision true has no planned."
           }
         }
       }

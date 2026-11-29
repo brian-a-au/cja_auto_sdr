@@ -12,7 +12,7 @@
       "org_id": "B9B8B7B6B5B4B3B2B1B0BABB@AdobeOrg",
       "client_id": "bbbb5555cccc6666dddd7777eeee8888",
       "secret": "Yk4Rw-Xq8Lv-Jz2Np-Gm5Tc-B02",
-      "scopes": "openid,AdobeID,read_organizations"
+      "scopes": "openid,AdobeID,read_organizations,additional_info.projectedProductContext"
     }
   },
   "masked_client_id": {

@@ -4,12 +4,13 @@
   "tool_version": "3.14.0",
   "not_applicable": [
     {
-      "rule": "L2.2 (AHD_ names)",
-      "reason": "The AHD_ variable names belong to aa-health-duckdb. This tool reads ORG_ID, CLIENT_ID, SECRET and SCOPES only."
+      "rule": "L2.2",
+      "reason": "The part about the AHD_ variable names does not apply. Those names belong to aa-health-duckdb. This tool reads ORG_ID, CLIENT_ID, SECRET and SCOPES only. The adapter also skips forms-004, a case of rule L3.2 about the same names.",
+      "cases": ["forms-001", "forms-002", "forms-003", "forms-005"]
     },
     {
-      "rule": "L2.6 (Analytics)",
-      "reason": "This is a Customer Journey Analytics tool, so it uses the CJA message for no access."
+      "rule": "L2.6",
+      "reason": "The part about Analytics does not apply. This is a Customer Journey Analytics tool, so it uses the CJA message for no access. No shared case tests the Analytics message."
     }
   ],
   "differences": [
@@ -22,7 +23,7 @@
     {
       "rule": "L3.2",
       "cases": ["partial-001", "partial-002", "partial-004"],
-      "summary": "A partial set of environment variables, with or without values from .env, is skipped with a notice and the config file is used. The environment variables and .env are merged key by key. In a profile, .env overrides config.json key by key. The tool prints the mixed_sources notice for both merges.",
+      "summary": "A partial set of environment variables, with or without values from .env, is skipped with a notice and the config file is used. The environment variables and .env are merged key by key. In a profile, .env overrides config.json key by key. The tool prints the mixed_sources notice for both merges. A source with org_id, client_id and secret and no scopes is not treated as partial. The tool uses it, so sign-in cannot start, and it prints the partial_source_skipped notice that names scopes. Release 3.15.0 treats such a source as partial, as the other three fields are.",
       "planned": "3.15.0"
     },
     {

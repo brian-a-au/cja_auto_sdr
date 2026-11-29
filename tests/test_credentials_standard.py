@@ -1040,7 +1040,10 @@ class TestSignIn:
             sign_in, "post_token_request", _answer(400, {"error": "other", "error_description": "x" * 500})
         )
 
-        assert sign_in.request_token(CRED_A).message == "x" * 200
+        message = sign_in.request_token(CRED_A).message
+
+        # Only Adobe's own text is cut. The words of the tool around it do not count.
+        assert message == "Adobe's sign-in service answered HTTP 400. Adobe's message: " + "x" * 200
 
     def test_a_secret_in_adobes_message_is_removed(self, monkeypatch):
         description = f"client_secret {CRED_A['secret']} is not valid for this client"
@@ -1050,7 +1053,19 @@ class TestSignIn:
 
         result = sign_in.request_token(CRED_A)
 
-        assert result.message == "client_secret **** is not valid for this client"
+        assert result.message.endswith("Adobe's message: client_secret **** is not valid for this client")
+
+    def test_the_secret_is_removed_before_the_text_is_cut(self, monkeypatch):
+        # The secret crosses the limit of 200 characters, so a cut first would leave part of it.
+        description = "x" * 190 + CRED_A["secret"]
+        monkeypatch.setattr(
+            sign_in, "post_token_request", _answer(400, {"error": "other", "error_description": description})
+        )
+
+        message = sign_in.request_token(CRED_A).message
+
+        assert message.endswith("Adobe's message: " + "x" * 190 + "****")
+        assert_no_secret_in(message, [CRED_A["secret"]])
 
     def test_a_full_client_id_in_adobes_message_is_masked(self, monkeypatch):
         description = f"The client {CRED_A['client_id']} may not use this grant"
@@ -1061,14 +1076,56 @@ class TestSignIn:
         result = sign_in.request_token(CRED_A)
 
         assert CRED_A["client_id"] not in result.message
-        assert result.message == f"The client {mask_client_id(CRED_A['client_id'])} may not use this grant"
+        assert result.message.endswith(f"The client {mask_client_id(CRED_A['client_id'])} may not use this grant")
 
     def test_an_answer_with_no_text_names_the_error_or_the_status(self, monkeypatch):
         monkeypatch.setattr(sign_in, "post_token_request", _answer(400, {"error": "access_denied"}))
-        assert sign_in.request_token(CRED_A).message == "access_denied"
+        assert (
+            sign_in.request_token(CRED_A).message
+            == "Adobe's sign-in service answered HTTP 400. Adobe's message: access_denied"
+        )
 
-        monkeypatch.setattr(sign_in, "post_token_request", _answer(502, None))
-        assert sign_in.request_token(CRED_A).message == "Adobe answered HTTP 502."
+        monkeypatch.setattr(sign_in, "post_token_request", _answer(400, None))
+        assert sign_in.request_token(CRED_A).message == "Adobe's sign-in service answered HTTP 400."
+
+    @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+    @pytest.mark.parametrize(
+        "body",
+        [
+            None,
+            {"message": "Too many requests"},
+            {"error": "server_error"},
+            {"error": "temporarily_unavailable", "error_description": "Try again later"},
+            # A 429 or a 5xx says nothing about the credential, whatever the body holds.
+            {"error": "invalid_client", "error_description": "invalid client_secret parameter"},
+            {"error": "invalid_scope", "error_description": "scope is not allowed"},
+        ],
+    )
+    def test_429_and_5xx_are_sign_in_failed_and_name_the_status(self, monkeypatch, status, body):
+        monkeypatch.setattr(sign_in, "post_token_request", _answer(status, body))
+
+        result = sign_in.request_token(CRED_A)
+
+        assert result.code == "sign_in_failed"
+        assert result.message.startswith(f"Adobe's sign-in service answered HTTP {status}. ")
+        assert "The cause can be at Adobe" in result.message
+        assert "Wait a few minutes and try again." in result.message
+
+    def test_a_429_keeps_adobes_text_after_the_status(self, monkeypatch):
+        monkeypatch.setattr(
+            sign_in,
+            "post_token_request",
+            _answer(429, {"error": "too_many_requests", "error_description": "y" * 300}),
+        )
+
+        message = sign_in.request_token(CRED_A).message
+
+        assert message.endswith("Adobe's message: " + "y" * 200)
+
+    def test_another_4xx_does_not_say_that_the_cause_can_be_at_adobe(self, monkeypatch):
+        monkeypatch.setattr(sign_in, "post_token_request", _answer(400, {"error": "unauthorized_client"}))
+
+        assert "The cause can be at Adobe" not in sign_in.request_token(CRED_A).message
 
 
 class TestPostTokenRequest:
@@ -1414,8 +1471,97 @@ class TestConfigCheck:
     def test_an_explicit_config_file_that_is_missing(self, workdir):
         report = build_config_check(config_file="missing.json", config_file_given=True)
 
+        assert report["ok"] is False
+        assert _codes(report["problems"]) == ["file_unreadable"]
+        assert report["problems"][0]["message"] == (
+            "The file missing.json does not exist. Fix the file, or give the credential in another way."
+        )
+        assert report["problems"][0]["path"] == "missing.json"
+
+    def test_a_missing_default_config_file_is_no_credential(self, workdir):
+        report = build_config_check()
+
         assert _codes(report["problems"]) == ["no_credential"]
-        assert "missing.json was not found" in report["problems"][0]["message"]
+
+    @pytest.mark.parametrize(
+        ("text", "problem"),
+        [
+            ("not json", "is not valid JSON"),
+            ('{"org_id": ', "is not valid JSON"),
+            ("[1, 2]", "does not hold one JSON object"),
+        ],
+    )
+    @pytest.mark.parametrize("given", [False, True])
+    def test_a_config_file_that_cannot_be_used(self, workdir, text, problem, given):
+        path = _write_private(workdir / "config.json", text)
+
+        report = build_config_check(config_file="config.json", config_file_given=given)
+
+        assert report["ok"] is False
+        assert report["sources"] == []
+        assert _codes(report["problems"]) == ["file_unreadable"]
+        assert report["problems"][0]["message"] == (
+            f"The file {path.resolve()} {problem}. Fix the file, or give the credential in another way."
+        )
+
+    def test_a_config_file_that_cannot_be_used_stops_the_lookup_with_its_name(self, workdir):
+        path = _write_private(workdir / "config.json", "[]")
+
+        success, source, credentials = _lookup()
+
+        assert success is False
+        assert credentials is None
+        assert f"{path.resolve()} does not hold one JSON object" in source
+
+    def test_a_config_file_that_cannot_be_used_is_not_read_when_a_higher_source_wins(self, workdir, monkeypatch):
+        _set_env(monkeypatch, CRED_A)
+        _write_private(workdir / "config.json", "not json")
+
+        report = build_config_check()
+        success, _source, credentials = _lookup()
+
+        assert report["ok"] is True
+        assert report["problems"] == []
+        assert success is True
+        assert credentials == CRED_A
+
+    def test_a_profile_file_that_cannot_be_used_stops_the_lookup(self, workdir, monkeypatch):
+        path = _write_private(_profile_folder("prod") / "config.json", '{"org_id": ')
+        _set_env(monkeypatch, CRED_B)
+
+        report = build_config_check(profile_flag="prod")
+        success, _source, credentials = _lookup(profile="prod")
+
+        assert report["ok"] is False
+        assert _codes(report["problems"]) == ["file_unreadable"]
+        assert str(path) in report["problems"][0]["message"]
+        assert "is not valid JSON" in report["problems"][0]["message"]
+        assert report["source"] is None
+        assert success is False
+        assert credentials is None
+
+    def test_a_profile_file_that_cannot_be_used_beside_a_dotenv_gives_a_warning(self, workdir, capsys):
+        folder = _profile_folder("prod")
+        path = _write_private(folder / "config.json", "[]")
+        _write_dotenv(folder, CRED_A)
+
+        report = build_config_check(profile_flag="prod")
+        success, _source, credentials = _lookup(profile="prod")
+
+        # This release keeps using the .env file of the profile, as before.
+        assert report["ok"] is True
+        assert report["problems"] == []
+        assert report["source"]["path"] == str(folder / ".env")
+        assert success is True
+        assert credentials == CRED_A
+        assert _codes(report["warnings"]) == ["profile_config_not_read"]
+        assert report["warnings"][0]["path"] == str(path)
+        assert report["warnings"][0]["message"] == (
+            f"{path} does not hold one JSON object, so this run does not read it. "
+            f"It uses the .env file in the same profile folder ({folder / '.env'}). Fix config.json or remove it."
+        )
+        err = capsys.readouterr().err
+        assert err.count("Warning [profile_config_not_read]") == 1
 
     def test_a_partial_config_file(self, workdir):
         _write_config(workdir / "config.json", _without(CRED_A, "scopes"))
@@ -1426,7 +1572,7 @@ class TestConfigCheck:
         assert report["problems"][0]["missing"] == ["scopes"]
         assert report["sources"][0]["skipped"] == "partial"
 
-    @pytest.mark.parametrize("text", ["not json", "[1, 2]", "{}", '{"ORG_ID": "x"}'])
+    @pytest.mark.parametrize("text", ["{}", '{"ORG_ID": "x"}'])
     def test_a_config_file_with_no_credential(self, workdir, text):
         _write_private(workdir / "config.json", text)
 
@@ -2436,3 +2582,280 @@ class TestDotenvValueReplaced:
     def test_no_dotenv_file_gives_no_names(self, workdir):
         assert credential_notices.dotenv_replaced_names() == []
         assert credential_notices.notice_dotenv_values_replaced() is False
+
+
+# ==================== THE FINAL CASES OF VERSION 1 ====================
+
+
+class TestSourceWithoutScopes:
+    """Until rule L3.2 applies, a source with no scopes is used and gives a notice."""
+
+    def test_the_environment_without_scopes_is_used_with_a_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "scopes"))
+        _write_config(workdir / "config.json", CRED_B)
+
+        success, source, credentials = _lookup()
+
+        # The lookup picks the same source as before.
+        assert success is True
+        assert source == "Environment variables"
+        assert credentials == _without(CRED_A, "scopes")
+        err = capsys.readouterr().err
+        assert err.count("Notice [partial_source_skipped]") == 1
+        assert (
+            "Notice [partial_source_skipped]: SCOPES is missing in the environment variables. This run uses the "
+            "credential without SCOPES, so sign-in cannot start. Release 3.15 will report this as a partial "
+            "source that lacks SCOPES.\n"
+        ) in err
+
+    def test_a_profile_without_scopes_names_the_field(self, workdir, capsys):
+        _write_config(_profile_folder("prod") / "config.json", _without(CRED_A, "scopes"))
+
+        success, _source, credentials = _lookup(profile="prod")
+
+        assert success is True
+        assert credentials == _without(CRED_A, "scopes")
+        assert "scopes is missing in the profile prod." in capsys.readouterr().err
+
+    def test_a_config_file_without_scopes_names_the_field(self, workdir, capsys):
+        path = _write_config(workdir / "config.json", _without(CRED_A, "scopes"))
+
+        success, _source, _credentials = _lookup()
+
+        assert success is True
+        assert f"scopes is missing in the config file {path.resolve()}." in capsys.readouterr().err
+
+    def test_a_complete_credential_gives_no_notice(self, workdir, capsys):
+        _write_config(workdir / "config.json", CRED_A)
+
+        _lookup()
+
+        assert "Notice [" not in capsys.readouterr().err
+
+    @pytest.mark.usefixtures("clean_root_logging")
+    def test_the_notice_is_a_json_log_record_that_names_the_field(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "scopes"))
+        credential_notices.set_json_log_lines(True)
+
+        _lookup()
+
+        # Only the JSON lines are read, as in TestLinesAsJsonLogRecords.
+        json_lines = "\n".join(line for line in capsys.readouterr().err.splitlines() if line.startswith("{"))
+        records = [record for record in _notice_records(json_lines) if record["code"] == "partial_source_skipped"]
+        assert len(records) == 1
+        assert records[0]["kind"] == "notice"
+        assert records[0]["missing"] == ["scopes"]
+        assert "SCOPES is missing in the environment variables." in records[0]["message"]
+
+    def test_the_skipped_partial_environment_names_its_fields_in_a_json_record(self, workdir, monkeypatch, capsys):
+        credential_notices.set_json_log_lines(True)
+
+        emit_notice("partial_source_skipped", "Missing: SECRET.", missing=["secret"])
+
+        record = _notice_records(capsys.readouterr().err)[0]
+        assert record["missing"] == ["secret"]
+
+    def test_a_notice_without_missing_fields_has_no_missing_key(self, capsys):
+        credential_notices.set_json_log_lines(True)
+
+        emit_notice("mixed_sources", "The message.")
+
+        assert "missing" not in _notice_records(capsys.readouterr().err)[0]
+
+    @pytest.mark.parametrize(
+        ("build", "field", "where"),
+        [
+            (lambda work, mp: _set_env(mp, _without(CRED_A, "scopes")), "SCOPES", "the environment variables"),
+            (
+                lambda work, mp: _write_config(_profile_folder("prod") / "config.json", _without(CRED_A, "scopes")),
+                "scopes",
+                "the profile prod",
+            ),
+            (
+                lambda work, mp: _write_config(work / "config.json", _without(CRED_A, "scopes")),
+                "scopes",
+                "the config file",
+            ),
+        ],
+        ids=["environment", "profile", "config file"],
+    )
+    def test_the_config_check_lists_the_notice_and_the_problem(self, workdir, monkeypatch, build, field, where):
+        build(workdir, monkeypatch)
+        profile = "prod" if where == "the profile prod" else None
+
+        report = build_config_check(profile_flag=profile)
+
+        assert report["ok"] is False
+        assert _codes(report["problems"]) == ["partial_source"]
+        notices = [notice for notice in report["notices"] if notice["code"] == "partial_source_skipped"]
+        assert len(notices) == 1
+        assert notices[0]["missing"] == ["scopes"]
+        assert notices[0]["message"].startswith(f"{field} is missing in {where}")
+        assert "[partial_source_skipped] " in render_config_check(report)
+
+    def test_a_source_that_lacks_more_than_scopes_gives_no_such_notice(self, workdir):
+        _write_config(workdir / "config.json", _without(CRED_A, "secret", "scopes"))
+
+        report = build_config_check()
+
+        assert report["notices"] == []
+
+
+class TestFileUnreadableInTheLiveTest:
+    def test_a_profile_file_that_is_not_json(self, workdir, capsys):
+        path = _write_private(_profile_folder("prod") / "config.json", '{"org_id": ')
+
+        passed, out, err, cja = _run_profile_test(capsys, output_format="json")
+
+        result = json.loads(out)
+        assert passed is False
+        assert_matches_schema(result, "live-test-v1")
+        assert _codes(result["problems"]) == ["file_unreadable"]
+        assert f"{path} is not valid JSON" in result["problems"][0]["message"]
+        assert result["sign_in"]["ok"] is None
+        cja.getDataViews.assert_not_called()
+        assert "ERROR" in err
+
+    @pytest.mark.usefixtures("sign_in_ok")
+    def test_a_profile_file_that_is_not_json_beside_a_dotenv_warns_and_still_runs(self, workdir, capsys):
+        folder = _profile_folder("prod")
+        _write_private(folder / "config.json", "[]")
+        _write_dotenv(folder, CRED_A)
+
+        passed, out, err, _cja = _run_profile_test(capsys, product=[], output_format="json")
+
+        assert passed is True
+        assert json.loads(out)["ok"] is True
+        assert err.count("Warning [profile_config_not_read]") == 1
+
+
+def _cjapy_that_signs_in_again(monkeypatch, status: int | None, body: bytes = b"") -> object:
+    """Return a factory of real cjapy clients whose own sign-in gets *status* and *body*.
+
+    cjapy asks the sign-in service for a token when the client is created. None is a
+    connection error. No request leaves the process.
+    """
+    real_client = cjapy.CJA
+    config = {
+        **cjapy.config.config_object,
+        "org_id": CRED_A["org_id"],
+        "client_id": CRED_A["client_id"],
+        "secret": CRED_A["secret"],
+        "scopes": CRED_A["scopes"],
+        "token": "",
+        "date_limit": 0,
+        "oauthTokenEndpoint": "https://sign-in.invalid/ims/token/v3",
+    }
+
+    def _post(url, *_args, **_kwargs):
+        if status is None:
+            raise requests.ConnectionError("stubbed connection error")
+        response = requests.Response()
+        response.status_code = status
+        response._content = body
+        response.url = url
+        return response
+
+    monkeypatch.setattr(cjapy.connector.requests, "post", _post)
+    return lambda *_args, **_kwargs: real_client(config_object=config)
+
+
+def _run_profile_test_signing_in_again(capsys, factory, output_format="json"):
+    with (
+        patch.object(generator.cjapy, "CJA", side_effect=factory),
+        patch("cja_auto_sdr.generator._config_from_env"),
+    ):
+        passed = profiles.test_profile("prod", output_format=output_format)
+    captured = capsys.readouterr()
+    return passed, captured.out, captured.err
+
+
+@pytest.mark.usefixtures("sign_in_ok")
+class TestSignInAgainInTheProductStep:
+    """cjapy signs in again when the tool creates its client for the data views call."""
+
+    @pytest.fixture(autouse=True)
+    def _profile(self, workdir):
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+
+    @pytest.mark.parametrize(
+        ("status", "body"),
+        [
+            (400, b'{"error": "invalid_client", "error_description": "invalid client_secret parameter"}'),
+            (401, b'{"error_code": "401013", "message": "Oauth token is not valid"}'),
+            (503, b'{"error_code": "503", "message": "Service unavailable"}'),
+            (429, b'{"error_code": "429050", "message": "Too many requests"}'),
+        ],
+    )
+    def test_an_answer_without_a_token_is_a_failed_check(self, monkeypatch, capsys, status, body):
+        factory = _cjapy_that_signs_in_again(monkeypatch, status, body)
+
+        passed, out, err = _run_profile_test_signing_in_again(capsys, factory)
+
+        result = json.loads(out)
+        assert passed is False
+        assert_matches_schema(result, "live-test-v1")
+        assert result["sign_in"]["ok"] is True
+        assert result["product_access"]["code"] == "product_check_failed"
+        message = result["product_access"]["message"]
+        assert message.startswith("Sign-in worked, but the tool could not sign in again for the data views call. ")
+        assert "Adobe's sign-in service gave no token. Its answer: {" in message
+        assert "OAuth response missing required fields" not in message
+        assert_no_secret_in(out + err, [CRED_A["secret"]])
+
+    def test_no_answer_is_unreachable(self, monkeypatch, capsys):
+        factory = _cjapy_that_signs_in_again(monkeypatch, None)
+
+        passed, out, _err = _run_profile_test_signing_in_again(capsys, factory)
+
+        result = json.loads(out)
+        assert passed is False
+        assert result["product_access"]["code"] == "unreachable"
+        assert result["product_access"]["message"].startswith(
+            "Sign-in worked, but the tool could not sign in again for the data views call, because no answer "
+            "came from Adobe's sign-in service (stubbed connection error)."
+        )
+
+    def test_an_answer_that_is_not_json_is_a_failed_check(self, monkeypatch, capsys):
+        factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"<html>sign in to the network</html>")
+
+        passed, out, _err = _run_profile_test_signing_in_again(capsys, factory)
+
+        product = json.loads(out)["product_access"]
+        assert passed is False
+        assert product["code"] == "product_check_failed"
+        assert "Adobe's sign-in service gave an answer that the tool could not read." in product["message"]
+
+    def test_adobes_answer_is_cut_to_200_characters_after_the_secret_is_removed(self, monkeypatch, capsys):
+        description = "x" * 150 + CRED_A["secret"] + "y" * 300
+        body = json.dumps({"error": "e", "error_description": description}).encode()
+        factory = _cjapy_that_signs_in_again(monkeypatch, 400, body)
+
+        _passed, out, err = _run_profile_test_signing_in_again(capsys, factory)
+
+        message = json.loads(out)["product_access"]["message"]
+        adobe = message.split("Its answer: ", 1)[1].removesuffix(" Wait a few minutes and try again.")
+        assert len(adobe) == 200
+        assert "x" * 150 + "****" in adobe
+        assert_no_secret_in(out + err, [CRED_A["secret"]])
+
+    def test_the_text_output_has_no_hints_about_access(self, monkeypatch, capsys):
+        factory = _cjapy_that_signs_in_again(monkeypatch, 401, b'{"error": "invalid_token"}')
+
+        passed, out, err = _run_profile_test_signing_in_again(capsys, factory, output_format="table")
+
+        assert passed is False
+        assert "Data views: FAILED (product_check_failed)" in err
+        assert "could not sign in again" in err
+        assert "Common issues:" not in out
+        assert "Hint:" not in out
+
+    def test_an_error_after_the_client_exists_is_not_a_second_sign_in(self, capsys):
+        passed, out, _err, _cja = _run_profile_test(
+            capsys, product=ConnectionError("network down"), output_format="json"
+        )
+
+        product = json.loads(out)["product_access"]
+        assert passed is False
+        assert product["code"] == "unreachable"
+        assert "sign in again" not in product["message"]

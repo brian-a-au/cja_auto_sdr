@@ -57,7 +57,7 @@
         "command": "config_check"
       },
       "expect": {
-        "scopes": "openid,AdobeID,read_organizations"
+        "scopes": "openid,AdobeID,read_organizations,additional_info.projectedProductContext"
       }
     },
     {
@@ -124,10 +124,11 @@
       "id": "check-007",
       "level": 2,
       "rule": "L2.1",
-      "title": "An unknown key in a file is ignored with a debug line",
+      "title": "An unknown key in a profile is ignored with a debug line",
       "given": {
         "sources": {
-          "default_config": {
+          "flag_profile": {
+            "name": "prod",
             "credential": "A",
             "extra_keys": {
               "note": "x"
@@ -137,7 +138,7 @@
         "command": "config_check"
       },
       "expect": {
-        "source": "default_config",
+        "source": "flag_profile",
         "debug": "unknown_key"
       }
     },
@@ -226,6 +227,85 @@
       },
       "expect": {
         "profile_folder": "~/.cja/orgs/prod"
+      }
+    },
+    {
+      "id": "check-012",
+      "level": 2,
+      "rule": "L2.4",
+      "title": "A --config file that does not exist is a problem",
+      "given": {
+        "sources": {
+          "flag_config": {
+            "file": "missing"
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "ok": false,
+        "problem": "file_unreadable"
+      }
+    },
+    {
+      "id": "check-013",
+      "level": 2,
+      "rule": "L2.4",
+      "title": "A --config file that is not valid JSON is a problem",
+      "given": {
+        "sources": {
+          "flag_config": {
+            "credential": "A",
+            "file": "not_json"
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "ok": false,
+        "problem": "file_unreadable"
+      }
+    },
+    {
+      "id": "check-014",
+      "level": 2,
+      "rule": "L2.4",
+      "title": "A --config file that holds JSON but not an object is a problem",
+      "given": {
+        "sources": {
+          "flag_config": {
+            "credential": "A",
+            "file": "not_an_object"
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "ok": false,
+        "problem": "file_unreadable"
+      }
+    },
+    {
+      "id": "check-015",
+      "level": 2,
+      "rule": "L2.4",
+      "title": "A profile file that is not valid JSON is a problem, with no fall back to a lower source",
+      "given": {
+        "sources": {
+          "flag_profile": {
+            "name": "prod",
+            "credential": "A",
+            "file": "not_json"
+          },
+          "environment": {
+            "credential": "B"
+          }
+        },
+        "command": "config_check"
+      },
+      "expect": {
+        "ok": false,
+        "problem": "file_unreadable"
       }
     }
   ]

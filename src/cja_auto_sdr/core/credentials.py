@@ -250,6 +250,47 @@ def missing_standard_fields(credentials: dict[str, Any] | None) -> list[str]:
     return [name for name in STANDARD_FIELDS if not present.get(name)]
 
 
+def credential_file_problem(path: str | Path) -> str | None:
+    """Say why a JSON credential file cannot be used, or return None when it holds one JSON object.
+
+    The text completes a sentence that starts with the path, e.g. "is not valid JSON".
+    The standard reports such a file with the code ``file_unreadable``.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            payload = json.load(f)
+    except FileNotFoundError:
+        return "does not exist"
+    except IsADirectoryError:
+        return "is a folder and not a file"
+    except OSError as e:
+        return f"cannot be read ({e.strerror or type(e).__name__})"
+    except ValueError:
+        # json.JSONDecodeError and UnicodeDecodeError are both a ValueError.
+        return "is not valid JSON"
+    if not isinstance(payload, dict):
+        return "does not hold one JSON object"
+    return None
+
+
+def file_unreadable_message(path: str | Path, problem: str) -> str:
+    """Return the message of the ``file_unreadable`` error for *path*."""
+    return f"The file {path} {problem}. Fix the file, or give the credential in another way."
+
+
+def no_scopes_message(field: str, where: str) -> str:
+    """Return the notice text for a source that has the other three fields and no scopes.
+
+    Until the release that applies rule L3.2, the tool still uses such a source.
+    *field* is how the source names the field, e.g. ``SCOPES`` for a variable.
+    """
+    return (
+        f"{field} is missing in {where}. This run uses the credential without {field}, "
+        f"so sign-in cannot start. Release {STRICT_LOOKUP_RELEASE} will report this as a partial source "
+        f"that lacks {field}."
+    )
+
+
 def _read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
     """Read the credential fields of a config file, with no log line and no warning."""
     try:
@@ -462,6 +503,12 @@ class CredentialResolver:
             )
             if is_valid:
                 self.logger.info("Using credentials from profile '%s'", profile_name)
+                if not creds.get("scopes"):
+                    emit_notice(
+                        "partial_source_skipped",
+                        no_scopes_message("scopes", f"the profile {profile_name}"),
+                        missing=["scopes"],
+                    )
                 return creds, f"profile:{profile_name}"
             raise CredentialSourceError(
                 f"Profile '{profile_name}' credentials are incomplete",
@@ -502,6 +549,12 @@ class CredentialResolver:
                 mixed = mixed_environment_message(environment_field_origins(snapshot), snapshot.path)
                 if mixed:
                     emit_notice("mixed_sources", mixed)
+                if not creds.get("scopes"):
+                    emit_notice(
+                        "partial_source_skipped",
+                        no_scopes_message("SCOPES", "the environment variables"),
+                        missing=["scopes"],
+                    )
                 return creds, "environment"
             self.logger.debug("Environment credentials invalid, trying next source")
             missing = missing_standard_fields(creds)
@@ -510,6 +563,7 @@ class CredentialResolver:
                 emit_notice(
                     "partial_source_skipped",
                     partial_environment_message(missing, next_source="reads the config file"),
+                    missing=missing,
                 )
 
         return None, ""
@@ -532,6 +586,16 @@ class CredentialResolver:
             self.logger.debug("Config file not found: %s", config_path)
             return None, ""
 
+        problem = credential_file_problem(config_path)
+        if problem:
+            # The lookup stops here. It is the last source, so nothing is skipped.
+            raise CredentialSourceError(
+                f"Config file '{config_file}' cannot be used",
+                source=f"config:{config_path.name}",
+                reason=f"{config_path.resolve()} {problem}",
+                details="Fix the file, or give the credential in another way",
+            )
+
         loader = JsonFileCredentialLoader(config_path)
         creds = loader.load(self.logger)
 
@@ -544,6 +608,12 @@ class CredentialResolver:
             )
             if is_valid:
                 self.logger.info("Using credentials from %s", config_file)
+                if not creds.get("scopes"):
+                    emit_notice(
+                        "partial_source_skipped",
+                        no_scopes_message("scopes", f"the config file {config_path.resolve()}"),
+                        missing=["scopes"],
+                    )
                 return creds, f"config:{config_path.name}"
             # Config file exists but has issues
             raise CredentialSourceError(
