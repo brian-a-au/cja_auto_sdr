@@ -424,7 +424,7 @@ With `--format json`, the output has the config check shape of the Adobe credent
 {
   "schema": "adobe-credentials/v1/config-check",
   "tool": "cja_auto_sdr",
-  "tool_version": "3.14.0",
+  "tool_version": "3.14.1",
   "product": "cja",
   "ok": true,
   "profile": null,
@@ -709,7 +709,7 @@ With `--format json`, the output has the live test shape of the Adobe credential
 {
   "schema": "adobe-credentials/v1/live-test",
   "tool": "cja_auto_sdr",
-  "tool_version": "3.14.0",
+  "tool_version": "3.14.1",
   "product": "cja",
   "ok": false,
   "source": {"kind": "flag_profile", "name": "profile client-a"},
@@ -1106,7 +1106,7 @@ cja_auto_sdr --list-dataviews --log-level DEBUG
 At launch, the tool logs diagnostic lines containing the tool version, Python version, platform, active log level, inferred run mode (batch, single, or discovery), and dependency versions. These appear automatically at `INFO` level and are useful for troubleshooting environment issues in CI/CD logs or support requests:
 
 ```text
-CJA SDR Generator v3.14.0 | Python 3.14.2 | darwin | log_level=INFO | mode=single
+CJA SDR Generator v3.14.1 | Python 3.14.2 | darwin | log_level=INFO | mode=single
 Dependencies: cjapy=0.3.0, pandas=2.3.3, numpy=2.2.1, xlsxwriter=3.2.9, tqdm=4.67.0
 ```
 
