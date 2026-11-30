@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The tool prints a notice in three more setups where release 3.15 will use another credential. Each notice is one line on stderr that starts with `Notice [code]:`, and it is printed once per run by a command that looks up a credential. `--show-config` lists it under `notices`. The run uses the same credential as before, and the exit code and stdout do not change. A notice is printed only when release 3.15 would not use the same credential. It names files and variables, and it never shows any part of a secret or a client ID. The codes belong to this tool and are not codes of the Adobe credentials standard:
+  - `config_file_not_read`: `--config-file` or `--config` names a file, and the environment variables also hold a credential. The run uses the environment variables, also when `.env` set them, and does not read the file. Release 3.15 will use the file. When the file does not exist, cannot be read or lacks a field, the notice says that release 3.15 will stop with an error. With a profile, the notice `profile_and_config_both_given` is printed instead, as before.
+  - `dotenv_in_parent_folder`: the credential comes from a `.env` file in a parent folder of the working folder. Release 3.15 will read `.env` in the working folder only. When the config file holds another complete credential, the notice `dotenv_and_config_differ` is printed instead, as before.
+  - `dotenv_sets_profile_variable`: the `.env` file sets `CJA_PROFILE`, and the run uses that profile. Release 3.15 will not load `.env` into the environment, so `.env` cannot choose a profile. The notice names the source that release 3.15 will use.
+- `known-differences.json` lists two more differences from the standard:
+  - Rule L2.4, planned for 3.15.0. A profile with a damaged `config.json` and a `.env` file with a credential uses the `.env` file. The rule says that the lookup stops with `file_unreadable`. The tool keeps the result of v3.14.0 and prints the warning `profile_config_not_read`, which now also says that release 3.15 will stop with an error.
+  - Rule L1.1. `--config-status --config-json` keeps its JSON shape, which reports the secret as an object with `value` and `set`, not as `secret_set`. The shape does not change, so scripts that read it keep working. No character of the secret is shown.
+
+### Changed
+
+- `--profile-test` reports `unreachable` in the data views step when cjapy signs in again and the sign-in service answers HTTP 200 with no token, or HTTP 200 with an answer that is not JSON. Before, it reported `product_check_failed`. Rule L2.5 of the standard asks for `unreachable`, because the sign-in step gives `unreachable` for the same answer, so the answer did not come from Adobe. The exit code is the same.
+
+### Documentation
+
+- `docs/INSTALLATION.md` lists `requests`, which is a required dependency since v3.14.0, and shows the dependencies of `pyproject.toml` as they are.
+- `docs/CONFIGURATION.md`, `docs/CLI_REFERENCE.md` and `docs/AGENT_AUTOMATION.md` say that the JSON of `--config-status --config-json` keeps the shape of earlier releases, and that `--show-config --format json` prints the config check shape of the standard.
+
 ## [3.14.0] - 2026-11-29
 
 This release makes the tool meet Levels 1 and 2 of the Adobe credentials standard, version 1. It adds a config check, a second name for `--config-file`, a live test with two results, and notices about release 3.15. The order in which the tool looks for a credential is the same as in v3.13.13. One change can make the tool use another credential. `python-dotenv` is now a required dependency, so an install that ignored `.env` files now reads them. Read "Changed" before you upgrade if you installed without the `env` or `full` extra.
