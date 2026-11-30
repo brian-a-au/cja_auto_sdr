@@ -459,11 +459,11 @@ class TestCombinedFeatures:
 class TestVersionUpdated:
     """Test that version is correct"""
 
-    def test_version_is_3_13_13(self):
-        """Test that version is 3.13.13"""
+    def test_version_is_3_14_0(self):
+        """Test that version is 3.14.0"""
         from cja_auto_sdr.generator import __version__
 
-        assert __version__ == "3.13.13"
+        assert __version__ == "3.14.0"
 
 
 class TestFormatAutoDetection:

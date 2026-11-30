@@ -280,7 +280,7 @@ SCOPES=your_scopes_from_developer_console
 # LOG_LEVEL=DEBUG
 ```
 
-The tool looks for `.env` in the working folder first and then in each parent folder, and it uses the first file that it finds. It loads the values into the environment, and a variable that is already set keeps its value. To stop the tool from reading any `.env` file, set `PYTHON_DOTENV_DISABLED=1`. The tool then does not open the file, and `--show-config` does not list it.
+The tool looks for `.env` in the working folder first and then in each parent folder, and it uses the first file that it finds. It loads the values into the environment, and a variable that is already set keeps its value. To stop the tool from reading this `.env` file, set `PYTHON_DOTENV_DISABLED=1`. The tool then does not look for the file, and `--show-config` does not list it. The `.env` file inside a profile folder is still read, because the tool reads that file itself and not with `python-dotenv`.
 
 ---
 
@@ -1097,7 +1097,7 @@ cja_auto_sdr --list-dataviews --log-level DEBUG
 At launch, the tool logs diagnostic lines containing the tool version, Python version, platform, active log level, inferred run mode (batch, single, or discovery), and dependency versions. These appear automatically at `INFO` level and are useful for troubleshooting environment issues in CI/CD logs or support requests:
 
 ```text
-CJA SDR Generator v3.13.13 | Python 3.14.2 | darwin | log_level=INFO | mode=single
+CJA SDR Generator v3.14.0 | Python 3.14.2 | darwin | log_level=INFO | mode=single
 Dependencies: cjapy=0.3.0, pandas=2.3.3, numpy=2.2.1, xlsxwriter=3.2.9, tqdm=4.67.0
 ```
 
