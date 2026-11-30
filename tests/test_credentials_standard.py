@@ -2763,6 +2763,40 @@ class TestParentDotenvBesideAConfigFile:
     def test_the_config_check_lists_one_notice(self, setup, capsys):
         assert _codes(_check_notices(capsys)) == ["dotenv_and_config_differ"]
 
+    @pytest.fixture
+    def setup_without_scopes(self, workdir):
+        # The parent .env has the three fields that this release needs and no scopes.
+        _write_dotenv(workdir.parent, _without(CRED_B, "scopes"))
+        _write_config(workdir / "config.json", CRED_A)
+
+    def test_without_scopes_the_run_uses_the_parent_dotenv(self, setup_without_scopes):
+        success, _source, credentials = _lookup()
+
+        # This release uses credential B from the parent .env. Release 3.15 uses config.json (A).
+        assert credentials == _without(CRED_B, "scopes")
+        assert success is True
+
+    def test_without_scopes_the_config_check_lists_one_covering_notice(self, setup_without_scopes, capsys):
+        notices = _check_notices(capsys)
+
+        assert [code for code in _codes(notices) if code != "partial_source_skipped"] == ["dotenv_and_config_differ"]
+        differ = next(item for item in notices if item["code"] == "dotenv_and_config_differ")
+        assert "Release 3.15 will read a .env file in the working folder only." in differ["message"]
+
+    @pytest.mark.parametrize(
+        "flags", [["--config-status", "--config-json"], ["--validate-config"], ["--list-dataviews"]]
+    )
+    def test_without_scopes_each_command_gives_one_covering_notice(self, setup_without_scopes, capsys, flags):
+        with (
+            patch.object(generator.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+            patch.object(api_client.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+            patch("cja_auto_sdr.generator._config_from_env"),
+            patch.object(api_client.cjapy, "configure"),
+        ):
+            _code, _out, err = run_cli(flags, capsys)
+
+        assert _lookup_order_codes(err) == ["dotenv_and_config_differ"]
+
     def test_a_dotenv_in_the_working_folder_gives_the_notice_in_the_config_status(self, workdir, capsys):
         _write_dotenv(workdir, CRED_B)
         _write_config(workdir / "config.json", CRED_A)
@@ -2840,6 +2874,15 @@ class TestVariableNameCase:
         notice = next(item for item in report["notices"] if item["code"] == "variable_name_case")
         assert " sets org_id " in notice["message"]
         assert "scopes" not in notice["message"].split(" in a case ", 1)[0]
+
+    def test_a_partial_profile_lists_the_notice_as_the_lookup_prints_it(self, workdir, capsys):
+        _write_profile_dotenv("part", [f"{key}={value}" for key, value in _without(CRED_A, "scopes").items()])
+
+        notices = _check_notices(capsys, "-p", "part")
+        _lookup(profile="part")
+
+        assert "variable_name_case" in _codes(notices)
+        assert capsys.readouterr().err.count("Notice [variable_name_case]") == 1
 
     def test_a_command_that_looks_up_no_credential_gives_no_notice(self, workdir, capsys):
         _write_profile_dotenv("low", [f"{key}={value}" for key, value in CRED_A.items()])
@@ -3315,13 +3358,21 @@ class TestSignInAgainInTheProductStep:
 
         assert cjapy.connector.requests is requests
 
-    def test_the_status_of_the_answer_is_read_without_a_lasting_change(self, monkeypatch, capsys):
+    def test_the_connector_gets_its_requests_back_when_the_client_fails(self, monkeypatch, capsys):
         factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"{}")
-        stub = requests.post
 
         _run_profile_test_signing_in_again(capsys, factory)
 
-        assert requests.post is stub
+        assert cjapy.connector.requests is requests
+
+    def test_the_connector_gets_its_requests_back_when_the_block_raises(self):
+        answer = profiles._ProductAnswer()
+
+        with pytest.raises(RuntimeError), profiles._record_sign_in_again_status(answer):
+            assert cjapy.connector.requests is not requests
+            raise RuntimeError("stubbed")
+
+        assert cjapy.connector.requests is requests
 
     def test_adobes_answer_is_cut_to_200_characters_after_the_secret_is_removed(self, monkeypatch, capsys):
         description = "x" * 150 + CRED_A["secret"] + "y" * 300

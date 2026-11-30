@@ -40,8 +40,7 @@ from cja_auto_sdr.core.credential_notices import (
 from cja_auto_sdr.core.credentials import (
     credential_file_problem,
     describe_environment_source,
-    dotenv_and_config_differ,
-    dotenv_and_config_message,
+    dotenv_and_config_notice,
     file_unreadable_message,
     filter_credentials,
     load_credentials_from_env,
@@ -215,6 +214,10 @@ class _ConfigCheck:
             return True
 
         self.credential = merged
+        # The lookup prints this notice whenever it reads the profile, also a partial one.
+        case_message = profiles.variable_name_case_message(folder)
+        if case_message:
+            self._notice("variable_name_case", case_message)
         missing = missing_standard_fields(merged)
         if missing:
             for entry in entries.values():
@@ -223,10 +226,6 @@ class _ConfigCheck:
             if missing == ["scopes"]:
                 self._no_scopes_notice("scopes", f"the profile {profile}")
             return True
-
-        case_message = profiles.variable_name_case_message(folder)
-        if case_message:
-            self._notice("variable_name_case", case_message)
 
         # The profile's .env wins key by key over its config.json.
         dotenv_fields = [field for field in STANDARD_FIELDS if from_dotenv.get(field)]
@@ -376,12 +375,11 @@ class _ConfigCheck:
         replaced = dotenv_replaced_names(self.snapshot)
         if replaced and self.snapshot.path:
             self._notice("dotenv_value_replaced", dotenv_value_replaced_message(self.snapshot.path, replaced))
-        differ, dotenv_path = dotenv_and_config_differ(self.config_file)
-        if differ and dotenv_path and self.winner:
-            self._notice(
-                "dotenv_and_config_differ",
-                dotenv_and_config_message(dotenv_path, self.config_file, self.used_text),
-            )
+        # The same check as the lookup and main(), so the report lists the notice when they print it,
+        # e.g. also for the environment variables without scopes, which this release still uses.
+        differ = dotenv_and_config_notice(self.profile, self.config_file)
+        if differ is not None:
+            self._notice("dotenv_and_config_differ", differ[0])
         for code, message in lookup_order_notices(
             profile=self.profile,
             profile_from_flag=self.profile_kind == "flag_profile",
