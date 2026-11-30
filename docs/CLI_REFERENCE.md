@@ -97,7 +97,7 @@ cja-auto-sdr [OPTIONS] DATA_VIEW_ID_OR_NAME [...]
 | `-q, --quiet` | Suppress output except errors. Discovery and `--stats` table output keep their rows and drop the banner, progress lines, and usage hints | False |
 | `--open` | Open generated file(s) in default application after creation | False |
 | `--show-timings` | Display performance timing breakdown after processing | False |
-| `--config-json` | Output `--config-status` as machine-readable JSON (for scripting and CI/CD). With `--show-config`, it prints the config check JSON instead | False |
+| `--config-json` | Output `--config-status` as machine-readable JSON (for scripting and CI/CD). This JSON keeps the shape of earlier releases, with a `secret` object and not `secret_set`. With `--show-config`, it prints the config check JSON of the Adobe credentials standard instead | False |
 | `--yes, -y` | Skip confirmation prompts (e.g., for large batch operations) | False |
 | `--completion {bash,zsh,fish}` | Generate shell completion activation script for the specified shell and exit. Prints install instructions if argcomplete is not installed | - |
 
