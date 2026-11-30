@@ -2908,6 +2908,166 @@ class TestInstallationGuide:
         assert snippet.get("dependency-groups") == project["dependency-groups"]
 
 
+def _partial_notice_texts(capsys, *flags: str) -> tuple[str, str, dict]:
+    """Return the partial_source_skipped text of a lookup on stderr, of --show-config, and its JSON record."""
+    with (
+        patch.object(api_client.cjapy, "configure"),
+        patch.object(api_client.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+    ):
+        _code, _out, err = run_cli(["--list-dataviews", *flags], capsys)
+        _code, _out, json_err = run_cli(["--list-dataviews", "--agent-mode", *flags], capsys)
+    lines = _notice_lines(err, "partial_source_skipped")
+    assert len(lines) == 1, err
+    notices = [item for item in _check_notices(capsys, *flags) if item["code"] == "partial_source_skipped"]
+    assert len(notices) == 1, notices
+    records = [record for record in _notice_records(json_err) if record["code"] == "partial_source_skipped"]
+    assert len(records) == 1
+    line = lines[0].removeprefix("Notice [partial_source_skipped]: ")
+    assert notices[0]["message"] == line
+    assert records[0]["message"] == line
+    return line, notices[0]["message"], records[0]
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestPartialSourceNoticeSaysWhatReleaseThreeFifteenDoes:
+    """The last sentence of partial_source_skipped says what release 3.15 will do in the setup."""
+
+    OLD_ENV = "Release 3.15 will report this as a partial source that lacks SCOPES."
+    OLD_PARTIAL = "Release 3.15 will stop with an error instead."
+
+    def test_the_environment_without_scopes_keeps_its_text(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "scopes"))
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line == (
+            "SCOPES is missing in the environment variables. This run uses the credential without SCOPES, "
+            "so sign-in cannot start. Release 3.15 will report this as a partial source that lacks SCOPES."
+        )
+
+    def test_a_dotenv_in_the_working_folder_without_scopes_keeps_its_text(self, workdir, capsys):
+        _write_dotenv(workdir, _without(CRED_A, "scopes"))
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.endswith(self.OLD_ENV)
+
+    def test_a_partial_environment_keeps_its_text(self, workdir, monkeypatch, capsys):
+        monkeypatch.setenv("ORG_ID", CRED_A["org_id"])
+        _write_config(workdir / "config.json", CRED_B)
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.endswith("This run skips them and reads the config file. " + self.OLD_PARTIAL)
+
+    def test_a_parent_dotenv_without_scopes(self, workdir, capsys):
+        _write_dotenv(workdir.parent, _without(CRED_B, "scopes"))
+        path = _write_config(workdir / "config.json", CRED_A)
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.endswith(f"Release 3.15 will use the config file ({path.resolve()}) instead.")
+
+    def test_the_environment_without_scopes_and_a_config_flag(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_B, "scopes"))
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        line, _check, _record = _partial_notice_texts(capsys, "--config", str(path))
+
+        assert line.endswith(f"Release 3.15 will use the config file ({path.resolve()}) instead.")
+
+    def test_the_environment_mixed_with_dotenv_without_scopes(self, workdir, monkeypatch, capsys):
+        monkeypatch.setenv("ORG_ID", CRED_A["org_id"])
+        _write_dotenv(workdir, _without(CRED_A, "org_id", "scopes"))
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.endswith(
+            "Release 3.15 will report the environment variables as a partial source that lacks CLIENT_ID, SECRET, SCOPES."
+        )
+
+    def test_a_profile_without_scopes_that_dotenv_chose(self, workdir, capsys):
+        _write_config(_profile_folder("other") / "config.json", _without(CRED_B, "scopes"))
+        dotenv_path = _write_dotenv(workdir, CRED_A, extra="CJA_PROFILE=other\n")
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.startswith("scopes is missing in the profile other.")
+        assert line.endswith(f"Release 3.15 will use the .env file ({dotenv_path}) instead.")
+
+    def test_a_profile_without_scopes_and_a_config_flag(self, workdir, capsys):
+        _write_config(_profile_folder("prod") / "config.json", _without(CRED_A, "scopes"))
+        path = _write_config(workdir / "other.json", CRED_B)
+
+        line, _check, _record = _partial_notice_texts(capsys, "-p", "prod", "--config", str(path))
+
+        assert line.endswith(
+            "Release 3.15 will stop with an error, because --profile and --config-file are both given."
+        )
+
+    def test_a_profile_variable_without_scopes_and_a_config_flag(self, workdir, monkeypatch, capsys):
+        _write_config(_profile_folder("prod") / "config.json", _without(CRED_A, "scopes"))
+        monkeypatch.setenv("CJA_PROFILE", "prod")
+        path = _write_config(workdir / "other.json", CRED_B)
+
+        line, _check, _record = _partial_notice_texts(capsys, "--config", str(path))
+
+        assert line.endswith(f"Release 3.15 will use the config file ({path.resolve()}) instead.")
+
+    def test_a_profile_without_scopes_keeps_its_text(self, workdir, capsys):
+        _write_config(_profile_folder("prod") / "config.json", _without(CRED_A, "scopes"))
+
+        line, _check, _record = _partial_notice_texts(capsys, "-p", "prod")
+
+        assert line.endswith("Release 3.15 will report this as a partial source that lacks scopes.")
+
+    def test_a_config_file_without_scopes_below_a_partial_environment(self, workdir, monkeypatch, capsys):
+        monkeypatch.setenv("ORG_ID", CRED_B["org_id"])
+        _write_config(workdir / "config.json", _without(CRED_A, "scopes"))
+
+        with (
+            patch.object(api_client.cjapy, "configure"),
+            patch.object(api_client.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+        ):
+            _code, _out, err = run_cli(["--list-dataviews"], capsys)
+
+        lines = _notice_lines(err, "partial_source_skipped")
+        scopes_line = next(line for line in lines if "scopes is missing in the config file" in line)
+        assert scopes_line.endswith(
+            "Release 3.15 will read the environment variables instead and report it as a partial source "
+            "that lacks CLIENT_ID, SECRET, SCOPES."
+        )
+
+    def test_a_partial_environment_from_a_parent_dotenv(self, workdir, capsys):
+        _write_dotenv(workdir.parent, {"org_id": CRED_B["org_id"]})
+        path = _write_config(workdir / "config.json", CRED_A)
+
+        line, _check, _record = _partial_notice_texts(capsys)
+
+        assert line.endswith(
+            f"Release 3.15 will not use them, and it will also use the config file ({path.resolve()})."
+        )
+
+    def test_a_partial_environment_and_a_config_flag(self, workdir, monkeypatch, capsys):
+        monkeypatch.setenv("ORG_ID", CRED_B["org_id"])
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        line, _check, _record = _partial_notice_texts(capsys, "--config", str(path))
+
+        assert line.endswith(
+            f"Release 3.15 will not use them, and it will also use the config file ({path.resolve()})."
+        )
+
+    def test_no_text_shows_a_secret(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_B, "scopes"))
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        line, check, record = _partial_notice_texts(capsys, "--config", str(path))
+
+        assert_no_secret_in(line + check + json.dumps(record), [CRED_A["secret"], CRED_B["secret"]])
+        assert CRED_B["client_id"] not in line
+
+
 class TestKnownDifferencesOfLevel2:
     """known-differences.json lists the gaps of Levels 1 and 2 that release 3.14.0 keeps."""
 
@@ -2934,6 +3094,9 @@ class TestKnownDifferencesOfLevel2:
         entry = self._entry("L1.1")
 
         assert "--config-json" in entry["summary"]
+        assert "scripts that read it keep working" in entry["summary"]
+        assert entry["decision"] is True
+        assert "planned" not in entry
         assert "cases" not in entry
 
 

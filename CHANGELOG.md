@@ -20,10 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `known-differences.json` lists three more differences from the standard:
   - Rule L2.2, planned for 3.15.0. A profile `.env` file is read with names in any case. The tool keeps this result and prints the notice `variable_name_case`.
   - Rule L2.4, planned for 3.15.0. A profile with a damaged `config.json` and a `.env` file with a credential uses the `.env` file. The rule says that the lookup stops with `file_unreadable`. The tool keeps the result of v3.14.0 and prints the warning `profile_config_not_read`, which now also says that release 3.15 will stop with an error.
-  - Rule L1.1. `--config-status --config-json` keeps its JSON shape, which reports the secret as an object with `value` and `set`, not as `secret_set`. The shape does not change, so scripts that read it keep working. No character of the secret is shown.
+  - Rule L1.1, kept by decision. `--config-status --config-json` keeps its JSON shape, which reports the secret as an object with `value` and `set`, not as `secret_set`. The shape does not change, so scripts that read it keep working. No character of the secret is shown. The entry has `decision` set to true and no planned release.
 
 ### Changed
 
+- The last sentence of the notice `partial_source_skipped` now says what release 3.15 will do in your setup. Before, it always said that release 3.15 would report the source as a partial source, or would stop with an error. That was false in some setups, e.g., when the variables came from a `.env` file in a parent folder, which release 3.15 does not read, or when `--config-file` was given, which release 3.15 uses first. The notice is printed in the same setups as before, and the run uses the same credential. Where the old sentence was true, the text is the same. The lookup, `--show-config` and the JSON log record give the same text. The new sentences are these:
+  - "Release 3.15 will use the config file (path) instead.", or the name of another source that release 3.15 will use.
+  - "Release 3.15 will report the environment variables as a partial source that lacks CLIENT_ID, SECRET, SCOPES.", when release 3.15 reads fewer variables, because `.env` set the others.
+  - "Release 3.15 will read the environment variables instead and report it as a partial source that lacks ...", when a partial set of environment variables comes first in release 3.15.
+  - "Release 3.15 will stop with an error, because --profile and --config-file are both given."
+  - "Release 3.15 will not use them, and it will also use the config file (path).", for a partial set of variables that release 3.15 does not read.
 - `--profile-test` reports `unreachable` in the data views step when cjapy signs in again and the sign-in service answers HTTP 200 with no token, or HTTP 200 with an answer that is not JSON. Before, it reported `product_check_failed`. When the answer held a token and the client failed later for another reason, the code is the same as before. Rule L2.5 of the standard asks for `unreachable`, because the sign-in step gives `unreachable` for the same answer, so the answer did not come from Adobe. The exit code is the same.
 
 ### Documentation

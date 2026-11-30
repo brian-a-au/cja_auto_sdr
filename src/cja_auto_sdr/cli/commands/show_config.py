@@ -38,9 +38,13 @@ from cja_auto_sdr.core.credential_notices import (
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.credentials import (
+    StrictLookupResult,
+    config_source_key,
     credential_file_problem,
     describe_environment_source,
     dotenv_and_config_notice,
+    environment_keys,
+    environment_source_key,
     file_unreadable_message,
     filter_credentials,
     load_credentials_from_env,
@@ -49,6 +53,7 @@ from cja_auto_sdr.core.credentials import (
     mixed_environment_message,
     no_scopes_message,
     partial_environment_message,
+    strict_lookup_result,
     validate_env_credentials,
 )
 from cja_auto_sdr.core.version import __version__
@@ -224,7 +229,7 @@ class _ConfigCheck:
                 entry["skipped"], entry["missing"] = "partial", missing
             self.problems.append(_partial_problem(f"The profile {profile}", missing))
             if missing == ["scopes"]:
-                self._no_scopes_notice("scopes", f"the profile {profile}")
+                self._no_scopes_notice("scopes", f"the profile {profile}", f"profile:{profile}")
             return True
 
         # The profile's .env wins key by key over its config.json.
@@ -282,7 +287,7 @@ class _ConfigCheck:
                         entry["skipped"] = "lower_priority"
                 self.problems.append(_partial_problem("The credential in the environment variables", missing))
                 if missing == ["scopes"]:
-                    self._no_scopes_notice("SCOPES", "the environment variables")
+                    self._no_scopes_notice("SCOPES", "the environment variables", environment_source_key(self.snapshot))
                 return True
             for kind, entry in entries.items():
                 entry["used"] = any(origins.get(name) == kind for name in STANDARD_FIELDS)
@@ -336,7 +341,7 @@ class _ConfigCheck:
                 entry["skipped"], entry["missing"] = "partial", missing
                 self.problems.append(_partial_problem(f"The config file {path.resolve()}", missing))
                 if missing == ["scopes"]:
-                    self._no_scopes_notice("scopes", f"the config file {path.resolve()}")
+                    self._no_scopes_notice("scopes", f"the config file {path.resolve()}", config_source_key(path))
                 return
             entry["used"] = True
             self.winner = entry
@@ -355,9 +360,20 @@ class _ConfigCheck:
     def _notice(self, code: str, message: str, **extra: Any) -> None:
         self.notices.append({"code": code, "message": message, **extra})
 
-    def _no_scopes_notice(self, field: str, where: str) -> None:
+    def _later(self) -> StrictLookupResult:
+        """Return what release 3.15 will do in this setup."""
+        return strict_lookup_result(
+            profile=self.profile,
+            profile_from_flag=self.profile_kind == "flag_profile",
+            config_file=self.config_file,
+            config_file_given=self.config_file_given,
+            snapshot=self.snapshot,
+        )
+
+    def _no_scopes_notice(self, field: str, where: str, today_key: str) -> None:
         """Until rule L3.2 applies, a source with no scopes gives a notice as well as the problem."""
-        self._notice("partial_source_skipped", no_scopes_message(field, where), missing=["scopes"])
+        message = no_scopes_message(field, where, self._later(), today_key)
+        self._notice("partial_source_skipped", message, missing=["scopes"])
 
     def _add_lookup_notices(self) -> None:
         if self.profile and self.config_file_given:
@@ -369,7 +385,13 @@ class _ConfigCheck:
             next_source = "reads the config file" if self.winner else "finds no other credential"
             self._notice(
                 "partial_source_skipped",
-                partial_environment_message(self.partial_environment, next_source=next_source),
+                partial_environment_message(
+                    self.partial_environment,
+                    next_source=next_source,
+                    later=self._later(),
+                    environment_keys=environment_keys(self.snapshot),
+                    next_key=config_source_key(self.config_file),
+                ),
                 missing=self.partial_environment,
             )
         replaced = dotenv_replaced_names(self.snapshot)

@@ -7715,10 +7715,12 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     args = parse_arguments()
     # Credential notices and warnings follow the log format: JSON log records with
     # --log-format json (which --agent-mode sets), plain lines on stderr otherwise.
-    from cja_auto_sdr.core.credential_notices import set_json_log_lines
+    from cja_auto_sdr.core.credential_notices import set_json_log_lines, set_lookup_flags
 
     # setup_logging() reads the format without regard to case, e.g. LOG_FORMAT=JSON.
     set_json_log_lines(str(getattr(args, "log_format", None) or "").lower() == "json")
+    # The lookup reads these to say what release 3.15 will do in its notices.
+    set_lookup_flags(profile_from_flag=_profile_flag_given(args), config_file_given=_config_file_flag_given())
     # --notion-database-title is a convenience for NOTION_DATABASE_TITLE: surface it
     # in the environment so every create path (single SDR, org-report, push-to-notion)
     # resolves the new database's title uniformly without threading it through the
