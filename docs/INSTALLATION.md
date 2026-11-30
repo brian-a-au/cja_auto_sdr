@@ -207,7 +207,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 
 # Install core dependencies
-pip install cjapy>=0.2.4.post3 pandas>=2.3.3 xlsxwriter>=3.2.9 tqdm>=4.66.0 numpy>=2.2.0
+pip install cjapy>=0.3.2 pandas>=2.3.3 xlsxwriter>=3.2.9 tqdm>=4.66.0 numpy>=2.2.0 python-dotenv>=1.2.0 requests>=2.31.0
 
 # Optional: Install scipy for clustering support (--cluster flag)
 pip install scipy>=1.14.0
@@ -381,19 +381,23 @@ name = "cja-auto-sdr"
 dynamic = ["version"]  # Version read from src/cja_auto_sdr/core/version.py
 requires-python = ">=3.11"
 dependencies = [
-    "cjapy>=0.2.4.post3",
+    "cjapy>=0.3.2",
     "numpy>=2.2.0,!=2.4.0",
-    "pandas>=2.3.3",
+    "pandas>=2.3.3,<4",
     "xlsxwriter>=3.2.9",
     "tqdm>=4.66.0",
     "python-dotenv>=1.2.0",
+    "requests>=2.31.0",
+    "idna>=3.15",
+    "urllib3>=2.7.0",
 ]
 
 [project.optional-dependencies]
 clustering = ["scipy>=1.14.0"]
 env = ["python-dotenv>=1.2.0"]
 completion = ["argcomplete>=3.0.0"]
-full = ["scipy>=1.14.0", "python-dotenv>=1.2.0", "argcomplete>=3.0.0"]
+notion = ["notion-client>=3.0.0"]
+full = ["scipy>=1.14.0", "python-dotenv>=1.2.0", "argcomplete>=3.0.0", "notion-client>=3.0.0"]
 dev = ["pytest>=8.3.4", "pytest-cov>=4.1.0"]
 ```
 
@@ -406,6 +410,7 @@ dev = ["pytest>=8.3.4", "pytest-cov>=4.1.0"]
 | `xlsxwriter` | Excel generation |
 | `tqdm` | Progress bars |
 | `python-dotenv` | Load credentials and settings from `.env` files |
+| `requests` | Sign-in request of `--profile-test`. `cjapy` already requires it, so it adds no package to an install |
 
 ### Optional Dependencies
 
@@ -414,6 +419,7 @@ dev = ["pytest>=8.3.4", "pytest-cov>=4.1.0"]
 | `clustering` | `scipy` | Hierarchical clustering for `--cluster` flag |
 | `env` | `python-dotenv` | Kept so that `cja-auto-sdr[env]` still installs. `python-dotenv` is a required dependency since v3.14.0 |
 | `completion` | `argcomplete` | Shell tab completion |
+| `notion` | `notion-client` | Publish reports to Notion |
 | `full` | All of the above | Install everything |
 
 ### Installing Optional Extras
@@ -455,7 +461,7 @@ uv --version
 uv pip list
 ```
 
-Expected packages: `cjapy`, `pandas`, `xlsxwriter`, `tqdm`
+Expected packages: `cjapy`, `pandas`, `xlsxwriter`, `tqdm`, `python-dotenv`, `requests`
 
 ### Validate Configuration
 
