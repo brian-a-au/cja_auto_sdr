@@ -482,7 +482,7 @@ A notice is one line on stderr. It says that release 3.15 will act differently i
 | `profile_and_config_both_given` | A profile and `--config-file` are both given. This run uses the profile | `--profile` with `--config-file` will be an error. With `CJA_PROFILE`, the config file will be used |
 | `dotenv_value_replaced` | A value that the `.env` file set holds `${NAME}`, and this run replaces it with the value of the variable `NAME`, or with empty text when `NAME` is not set. The notice names the variables and the file. It never shows a value | It will read each value in `.env` as written |
 
-The tool also prints these notices. Their codes belong to this tool. `variable_name_case` will be added to the codes file of the standard. Each one is printed only when release 3.15 would not use the same credential:
+The tool also prints these notices. Their codes are in the codes file of the standard too. Each one is printed only when release 3.15 would not use the same credential:
 
 | Notice | When it is printed | What release 3.15 will do |
 |--------|--------------------|--------------------------|

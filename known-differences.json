@@ -32,7 +32,7 @@
     {
       "rule": "L3.1",
       "cases": ["lookup-002", "lookup-003", "lookup-008", "lookup-009"],
-      "summary": "The lookup order is profile, then the environment variables, then the config file. A profile from --profile or CJA_PROFILE beats a config file given with --config-file, and so do the environment variables. --profile and --config-file together use the profile and print a notice. The .env file is searched in the working folder and then in its parent folders, and it is loaded into the environment, so it can set CJA_PROFILE and it is not a source of its own. The tool prints a notice in each setup where release 3.15.0 would use another credential: profile_and_config_both_given, dotenv_and_config_differ, and the codes of this tool config_file_not_read, dotenv_in_parent_folder and dotenv_sets_profile_variable.",
+      "summary": "The lookup order is profile, then the environment variables, then the config file. A profile from --profile or CJA_PROFILE beats a config file given with --config-file, and so do the environment variables. --profile and --config-file together use the profile and print a notice. The .env file is searched in the working folder and then in its parent folders, and it is loaded into the environment, so it can set CJA_PROFILE and it is not a source of its own. The tool prints a notice in each setup where release 3.15.0 would use another credential: profile_and_config_both_given, dotenv_and_config_differ, config_file_not_read, dotenv_in_parent_folder and dotenv_sets_profile_variable.",
       "planned": "3.15.0"
     },
     {
