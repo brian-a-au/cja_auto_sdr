@@ -3531,10 +3531,15 @@ class TestSignInAgainInTheProductStep:
     def test_the_connector_gets_its_requests_back_when_the_block_raises(self):
         answer = profiles._ProductAnswer()
 
-        with pytest.raises(RuntimeError), profiles._record_sign_in_again_status(answer):
-            assert cjapy.connector.requests is not requests
-            raise RuntimeError("stubbed")
+        raised = False
+        try:
+            with profiles._record_sign_in_again_status(answer):
+                assert cjapy.connector.requests is not requests
+                raise RuntimeError("stubbed")
+        except RuntimeError:
+            raised = True
 
+        assert raised
         assert cjapy.connector.requests is requests
 
     def test_adobes_answer_is_cut_to_200_characters_after_the_secret_is_removed(self, monkeypatch, capsys):
