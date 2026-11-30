@@ -2467,6 +2467,274 @@ class TestNoticeOnlyWhereACredentialIsLookedUp:
         assert err.count("Notice [profile_and_config_both_given]") == 1
 
 
+# ==================== NOTICES ABOUT THE LOOKUP ORDER ====================
+
+
+def _notice_lines(err: str, code: str) -> list[str]:
+    return [line for line in err.splitlines() if line.startswith(f"Notice [{code}]: ")]
+
+
+def _check_notices(capsys, *flags: str) -> list[dict]:
+    """Run --show-config --format json and return its notices. The report holds them, not stderr."""
+    _code, out, err = run_cli(["--show-config", "--format", "json", *flags], capsys)
+    report = json.loads(out)
+    assert_matches_schema(report, "config-check-v1")
+    assert "Notice [" not in err
+    return report["notices"]
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestConfigFileNotRead:
+    """The environment variables beat a file named with --config-file. Release 3.15 uses the file."""
+
+    def test_the_environment_wins_with_a_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        code, out, err = run_cli(["--config", str(path), "--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"] == "Environment variables"
+        lines = _notice_lines(err, "config_file_not_read")
+        assert len(lines) == 1
+        assert f"--config-file names {path.resolve()}, but this run uses the environment variables" in lines[0]
+        assert "Release 3.15 will use the config file instead." in lines[0]
+        assert_no_secret_in(out + err, [CRED_A["secret"], CRED_B["secret"]])
+        assert CRED_A["client_id"] not in err
+        assert CRED_B["client_id"] not in err
+
+    def test_the_config_check_lists_the_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        notices = _check_notices(capsys, "--config-file", str(path))
+
+        assert _codes(notices) == ["config_file_not_read"]
+
+    def test_the_same_credential_in_the_file_gives_no_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_A)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        _code, _out, err = run_cli(["--config", str(path), "--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+        assert _check_notices(capsys, "--config", str(path)) == []
+
+    def test_a_file_that_does_not_exist_will_stop_release_3_15(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+
+        report = build_config_check(config_file="missing.json", config_file_given=True)
+
+        assert report["source"]["kind"] == "environment"
+        assert _codes(report["notices"]) == ["config_file_not_read"]
+        assert "The file does not exist, so release 3.15 will stop with an error." in report["notices"][0]["message"]
+
+    def test_a_partial_file_will_stop_release_3_15(self, workdir, monkeypatch):
+        _set_env(monkeypatch, CRED_B)
+        path = _write_config(workdir / "other.json", _without(CRED_A, "secret"))
+
+        report = build_config_check(config_file=str(path), config_file_given=True)
+
+        assert "The file lacks secret, so release 3.15 will stop with an error." in report["notices"][0]["message"]
+
+    def test_the_default_config_file_gives_no_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        _write_config(workdir / "config.json", CRED_A)
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+
+    def test_a_profile_gives_the_other_notice_only(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        _write_config(_profile_folder("prod") / "config.json", CRED_A)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        _code, _out, err = run_cli(["-p", "prod", "--config", str(path), "--config-status", "--config-json"], capsys)
+
+        assert "Notice [config_file_not_read]" not in err
+        assert err.count("Notice [profile_and_config_both_given]") == 1
+
+    def test_the_notice_is_a_json_record_in_agent_mode(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        _code, _out, err = run_cli(["--config", str(path), "--config-status", "--config-json", "--agent-mode"], capsys)
+
+        records = [record for record in _notice_records(err) if record["code"] == "config_file_not_read"]
+        assert len(records) == 1
+        assert records[0]["kind"] == "notice"
+
+    def test_a_command_that_looks_up_no_credential_gives_no_notice(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, CRED_B)
+        path = _write_config(workdir / "other.json", CRED_A)
+
+        code, _out, err = run_cli(["--profile-list", "--config", str(path)], capsys)
+
+        assert code == 0
+        assert "Notice [" not in err
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestDotenvInParentFolder:
+    """The .env file of a parent folder is loaded today. Release 3.15 reads the working folder only."""
+
+    def test_a_credential_from_a_parent_folder_gives_a_notice(self, workdir, capsys):
+        dotenv_path = _write_dotenv(workdir.parent, CRED_B)
+
+        code, out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"] == "Environment variables"
+        lines = _notice_lines(err, "dotenv_in_parent_folder")
+        assert len(lines) == 1
+        assert f"This run uses {dotenv_path}, which is in a parent folder of the working folder." in lines[0]
+        assert "so it will not find a complete credential." in lines[0]
+        assert_no_secret_in(out + err, [CRED_B["secret"]])
+        assert CRED_B["client_id"] not in err
+
+    def test_the_config_check_lists_the_notice(self, workdir, capsys):
+        _write_dotenv(workdir.parent, CRED_B)
+        _write_config(workdir / "config.json", _without(CRED_A, "secret"))
+
+        notices = _check_notices(capsys)
+
+        # The config file lacks the secret, so release 3.15 stops there.
+        assert _codes(notices) == ["dotenv_in_parent_folder"]
+        assert "so it will not find a complete credential." in notices[0]["message"]
+
+    def test_the_notice_names_the_environment_variables_of_a_mix(self, workdir, monkeypatch):
+        _write_dotenv(workdir.parent, _without(CRED_B, "org_id"))
+        monkeypatch.setenv("ORG_ID", CRED_B["org_id"])
+
+        report = build_config_check()
+
+        notice = next(item for item in report["notices"] if item["code"] == "dotenv_in_parent_folder")
+        assert notice["message"].startswith("This run uses the environment variables together with ")
+
+    def test_the_same_credential_in_the_config_file_gives_no_notice(self, workdir, capsys):
+        _write_dotenv(workdir.parent, CRED_B)
+        _write_config(workdir / "config.json", CRED_B)
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+        assert _check_notices(capsys) == []
+
+    def test_another_credential_in_the_config_file_gives_the_differ_notice_only(self, workdir, capsys):
+        _write_dotenv(workdir.parent, CRED_B)
+        _write_config(workdir / "config.json", CRED_A)
+
+        notices = _check_notices(capsys)
+
+        assert _codes(notices) == ["dotenv_and_config_differ"]
+
+    def test_a_dotenv_in_the_working_folder_gives_no_notice(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_B)
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+
+    def test_a_file_that_sets_no_variable_gives_no_notice(self, workdir, monkeypatch, capsys):
+        _write_dotenv(workdir.parent, CRED_B)
+        _set_env(monkeypatch, CRED_A)
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestDotenvSetsProfileVariable:
+    """.env sets CJA_PROFILE today. Release 3.15 does not load .env into the environment."""
+
+    @pytest.fixture
+    def setup(self, workdir):
+        _write_config(_profile_folder("other") / "config.json", CRED_B)
+        return _write_dotenv(workdir, CRED_A, extra="CJA_PROFILE=other\n")
+
+    def test_the_profile_is_used_with_a_notice(self, setup, capsys):
+        code, out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"] == "Profile: other"
+        lines = _notice_lines(err, "dotenv_sets_profile_variable")
+        assert len(lines) == 1
+        assert f"{setup} sets CJA_PROFILE, so this run uses the profile other." in lines[0]
+        assert f"it will use the .env file ({setup}) instead." in lines[0]
+        assert_no_secret_in(out + err, [CRED_A["secret"], CRED_B["secret"]])
+
+    def test_the_config_check_lists_the_notice(self, setup, capsys):
+        assert _codes(_check_notices(capsys)) == ["dotenv_sets_profile_variable"]
+
+    def test_the_profile_flag_gives_no_notice(self, setup, capsys):
+        _code, _out, err = run_cli(["--profile", "other", "--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+        assert _check_notices(capsys, "-p", "other") == []
+
+    def test_the_same_credential_below_the_profile_gives_no_notice(self, workdir, capsys):
+        _write_config(_profile_folder("other") / "config.json", CRED_A)
+        _write_dotenv(workdir, CRED_A, extra="CJA_PROFILE=other\n")
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+
+    def test_a_profile_variable_of_the_environment_gives_no_notice(self, setup, monkeypatch, capsys):
+        monkeypatch.setenv("CJA_PROFILE", "other")
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+
+    def test_a_profile_that_does_not_exist_gives_the_notice(self, workdir):
+        _write_dotenv(workdir, CRED_A, extra="CJA_PROFILE=missing\n")
+
+        report = build_config_check()
+
+        assert _codes(report["problems"]) == ["profile_not_found"]
+        assert _codes(report["notices"]) == ["dotenv_sets_profile_variable"]
+
+    def test_a_dotenv_without_a_credential_names_the_config_file(self, workdir, capsys):
+        _write_config(_profile_folder("other") / "config.json", CRED_B)
+        _write_private(workdir / ".env", "CJA_PROFILE=other\n")
+        path = _write_config(workdir / "config.json", CRED_A)
+
+        report = build_config_check()
+
+        assert f"it will use the config file ({path.resolve()}) instead." in report["notices"][0]["message"]
+
+    def test_a_command_that_looks_up_no_credential_gives_no_notice(self, setup, capsys):
+        code, _out, err = run_cli(["--profile-list"], capsys)
+
+        assert code == 0
+        assert "Notice [" not in err
+
+
+class TestKnownDifferencesOfLevel2:
+    """known-differences.json lists the gaps of Levels 1 and 2 that release 3.14.0 keeps."""
+
+    @staticmethod
+    def _entry(rule: str) -> dict:
+        known = json.loads((Path(__file__).resolve().parent.parent / "known-differences.json").read_text("utf-8"))
+        return next(item for item in known["differences"] if item["rule"] == rule)
+
+    def test_a_damaged_profile_file_beside_a_dotenv_is_listed(self):
+        entry = self._entry("L2.4")
+
+        assert entry["planned"] == "3.15.0"
+        assert "profile_config_not_read" in entry["summary"]
+        assert "cases" not in entry
+
+    def test_the_old_json_of_the_config_status_is_listed(self):
+        entry = self._entry("L1.1")
+
+        assert "--config-json" in entry["summary"]
+        assert "cases" not in entry
+
+
 # ==================== A VALUE IN .ENV THAT IS FILLED IN ====================
 
 

@@ -46,6 +46,7 @@ from cja_auto_sdr.core.credentials import (
     file_unreadable_message,
     filter_credentials,
     normalize_credential_field,
+    read_config_credentials_quietly,
 )
 from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
 from cja_auto_sdr.core.exceptions import (
@@ -213,6 +214,11 @@ def load_profile_dotenv(profile_path: Path) -> dict[str, str] | None:
         return None
 
     warn_if_readable_by_others(env_file)
+    return _read_profile_dotenv_file(env_file)
+
+
+def _read_profile_dotenv_file(env_file: Path) -> dict[str, str] | None:
+    """Read the credential fields of a profile ``.env`` file, with no warning."""
     credentials = {}
     try:
         with open(env_file, encoding="utf-8-sig") as f:
@@ -251,6 +257,27 @@ def profile_config_not_read_message(profile_path: Path, problem: str) -> str:
         f"It uses the .env file in the same profile folder ({profile_path / '.env'}). "
         "Fix config.json or remove it."
     )
+
+
+def read_profile_credentials_quietly(profile_name: str) -> dict[str, str] | None:
+    """Return the credential that the lookup reads from a profile, with no warning and no log line.
+
+    The result is None when the lookup would stop at the profile, e.g. when the
+    profile does not exist or its ``config.json`` cannot be used and it has no
+    ``.env`` file with a credential.
+    """
+    is_valid, _error = validate_profile_name(profile_name)
+    if not is_valid:
+        return None
+    folder = get_profile_path(profile_name)
+    if not os.path.isdir(folder):
+        return None
+    env_file = folder / ".env"
+    from_dotenv = _read_profile_dotenv_file(env_file) if os.path.exists(env_file) else None
+    if profile_config_problem(folder) and not from_dotenv:
+        return None
+    from_json = read_config_credentials_quietly(folder / "config.json")
+    return {**from_json, **(from_dotenv or {})} or None
 
 
 def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[str, str] | None:

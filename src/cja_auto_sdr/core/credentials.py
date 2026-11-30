@@ -20,6 +20,7 @@ from cja_auto_sdr.core.constants import (
 from cja_auto_sdr.core.credential_notices import (
     STANDARD_FIELDS,
     STRICT_LOOKUP_RELEASE,
+    DotenvSnapshot,
     dotenv_snapshot,
     emit_notice,
     environment_field_origins,
@@ -291,7 +292,7 @@ def no_scopes_message(field: str, where: str) -> str:
     )
 
 
-def _read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
+def read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
     """Read the credential fields of a config file, with no log line and no warning."""
     try:
         with open(config_path, encoding="utf-8") as f:
@@ -324,7 +325,7 @@ def dotenv_and_config_differ(config_file: str | Path) -> tuple[bool, str | None]
     from_dotenv = filter_credentials(
         {name: snapshot.values.get(variable) for name, variable in ENV_VAR_MAPPING.items()}
     )
-    from_config = _read_config_credentials_quietly(config_path)
+    from_config = read_config_credentials_quietly(config_path)
     required = CREDENTIAL_FIELDS["required"]
     if not all(from_dotenv.get(name) for name in required) or not all(from_config.get(name) for name in required):
         return False, None
@@ -371,6 +372,166 @@ def describe_environment_source(origins: dict[str, str], dotenv_path: str | None
     if "dotenv" in kinds:
         return f"the environment variables together with the .env file ({dotenv_path})"
     return "the environment variables"
+
+
+# ==================== NOTICES ABOUT THE LOOKUP ORDER OF RULE L3.1 ====================
+
+
+def _quiet_logger() -> logging.Logger:
+    """A logger for the validation helpers, whose warning lines these checks do not show."""
+    quiet = logging.getLogger(f"{__name__}.quiet")
+    quiet.setLevel(logging.CRITICAL)
+    return quiet
+
+
+def _has_credential_field(credentials: dict[str, str]) -> bool:
+    return any(credentials.get(name) for name in STANDARD_FIELDS)
+
+
+def _same_credential(first: dict[str, str] | None, second: dict[str, str] | None) -> bool:
+    return bool(first) and bool(second) and _comparable_credential(first) == _comparable_credential(second)
+
+
+def _in_working_folder(path: str) -> bool:
+    return os.path.realpath(os.path.dirname(os.path.abspath(path))) == os.path.realpath(os.getcwd())
+
+
+def strict_lookup_below_profile(
+    config_file: str | Path, snapshot: DotenvSnapshot
+) -> tuple[dict[str, str] | None, str | None]:
+    """Return the credential that release 3.15 finds after the profile step, and the name of its source.
+
+    Release 3.15 reads the environment variables that were set before the run, then
+    ``.env`` in the working folder as a source of its own, then the default config
+    file. It uses the first source that holds one of the four fields, and it stops
+    with an error when that source lacks one of them. The result is ``(None, None)``
+    when it would find no complete credential. Nothing is printed or logged.
+    """
+    found: dict[str, str] = {}
+    source: str | None = None
+    before_run = filter_credentials(
+        {
+            name: os.environ.get(variable)
+            for name, variable in ENV_VAR_MAPPING.items()
+            if not snapshot.supplied(variable)
+        }
+    )
+    config_path = Path(config_file)
+    if _has_credential_field(before_run):
+        found, source = before_run, "the environment variables"
+    elif snapshot.path and _in_working_folder(snapshot.path):
+        found = filter_credentials({name: snapshot.values.get(variable) for name, variable in ENV_VAR_MAPPING.items()})
+        source = f"the .env file ({snapshot.path})"
+    if not _has_credential_field(found) and os.path.exists(config_path):
+        if credential_file_problem(config_path):
+            return None, None
+        found, source = read_config_credentials_quietly(config_path), f"the config file ({config_path.resolve()})"
+    if not _has_credential_field(found) or missing_standard_fields(found):
+        return None, None
+    return found, source
+
+
+def _later_result(later_source: str | None) -> str:
+    if later_source:
+        return f"it will use {later_source} instead."
+    return "it will not find a complete credential."
+
+
+def config_file_not_read_message(config_file: str | Path, used: str, problem: str | None, missing: list[str]) -> str:
+    """Return the notice text for a config file that was given and that the environment variables beat."""
+    path = Path(config_file).resolve()
+    message = (
+        f"--config-file names {path}, but this run uses {used} and does not read that file. "
+        f"Release {STRICT_LOOKUP_RELEASE} will use the config file instead."
+    )
+    if problem:
+        message += f" The file {problem}, so release {STRICT_LOOKUP_RELEASE} will stop with an error."
+    elif missing:
+        message += f" The file lacks {', '.join(missing)}, so release {STRICT_LOOKUP_RELEASE} will stop with an error."
+    return message
+
+
+def dotenv_in_parent_folder_message(dotenv_path: str, *, with_environment: bool, later_source: str | None) -> str:
+    """Return the notice text for a credential that comes from a ``.env`` file in a parent folder."""
+    used = f"the environment variables together with {dotenv_path}" if with_environment else dotenv_path
+    return (
+        f"This run uses {used}, which is in a parent folder of the working folder. "
+        f"Release {STRICT_LOOKUP_RELEASE} will read a .env file in the working folder only, so "
+        + _later_result(later_source)
+    )
+
+
+def dotenv_sets_profile_variable_message(dotenv_path: str | None, profile: str, later_source: str | None) -> str:
+    """Return the notice text for a ``.env`` file that sets CJA_PROFILE."""
+    return (
+        f"{dotenv_path or '.env'} sets CJA_PROFILE, so this run uses the profile {profile}. "
+        f"Release {STRICT_LOOKUP_RELEASE} will not load .env into the environment, so .env cannot choose a profile, and "
+        + _later_result(later_source)
+    )
+
+
+def lookup_order_notices(
+    *,
+    profile: str | None,
+    profile_from_flag: bool,
+    config_file: str | Path,
+    config_file_given: bool,
+    snapshot: DotenvSnapshot | None = None,
+) -> list[tuple[str, str]]:
+    """Return the notices of rule L3.1 for this setup, as ``(code, message)`` pairs.
+
+    Each notice names a setup where release 3.15 will use another credential, or none:
+
+    - ``config_file_not_read``: ``--config-file`` names a file, and the environment
+      variables win, also when ``.env`` set them.
+    - ``dotenv_in_parent_folder``: the credential comes from a ``.env`` file in a parent
+      folder of the working folder.
+    - ``dotenv_sets_profile_variable``: ``.env`` sets CJA_PROFILE, and the profile wins.
+
+    No notice is given when release 3.15 would use the same credential, or when another
+    notice already covers the setup: ``profile_and_config_both_given`` for a profile with
+    ``--config-file``, and ``dotenv_and_config_differ``. Nothing is printed or logged here.
+    """
+    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
+    if profile:
+        if profile_from_flag or config_file_given or not snapshot.supplied("CJA_PROFILE"):
+            return []
+        from cja_auto_sdr.core.profiles import read_profile_credentials_quietly
+
+        later, later_source = strict_lookup_below_profile(config_file, snapshot)
+        if _same_credential(read_profile_credentials_quietly(profile), later):
+            return []
+        message = dotenv_sets_profile_variable_message(snapshot.path, profile, later_source)
+        return [("dotenv_sets_profile_variable", message)]
+
+    today = load_credentials_from_env()
+    if not today or not validate_env_credentials(today, _quiet_logger()):
+        return []
+    origins = environment_field_origins(snapshot)
+    if config_file_given:
+        problem = credential_file_problem(config_file)
+        from_file = {} if problem else read_config_credentials_quietly(Path(config_file))
+        if _same_credential(today, from_file):
+            return []
+        missing = [] if problem else missing_standard_fields(from_file)
+        used = describe_environment_source(origins, snapshot.path)
+        return [("config_file_not_read", config_file_not_read_message(config_file, used, problem, missing))]
+
+    from_parent_dotenv = snapshot.path and not _in_working_folder(snapshot.path)
+    if not from_parent_dotenv or not any(origins.get(name) == "dotenv" for name in STANDARD_FIELDS):
+        return []
+    if dotenv_and_config_differ(config_file)[0]:
+        # The dotenv_and_config_differ notice already says that release 3.15 reads the working folder only.
+        return []
+    later, later_source = strict_lookup_below_profile(config_file, snapshot)
+    if _same_credential(today, later):
+        return []
+    message = dotenv_in_parent_folder_message(
+        str(snapshot.path),
+        with_environment=any(origins.get(name) == "environment" for name in STANDARD_FIELDS),
+        later_source=later_source,
+    )
+    return [("dotenv_in_parent_folder", message)]
 
 
 # ==================== CREDENTIAL RESOLVER ====================

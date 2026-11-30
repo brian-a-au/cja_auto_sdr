@@ -238,7 +238,8 @@ def emit_notice(
     """Print one notice line on stderr, once per run. Returns True when it was printed.
 
     A notice says that a later release will act differently. *code* is a notice
-    code of the standard. *missing* names the fields of a partial source. The
+    code of the standard, or a code of this tool: ``config_file_not_read``,
+    ``dotenv_in_parent_folder`` and ``dotenv_sets_profile_variable``. *missing* names the fields of a partial source. The
     message names them too, and a JSON log record also has them in ``missing``.
     """
     return _emit_once("Notice", code, message, dedupe_key, missing)

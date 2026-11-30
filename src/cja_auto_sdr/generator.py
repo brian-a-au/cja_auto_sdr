@@ -821,6 +821,30 @@ def _notice_dotenv_values_replaced(args: argparse.Namespace, inferred_mode: RunM
     notice_dotenv_values_replaced()
 
 
+def _notice_lookup_order(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
+    """Print a notice when release 3.15 will use another credential because of its lookup order.
+
+    The notices cover a config file that the environment variables beat, a .env file in a
+    parent folder, and a .env file that sets CJA_PROFILE. --show-config lists them in its
+    own report, so they are not printed there. A command that looks up no credential
+    prints no notice, as above.
+    """
+    if getattr(args, "show_config", False):
+        return
+    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
+        return
+    from cja_auto_sdr.core.credential_notices import emit_notice
+    from cja_auto_sdr.core.credentials import lookup_order_notices
+
+    for code, message in lookup_order_notices(
+        profile=resolve_active_profile(getattr(args, "profile", None)),
+        profile_from_flag=_profile_flag_given(args),
+        config_file=getattr(args, "config_file", None) or "config.json",
+        config_file_given=_config_file_flag_given(),
+    ):
+        emit_notice(code, message)
+
+
 @lru_cache(maxsize=1)
 def _known_long_options() -> frozenset[str]:
     """Return canonical long-option strings from the configured parser."""
@@ -7882,6 +7906,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
 
     _notice_profile_and_config_both_given(args, inferred_mode)
     _notice_dotenv_values_replaced(args, inferred_mode)
+    _notice_lookup_order(args, inferred_mode)
 
     # Handle --watch mode (continuous monitoring loop). Dispatched before color theme
     # setup and the other CLI subcommand handlers so that --watch takes precedence over

@@ -45,6 +45,7 @@ from cja_auto_sdr.core.credentials import (
     file_unreadable_message,
     filter_credentials,
     load_credentials_from_env,
+    lookup_order_notices,
     missing_standard_fields,
     mixed_environment_message,
     no_scopes_message,
@@ -377,6 +378,14 @@ class _ConfigCheck:
                 "dotenv_and_config_differ",
                 dotenv_and_config_message(dotenv_path, self.config_file, self.used_text),
             )
+        for code, message in lookup_order_notices(
+            profile=self.profile,
+            profile_from_flag=self.profile_kind == "flag_profile",
+            config_file=self.config_file,
+            config_file_given=self.config_file_given,
+            snapshot=self.snapshot,
+        ):
+            self._notice(code, message)
 
     # ---------- the result ----------
 
