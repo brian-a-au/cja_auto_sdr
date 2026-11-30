@@ -9,7 +9,8 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -868,20 +869,51 @@ _CJAPY_MISSING_FIELDS_TEXT = "OAuth response missing required fields. Response: 
 _SIGN_IN_AGAIN_FAILED = "Sign-in worked, but the tool could not sign in again for the data views call"
 
 
-def _sign_in_again_failure(exc: Exception, credentials: Mapping[str, Any]) -> tuple[str, str]:
+@contextmanager
+def _record_sign_in_again_status(answer: _ProductAnswer) -> Iterator[None]:
+    """Record the HTTP status of the token request that cjapy sends while it creates its client.
+
+    cjapy sends that request with ``requests.post`` and does not give the status of
+    the answer when it finds no token in it. The status tells an answer that did not
+    come from Adobe (HTTP 200 with no token) from an error answer of Adobe. The
+    wrapper only reads the status, and the original function is back when the block ends.
+    """
+    original_post = requests.post
+
+    def _post(*args: Any, **kwargs: Any) -> Any:
+        response = original_post(*args, **kwargs)
+        answer.status = getattr(response, "status_code", None)
+        return response
+
+    requests.post = _post
+    try:
+        yield
+    finally:
+        requests.post = original_post
+
+
+def _sign_in_again_failure(exc: Exception, credentials: Mapping[str, Any], status: int | None) -> tuple[str, str]:
     """Return the code and the message when cjapy's own sign-in fails in the product step.
 
     cjapy asks the sign-in service for a token of its own when the tool creates the
     client. The first sign-in worked, so a failed second one does not show that
-    access is missing. ``unreachable`` means that no answer came, as at sign-in.
-    Every other failure is ``product_check_failed``. cjapy does not give the HTTP
-    status of the answer, so the message gives Adobe's answer as cjapy saw it.
+    access is missing. ``unreachable`` means what it means at sign-in: no answer
+    came, or the answer was HTTP 200 with no token, so it did not come from Adobe.
+    Every other failure is ``product_check_failed``. *status* is the HTTP status of
+    the answer, or None when it is not known. The message gives Adobe's answer as
+    cjapy saw it.
     """
     if isinstance(exc, (requests.RequestException, OSError)) and not isinstance(exc, ValueError):
         error_text = _without_credential_values(str(exc) or type(exc).__name__, credentials)[:MESSAGE_LIMIT]
         return "unreachable", (
             f"{_SIGN_IN_AGAIN_FAILED}, because no answer came from Adobe's sign-in service ({error_text}). "
             "Check the network and the proxy, then try again."
+        )
+    if status == 200:
+        # Adobe's sign-in service answers 200 only with a token, as at sign-in.
+        return "unreachable", (
+            f"{_SIGN_IN_AGAIN_FAILED}, because the answer was HTTP 200 with no token, so it did not come from "
+            "Adobe's sign-in service. Check the network and the proxy, then try again."
         )
     if isinstance(exc, ValueError):
         # requests raises a ValueError when the answer is not JSON.
@@ -913,7 +945,7 @@ def _product_access_failure(
     With *sign_in_again*, the error came while cjapy signed in again.
     """
     if sign_in_again:
-        return _sign_in_again_failure(exc, credentials or {})
+        return _sign_in_again_failure(exc, credentials or {}, answer.status if answer is not None else None)
     status = _http_status_of(exc, answer)
     if status in _NO_ACCESS_STATUSES:
         return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE
@@ -1065,7 +1097,8 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     try:
         generator._config_from_env(credentials, logger)
         signing_in_again = True
-        cja = generator.cjapy.CJA()
+        with _record_sign_in_again_status(answer):
+            cja = generator.cjapy.CJA()
         signing_in_again = False
         answer = _watch_product_answers(cja)
         dataviews = list_data_views(cja, logger)

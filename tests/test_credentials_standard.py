@@ -3085,7 +3085,7 @@ class TestSignInAgainInTheProductStep:
         )
 
     def test_an_answer_that_is_not_json_is_a_failed_check(self, monkeypatch, capsys):
-        factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"<html>sign in to the network</html>")
+        factory = _cjapy_that_signs_in_again(monkeypatch, 503, b"<html>service unavailable</html>")
 
         passed, out, _err = _run_profile_test_signing_in_again(capsys, factory)
 
@@ -3093,6 +3093,36 @@ class TestSignInAgainInTheProductStep:
         assert passed is False
         assert product["code"] == "product_check_failed"
         assert "Adobe's sign-in service gave an answer that the tool could not read." in product["message"]
+
+    @pytest.mark.parametrize(
+        "body",
+        [b"{}", b'{"expires_in": 86399}', b"<html>sign in to the network</html>"],
+        ids=["empty", "no-token", "not-json"],
+    )
+    def test_http_200_with_no_token_is_unreachable(self, monkeypatch, capsys, body):
+        # Rule L2.5: the sign-in step gives unreachable for this answer, so the product step does too.
+        factory = _cjapy_that_signs_in_again(monkeypatch, 200, body)
+
+        passed, out, err = _run_profile_test_signing_in_again(capsys, factory)
+
+        result = json.loads(out)
+        assert passed is False
+        assert_matches_schema(result, "live-test-v1")
+        assert result["sign_in"]["ok"] is True
+        assert result["product_access"]["code"] == "unreachable"
+        assert result["product_access"]["message"].startswith(
+            "Sign-in worked, but the tool could not sign in again for the data views call, because the answer "
+            "was HTTP 200 with no token, so it did not come from Adobe's sign-in service."
+        )
+        assert_no_secret_in(out + err, [CRED_A["secret"]])
+
+    def test_the_status_of_the_answer_is_read_without_a_lasting_change(self, monkeypatch, capsys):
+        factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"{}")
+        stub = requests.post
+
+        _run_profile_test_signing_in_again(capsys, factory)
+
+        assert requests.post is stub
 
     def test_adobes_answer_is_cut_to_200_characters_after_the_secret_is_removed(self, monkeypatch, capsys):
         description = "x" * 150 + CRED_A["secret"] + "y" * 300
