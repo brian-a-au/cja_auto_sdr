@@ -398,7 +398,16 @@ env = ["python-dotenv>=1.2.0"]
 completion = ["argcomplete>=3.0.0"]
 notion = ["notion-client>=3.0.0"]
 full = ["scipy>=1.14.0", "python-dotenv>=1.2.0", "argcomplete>=3.0.0", "notion-client>=3.0.0"]
-dev = ["pytest>=8.3.4", "pytest-cov>=4.1.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-cov>=4.1.0",
+    "pytest-xdist>=3.6.0",
+    "ruff>=0.9.0",
+    "openpyxl>=3.1.0",
+    "notion-client>=3.0.0",
+]
 ```
 
 ### Core Dependencies
