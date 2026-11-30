@@ -317,6 +317,8 @@ uv run cja_auto_sdr --validate-config
 
 Emits the effective resolved configuration as a JSON object. Useful for audit logging and pipeline diagnostics. Credentials are masked in the output. The `secret` value is always `"****"` when a secret is set, and the client ID shows its first 4 and last 4 characters. Read the `set` field to learn whether a credential is present.
 
+This JSON keeps the shape of earlier releases. It is not the config check shape of the Adobe credentials standard, e.g., it has a `secret` object and not `secret_set`. For the standard shape, use `--show-config --format json` below. `--config-status --format json` prints the text output, not JSON.
+
 ```bash
 uv run cja_auto_sdr --config-status --config-json
 # stdout: JSON object with resolved profile, org_id (masked), workers, cache settings, etc.

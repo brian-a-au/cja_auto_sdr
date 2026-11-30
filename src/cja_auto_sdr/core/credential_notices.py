@@ -44,6 +44,7 @@ __all__ = [
     "emit_warning",
     "environment_field_origins",
     "forget_shown_messages",
+    "lookup_flags",
     "make_private_dirs",
     "mask_client_id",
     "note_file_keys",
@@ -51,6 +52,7 @@ __all__ = [
     "record_dotenv_load",
     "reset_credential_notice_state",
     "set_json_log_lines",
+    "set_lookup_flags",
     "stderr_debug_logger",
     "variable_names",
     "warn_if_dotenv_readable_by_others",
@@ -82,6 +84,11 @@ LINE_FORMAT_VARIABLE = "_CJA_AUTO_SDR_NOTICE_FORMAT"
 # The .env file that the main process loaded and the names of the variables that it
 # set, as JSON. Worker processes inherit it, see record_dotenv_load().
 DOTENV_RECORD_VARIABLE = "_CJA_AUTO_SDR_DOTENV_RECORD"
+
+# Whether --profile and --config-file were given, as JSON. main() sets it once the
+# options are read, so the lookup can say what release 3.15 will do. Worker processes
+# inherit it. It is not set when the tool is used as a library.
+LOOKUP_FLAGS_VARIABLE = "_CJA_AUTO_SDR_LOOKUP_FLAGS"
 NOTICE_LOGGER_NAME = "cja_auto_sdr.credentials"
 
 _CLIENT_ID_VISIBLE_CHARS = 4
@@ -238,7 +245,9 @@ def emit_notice(
     """Print one notice line on stderr, once per run. Returns True when it was printed.
 
     A notice says that a later release will act differently. *code* is a notice
-    code of the standard. *missing* names the fields of a partial source. The
+    code of the standard, or a code of this tool: ``config_file_not_read``,
+    ``dotenv_in_parent_folder`` and ``dotenv_sets_profile_variable``. The code
+    ``variable_name_case`` is for a later version of the standard's codes file. *missing* names the fields of a partial source. The
     message names them too, and a JSON log record also has them in ``missing``.
     """
     return _emit_once("Notice", code, message, dedupe_key, missing)
@@ -254,6 +263,27 @@ def emit_warning(code: str, message: str, *, dedupe_key: str | None = None) -> b
     return _emit_once("Warning", code, message, dedupe_key)
 
 
+def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> None:
+    """Say whether ``--profile`` and ``--config-file`` were given in this run."""
+    os.environ[LOOKUP_FLAGS_VARIABLE] = json.dumps(
+        {"profile_from_flag": bool(profile_from_flag), "config_file_given": bool(config_file_given)}
+    )
+
+
+def lookup_flags() -> tuple[bool, bool] | None:
+    """Return ``(profile_from_flag, config_file_given)``, or None when main() did not set them."""
+    try:
+        flags = json.loads(os.environ.get(LOOKUP_FLAGS_VARIABLE, ""))
+    except ValueError:
+        return None
+    if not isinstance(flags, dict):
+        return None
+    profile_from_flag, config_file_given = flags.get("profile_from_flag"), flags.get("config_file_given")
+    if not isinstance(profile_from_flag, bool) or not isinstance(config_file_given, bool):
+        return None
+    return profile_from_flag, config_file_given
+
+
 def forget_shown_messages() -> None:
     """Forget the lines already shown.
 
@@ -266,6 +296,7 @@ def forget_shown_messages() -> None:
     os.environ.pop(SHOWN_MESSAGES_VARIABLE, None)
     os.environ.pop(LINE_FORMAT_VARIABLE, None)
     os.environ.pop(DOTENV_RECORD_VARIABLE, None)
+    os.environ.pop(LOOKUP_FLAGS_VARIABLE, None)
 
 
 def reset_credential_notice_state() -> None:

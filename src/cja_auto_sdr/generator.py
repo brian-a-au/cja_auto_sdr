@@ -821,6 +821,38 @@ def _notice_dotenv_values_replaced(args: argparse.Namespace, inferred_mode: RunM
     notice_dotenv_values_replaced()
 
 
+def _notice_lookup_order(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
+    """Print a notice when release 3.15 will use another credential because of its lookup order.
+
+    The notices cover a config file that the environment variables beat, a .env file in a
+    parent folder, a .env file that sets CJA_PROFILE, and a .env file and a config file
+    that hold different credentials. --show-config lists them in its
+    own report, so they are not printed there. A command that looks up no credential
+    prints no notice, as above.
+    """
+    if getattr(args, "show_config", False):
+        return
+    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
+        return
+    from cja_auto_sdr.core.credential_notices import emit_notice
+    from cja_auto_sdr.core.credentials import dotenv_and_config_notice, lookup_order_notices
+
+    profile = resolve_active_profile(getattr(args, "profile", None))
+    config_file = getattr(args, "config_file", None) or "config.json"
+    # The lookup prints this notice as well, with the same key, so it is shown once. It is
+    # printed here for the commands that do not run that lookup, e.g. --config-status.
+    differ = dotenv_and_config_notice(profile, config_file)
+    if differ is not None:
+        emit_notice("dotenv_and_config_differ", differ[0], dedupe_key=differ[1])
+    for code, message in lookup_order_notices(
+        profile=profile,
+        profile_from_flag=_profile_flag_given(args),
+        config_file=config_file,
+        config_file_given=_config_file_flag_given(),
+    ):
+        emit_notice(code, message)
+
+
 @lru_cache(maxsize=1)
 def _known_long_options() -> frozenset[str]:
     """Return canonical long-option strings from the configured parser."""
@@ -7683,10 +7715,12 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     args = parse_arguments()
     # Credential notices and warnings follow the log format: JSON log records with
     # --log-format json (which --agent-mode sets), plain lines on stderr otherwise.
-    from cja_auto_sdr.core.credential_notices import set_json_log_lines
+    from cja_auto_sdr.core.credential_notices import set_json_log_lines, set_lookup_flags
 
     # setup_logging() reads the format without regard to case, e.g. LOG_FORMAT=JSON.
     set_json_log_lines(str(getattr(args, "log_format", None) or "").lower() == "json")
+    # The lookup reads these to say what release 3.15 will do in its notices.
+    set_lookup_flags(profile_from_flag=_profile_flag_given(args), config_file_given=_config_file_flag_given())
     # --notion-database-title is a convenience for NOTION_DATABASE_TITLE: surface it
     # in the environment so every create path (single SDR, org-report, push-to-notion)
     # resolves the new database's title uniformly without threading it through the
@@ -7882,6 +7916,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
 
     _notice_profile_and_config_both_given(args, inferred_mode)
     _notice_dotenv_values_replaced(args, inferred_mode)
+    _notice_lookup_order(args, inferred_mode)
 
     # Handle --watch mode (continuous monitoring loop). Dispatched before color theme
     # setup and the other CLI subcommand handlers so that --watch takes precedence over

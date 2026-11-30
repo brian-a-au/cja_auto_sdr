@@ -467,7 +467,7 @@ With `--format json`, the output has the config check shape of the Adobe credent
 }
 ```
 
-The `kind` of a source is one of `flag_profile`, `profile_variable`, `environment`, `dotenv`, `flag_config` and `default_config`. `--config-status` and `--config-json` keep their own output, so a script that reads them needs no change.
+The `kind` of a source is one of `flag_profile`, `profile_variable`, `environment`, `dotenv`, `flag_config` and `default_config`. `--config-status` and `--config-status --config-json` keep the output of earlier releases, so a script that reads them needs no change. That output does not have the config check shape of the standard. For example, the JSON of `--config-json` reports the secret as an object with `value` and `set`, not as `secret_set`. Use `--show-config --format json` for the standard shape. `--config-status --format json` prints the text output.
 
 ### Notices and Warnings
 
@@ -476,11 +476,20 @@ A notice is one line on stderr. It says that release 3.15 will act differently i
 | Notice | When it is printed | What release 3.15 will do |
 |--------|--------------------|--------------------------|
 | `dotenv_and_config_differ` | The `.env` file and the config file hold different credentials. The notice names the source that this run uses | It will read `.env` in the working folder only, as a source of its own |
-| `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error |
-| `partial_source_skipped` | A source has `org_id`, `client_id` and `secret` and no scopes. The source is the environment variables, a profile or a config file. This run still uses the source, so sign-in cannot start. The notice names `SCOPES` for the variables and `scopes` for a file. `--show-config` also lists the problem `partial_source` | It will report the source as a partial source that lacks scopes |
+| `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error. When it does not read these variables, e.g., because they came from `.env` in a parent folder, the notice names the source that it will use |
+| `partial_source_skipped` | A source has `org_id`, `client_id` and `secret` and no scopes. The source is the environment variables, a profile or a config file. This run still uses the source, so sign-in cannot start. The notice names `SCOPES` for the variables and `scopes` for a file. `--show-config` also lists the problem `partial_source` | It will report the source as a partial source that lacks scopes. When it uses another source first, e.g., the file that `--config-file` names, the notice names that source and what it will do there |
 | `mixed_sources` | The four fields come from two places, e.g., the environment variables and `.env`, or the two files of a profile | It will take all four fields from one source |
 | `profile_and_config_both_given` | A profile and `--config-file` are both given. This run uses the profile | `--profile` with `--config-file` will be an error. With `CJA_PROFILE`, the config file will be used |
 | `dotenv_value_replaced` | A value that the `.env` file set holds `${NAME}`, and this run replaces it with the value of the variable `NAME`, or with empty text when `NAME` is not set. The notice names the variables and the file. It never shows a value | It will read each value in `.env` as written |
+
+The tool also prints these notices. Their codes belong to this tool. `variable_name_case` will be added to the codes file of the standard. Each one is printed only when release 3.15 would not use the same credential:
+
+| Notice | When it is printed | What release 3.15 will do |
+|--------|--------------------|--------------------------|
+| `config_file_not_read` | `--config-file` or `--config` names a file, and the environment variables also hold a credential. This run uses the environment variables, also when `.env` set them, and does not read the file | It will use the file that `--config-file` names. When that file does not exist, cannot be read or lacks a field, it will stop with an error |
+| `dotenv_in_parent_folder` | The credential comes from a `.env` file in a parent folder of the working folder, and no `--config-file` is given | It will read `.env` in the working folder only |
+| `variable_name_case` | A profile `.env` file sets a credential field with a name that is not in upper case, e.g., `org_id`, and that name changes the credential. The notice names the names as written and the file. It never shows a value | It will read only the names in upper case, e.g., `ORG_ID` |
+| `dotenv_sets_profile_variable` | The `.env` file sets `CJA_PROFILE`, and no `--profile` or `--config-file` is given. This run uses that profile | It will not load `.env` into the environment, so `.env` cannot choose a profile. It will use the environment variables, `.env` in the working folder or the config file instead |
 
 A warning is also one line on stderr. `file_readable_by_others` is a code of the Adobe credentials standard:
 
@@ -493,7 +502,7 @@ The tool also prints these warnings. Their codes belong to this tool and are not
 | Warning | When it is printed |
 |---------|--------------------|
 | `upper_case_key` | A JSON file holds a credential key in upper case, e.g., `ORG_ID`. File keys are lower case, so the key was not read |
-| `profile_config_not_read` | A profile's `config.json` is not valid JSON, or does not hold one JSON object, and the profile also has a `.env` file with a credential. The run does not read `config.json` and uses the `.env` file, as earlier releases did. Fix `config.json` or remove it |
+| `profile_config_not_read` | A profile's `config.json` is not valid JSON, or does not hold one JSON object, and the profile also has a `.env` file with a credential. The run does not read `config.json` and uses the `.env` file, as earlier releases did. Fix `config.json` or remove it. Release 3.15 will stop with the error `file_unreadable` instead |
 
 With `--log-format json`, which `--agent-mode` sets, a notice or a warning is not a plain text line. It is a JSON log record on stderr with the level `WARNING` and the logger `cja_auto_sdr.credentials`. The text is in `message`, the code is in `code`, and `kind` is `notice` or `warning`. `--log-level` does not hide these records.
 

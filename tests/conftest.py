@@ -70,6 +70,7 @@ def isolate_credential_environment(monkeypatch):
     monkeypatch.delenv(credential_notices.SHOWN_MESSAGES_VARIABLE, raising=False)
     monkeypatch.delenv(credential_notices.LINE_FORMAT_VARIABLE, raising=False)
     monkeypatch.delenv(credential_notices.DOTENV_RECORD_VARIABLE, raising=False)
+    monkeypatch.delenv(credential_notices.LOOKUP_FLAGS_VARIABLE, raising=False)
     monkeypatch.setattr(credential_notices, "_dotenv_record", None)
 
 
