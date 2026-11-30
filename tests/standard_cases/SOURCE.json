@@ -1,6 +1,6 @@
 {
   "spec": "adobe-credentials/v1",
-  "commit": "7198243bc56c81f50f19a56ec5fa0ecf5ff2d1d5",
+  "commit": "ba043241ca8cc456e2eccf75b7a029bee6fd18a4",
   "files": {
     "config-check.json": "ea95ff58107cc5bb0111c822b92abda262033a6b4015f5b35f2fcf595424b0bf",
     "fixtures.json": "3893a589c40de30d7c310bb9fc6116719df26208b730be547ee5684160887caf",
@@ -14,6 +14,6 @@
     "config-check-v1.schema.json": "b64704c3e72892d037f27358b6466ce654b92960f2a1df07791e6f09d3097f42",
     "known-differences-v1.schema.json": "e06cd210b14be37f6762a458d2d8dc33428c65f5b2ce333b7c7a6173d34aedf4",
     "live-test-v1.schema.json": "078976ff57ce902f63989a8e1fae117c84c4f05e8b3eb0581a55b47c4073f874",
-    "codes-v1.json": "0324d89d629d73b3b6175dd5306538549b3961ebc95480cbbe19e30c6b4de975"
+    "codes-v1.json": "23b3bab69bd85ec08d1f5a6a3a4faf261bfac19ff5ecd29c9b6d307ee4626496"
   }
 }

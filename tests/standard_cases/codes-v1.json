@@ -60,7 +60,11 @@
     "plain_variables_not_used": "ORG_ID, CLIENT_ID, SECRET and SCOPES are set and this release does not read them.",
     "variable_forms_differ": "The AHD_ names and the plain names are both set with different values.",
     "default_scopes_used": "No scopes were given, so the tool used its built-in scopes.",
-    "dotenv_value_replaced": "A value in .env holds ${NAME} or $NAME, and this release replaces it with the value of a variable. A later release reads the value as written."
+    "dotenv_value_replaced": "A value in .env holds ${NAME} or $NAME, and this release replaces it with the value of a variable. A later release reads the value as written.",
+    "variable_name_case": "A variable whose name is not upper case, e.g., secret, supplied or replaced a credential field, and a later release does not read such a name.",
+    "config_file_not_read": "A config file was given with --config, and this release uses the environment variables, also when .env set them, and does not read the file. A later release uses the config file.",
+    "dotenv_in_parent_folder": "The credential, or part of it, came from a .env file in a parent folder of the working folder. A later release reads .env in the working folder only.",
+    "dotenv_sets_profile_variable": "The .env file sets the profile variable, and this release uses that profile. A later release does not load .env into the environment, so .env cannot choose a profile."
   },
   "warnings": {
     "file_readable_by_others": "A credential file can be read by the group or by other users.",
