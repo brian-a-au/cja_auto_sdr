@@ -256,7 +256,8 @@ def profile_config_not_read_message(profile_path: Path, problem: str) -> str:
     return (
         f"{profile_path / 'config.json'} {problem}, so this run does not read it. "
         f"It uses the .env file in the same profile folder ({profile_path / '.env'}). "
-        "Fix config.json or remove it."
+        "Fix config.json or remove it. "
+        f"Release {STRICT_LOOKUP_RELEASE} will stop with an error instead."
     )
 
 

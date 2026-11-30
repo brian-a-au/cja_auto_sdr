@@ -1558,7 +1558,8 @@ class TestConfigCheck:
         assert report["warnings"][0]["path"] == str(path)
         assert report["warnings"][0]["message"] == (
             f"{path} does not hold one JSON object, so this run does not read it. "
-            f"It uses the .env file in the same profile folder ({folder / '.env'}). Fix config.json or remove it."
+            f"It uses the .env file in the same profile folder ({folder / '.env'}). Fix config.json or remove it. "
+            "Release 3.15 will stop with an error instead."
         )
         err = capsys.readouterr().err
         assert err.count("Warning [profile_config_not_read]") == 1
