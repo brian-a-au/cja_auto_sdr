@@ -825,7 +825,8 @@ def _notice_lookup_order(args: argparse.Namespace, inferred_mode: RunMode | None
     """Print a notice when release 3.15 will use another credential because of its lookup order.
 
     The notices cover a config file that the environment variables beat, a .env file in a
-    parent folder, and a .env file that sets CJA_PROFILE. --show-config lists them in its
+    parent folder, a .env file that sets CJA_PROFILE, and a .env file and a config file
+    that hold different credentials. --show-config lists them in its
     own report, so they are not printed there. A command that looks up no credential
     prints no notice, as above.
     """
@@ -834,12 +835,19 @@ def _notice_lookup_order(args: argparse.Namespace, inferred_mode: RunMode | None
     if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
         return
     from cja_auto_sdr.core.credential_notices import emit_notice
-    from cja_auto_sdr.core.credentials import lookup_order_notices
+    from cja_auto_sdr.core.credentials import dotenv_and_config_notice, lookup_order_notices
 
+    profile = resolve_active_profile(getattr(args, "profile", None))
+    config_file = getattr(args, "config_file", None) or "config.json"
+    # The lookup prints this notice as well, with the same key, so it is shown once. It is
+    # printed here for the commands that do not run that lookup, e.g. --config-status.
+    differ = dotenv_and_config_notice(profile, config_file)
+    if differ is not None:
+        emit_notice("dotenv_and_config_differ", differ[0], dedupe_key=differ[1])
     for code, message in lookup_order_notices(
-        profile=resolve_active_profile(getattr(args, "profile", None)),
+        profile=profile,
         profile_from_flag=_profile_flag_given(args),
-        config_file=getattr(args, "config_file", None) or "config.json",
+        config_file=config_file,
         config_file_given=_config_file_flag_given(),
     ):
         emit_notice(code, message)

@@ -224,6 +224,10 @@ class _ConfigCheck:
                 self._no_scopes_notice("scopes", f"the profile {profile}")
             return True
 
+        case_message = profiles.variable_name_case_message(folder)
+        if case_message:
+            self._notice("variable_name_case", case_message)
+
         # The profile's .env wins key by key over its config.json.
         dotenv_fields = [field for field in STANDARD_FIELDS if from_dotenv.get(field)]
         json_fields = [field for field in STANDARD_FIELDS if field not in dotenv_fields]

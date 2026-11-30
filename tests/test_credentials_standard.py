@@ -2714,6 +2714,157 @@ class TestDotenvSetsProfileVariable:
         assert "Notice [" not in err
 
 
+def _lookup_order_codes(err: str) -> list[str]:
+    codes = ("dotenv_and_config_differ", "dotenv_in_parent_folder")
+    return [
+        line.split("]", 1)[0].removeprefix("Notice [")
+        for line in err.splitlines()
+        if line.startswith("Notice [") and line.split("]", 1)[0].removeprefix("Notice [") in codes
+    ]
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestParentDotenvBesideAConfigFile:
+    """A .env file in a parent folder and a config file with another credential: one notice per run."""
+
+    @pytest.fixture
+    def setup(self, workdir):
+        dotenv_path = _write_dotenv(workdir.parent, CRED_B)
+        _write_config(workdir / "config.json", CRED_A)
+        return dotenv_path
+
+    def test_the_config_status_gives_one_notice(self, setup, capsys):
+        code, out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"] == "Environment variables"
+        assert _lookup_order_codes(err) == ["dotenv_and_config_differ"]
+        assert "Release 3.15 will read a .env file in the working folder only." in err
+        assert_no_secret_in(out + err, [CRED_A["secret"], CRED_B["secret"]])
+
+    def test_the_validate_config_gives_one_notice(self, setup, capsys):
+        with (
+            patch.object(generator.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+            patch("cja_auto_sdr.generator._config_from_env"),
+        ):
+            _code, _out, err = run_cli(["--validate-config"], capsys)
+
+        assert _lookup_order_codes(err) == ["dotenv_and_config_differ"]
+
+    def test_a_command_that_runs_the_lookup_gives_one_notice(self, setup, capsys):
+        with (
+            patch.object(api_client.cjapy, "configure"),
+            patch.object(api_client.cjapy, "CJA", side_effect=ConnectionError("stubbed")),
+        ):
+            _code, _out, err = run_cli(["--list-dataviews"], capsys)
+
+        assert _lookup_order_codes(err) == ["dotenv_and_config_differ"]
+
+    def test_the_config_check_lists_one_notice(self, setup, capsys):
+        assert _codes(_check_notices(capsys)) == ["dotenv_and_config_differ"]
+
+    def test_a_dotenv_in_the_working_folder_gives_the_notice_in_the_config_status(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_B)
+        _write_config(workdir / "config.json", CRED_A)
+
+        _code, _out, err = run_cli(["--config-status", "--config-json"], capsys)
+
+        assert _lookup_order_codes(err) == ["dotenv_and_config_differ"]
+        assert "in the working folder only" not in err
+
+
+def _write_profile_dotenv(name: str, lines: list[str]) -> Path:
+    return _write_private(_profile_folder(name) / ".env", "\n".join(lines) + "\n")
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestVariableNameCase:
+    """A profile .env is read with names in any case today. Release 3.15 reads only upper-case names."""
+
+    def test_lower_case_names_give_a_notice(self, workdir, capsys):
+        path = _write_profile_dotenv("low", [f"{key}={value}" for key, value in CRED_A.items()])
+
+        code, out, err = run_cli(["-p", "low", "--config-status", "--config-json"], capsys)
+
+        assert code == 0
+        assert json.loads(out)["source"] == "Profile: low"
+        lines = _notice_lines(err, "variable_name_case")
+        assert len(lines) == 1
+        assert f"{path} sets org_id, client_id, secret, scopes" in lines[0]
+        assert "Release 3.15 will read only the names in upper case" in lines[0]
+        assert_no_secret_in(out + err, [CRED_A["secret"]])
+        assert CRED_A["client_id"] not in err
+        assert CRED_A["org_id"] not in err
+
+    def test_the_config_check_lists_the_notice(self, workdir, capsys):
+        _write_profile_dotenv(
+            "low",
+            ["Org_Id=" + CRED_A["org_id"], *(f"{ENV_NAMES[k]}={CRED_A[k]}" for k in ("client_id", "secret", "scopes"))],
+        )
+
+        notices = _check_notices(capsys, "-p", "low")
+
+        assert _codes(notices) == ["variable_name_case"]
+        assert " sets Org_Id " in notices[0]["message"]
+
+    def test_the_real_lookup_gives_the_notice_once(self, workdir, capsys):
+        _write_profile_dotenv("low", [f"{key}={value}" for key, value in CRED_A.items()])
+
+        _lookup(profile="low")
+        _lookup(profile="low")
+
+        assert capsys.readouterr().err.count("Notice [variable_name_case]") == 1
+
+    def test_upper_case_names_give_no_notice(self, workdir, capsys):
+        _write_profile_dotenv("up", [f"{ENV_NAMES[key]}={value}" for key, value in CRED_A.items()])
+
+        _code, _out, err = run_cli(["-p", "up", "--config-status", "--config-json"], capsys)
+
+        assert "Notice [" not in err
+        assert _check_notices(capsys, "-p", "up") == []
+
+    def test_a_name_that_gives_the_same_result_gives_no_notice(self, workdir, capsys):
+        _write_config(_profile_folder("same") / "config.json", CRED_A)
+        _write_profile_dotenv("same", [f"scopes={CRED_A['scopes']}"])
+
+        _code, _out, err = run_cli(["-p", "same", "--config-status", "--config-json"], capsys)
+
+        assert "variable_name_case" not in err
+
+    def test_only_the_name_that_changes_the_result_is_named(self, workdir):
+        _write_config(_profile_folder("mix") / "config.json", CRED_A)
+        _write_profile_dotenv("mix", [f"org_id={CRED_B['org_id']}", f"scopes={CRED_A['scopes']}"])
+
+        report = build_config_check(profile_flag="mix")
+
+        notice = next(item for item in report["notices"] if item["code"] == "variable_name_case")
+        assert " sets org_id " in notice["message"]
+        assert "scopes" not in notice["message"].split(" in a case ", 1)[0]
+
+    def test_a_command_that_looks_up_no_credential_gives_no_notice(self, workdir, capsys):
+        _write_profile_dotenv("low", [f"{key}={value}" for key, value in CRED_A.items()])
+
+        code, _out, err = run_cli(["--profile-list"], capsys)
+
+        assert code == 0
+        assert "Notice [" not in err
+
+
+class TestInstallationGuide:
+    def test_the_guide_shows_the_dependencies_of_pyproject(self):
+        import re
+        import tomllib
+
+        root = Path(__file__).resolve().parent.parent
+        project = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
+        guide = (root / "docs" / "INSTALLATION.md").read_text("utf-8")
+        snippet = tomllib.loads(re.search(r"```toml\n(\[project\].*?)```", guide, re.DOTALL).group(1))
+
+        assert snippet["project"]["dependencies"] == project["project"]["dependencies"]
+        assert snippet["project"]["optional-dependencies"] == project["project"]["optional-dependencies"]
+        assert snippet.get("dependency-groups") == project["dependency-groups"]
+
+
 class TestKnownDifferencesOfLevel2:
     """known-differences.json lists the gaps of Levels 1 and 2 that release 3.14.0 keeps."""
 
@@ -2727,6 +2878,13 @@ class TestKnownDifferencesOfLevel2:
 
         assert entry["planned"] == "3.15.0"
         assert "profile_config_not_read" in entry["summary"]
+        assert "cases" not in entry
+
+    def test_names_in_any_case_in_a_profile_dotenv_are_listed(self):
+        entry = self._entry("L2.2")
+
+        assert entry["planned"] == "3.15.0"
+        assert "variable_name_case" in entry["summary"]
         assert "cases" not in entry
 
     def test_the_old_json_of_the_config_status_is_listed(self):
@@ -3116,6 +3274,46 @@ class TestSignInAgainInTheProductStep:
             "was HTTP 200 with no token, so it did not come from Adobe's sign-in service."
         )
         assert_no_secret_in(out + err, [CRED_A["secret"]])
+
+    def test_http_200_with_a_token_and_a_later_failure_is_not_unreachable(self, monkeypatch, capsys):
+        body = json.dumps({"access_token": "stub-access-value", "expires_in": 86399}).encode()
+        factory = _cjapy_that_signs_in_again(monkeypatch, 200, body)
+
+        def _fails_after_the_token(*args, **kwargs):
+            factory(*args, **kwargs)
+            raise RuntimeError("stubbed failure after the token")
+
+        passed, out, err = _run_profile_test_signing_in_again(capsys, _fails_after_the_token)
+
+        product = json.loads(out)["product_access"]
+        assert passed is False
+        assert product["code"] == "product_check_failed"
+        assert "HTTP 200 with no token" not in product["message"]
+        assert "stub-access-value" not in out + err
+
+    def test_the_record_holds_no_token(self, monkeypatch):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({"access_token": "stub-access-value", "expires_in": 1}).encode()
+        monkeypatch.setattr(requests, "post", lambda *_a, **_k: response)
+        answer = profiles._ProductAnswer()
+
+        with profiles._record_sign_in_again_status(answer):
+            cjapy.connector.requests.post("https://sign-in.invalid")
+
+        assert answer.status == 200
+        assert answer.token_received is True
+        assert "stub-access-value" not in repr(vars(answer))
+
+    def test_other_code_keeps_its_requests_post(self, monkeypatch):
+        stub = MagicMock()
+        monkeypatch.setattr(requests, "post", stub)
+        answer = profiles._ProductAnswer()
+
+        with profiles._record_sign_in_again_status(answer):
+            assert requests.post is stub
+
+        assert cjapy.connector.requests is requests
 
     def test_the_status_of_the_answer_is_read_without_a_lasting_change(self, monkeypatch, capsys):
         factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"{}")

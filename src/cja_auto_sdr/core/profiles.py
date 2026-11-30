@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import sys
+import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -218,9 +219,9 @@ def load_profile_dotenv(profile_path: Path) -> dict[str, str] | None:
     return _read_profile_dotenv_file(env_file)
 
 
-def _read_profile_dotenv_file(env_file: Path) -> dict[str, str] | None:
-    """Read the credential fields of a profile ``.env`` file, with no warning."""
-    credentials = {}
+def _profile_dotenv_assignments(env_file: Path) -> list[tuple[str, str]] | None:
+    """Return the credential assignments of a profile ``.env`` file, with each name as written."""
+    assignments: list[tuple[str, str]] = []
     try:
         with open(env_file, encoding="utf-8-sig") as f:
             for raw_line in f:
@@ -230,17 +231,65 @@ def _read_profile_dotenv_file(env_file: Path) -> dict[str, str] | None:
                 if parsed is None:
                     continue
                 key, value = parsed
-                if key and value:
-                    config_key = key.lower()
-                    if config_key in CREDENTIAL_FIELDS["all"]:
-                        credentials[config_key] = value
+                if key and value and key.lower() in CREDENTIAL_FIELDS["all"]:
+                    assignments.append((key, value))
     except OSError:
         return None
     except UnicodeDecodeError:
         return None
+    return assignments
 
-    filtered_credentials = filter_credentials(credentials)
-    return filtered_credentials or None
+
+def _profile_dotenv_credentials(assignments: list[tuple[str, str]], *, upper_case_only: bool = False) -> dict[str, str]:
+    # This release reads a name in any case, e.g. org_id. With upper_case_only, only the
+    # names of rule L2.2 count, e.g. ORG_ID, as release 3.15 will read them.
+    credentials = {key.lower(): value for key, value in assignments if not upper_case_only or key == key.upper()}
+    return filter_credentials(credentials)
+
+
+def _read_profile_dotenv_file(env_file: Path) -> dict[str, str] | None:
+    """Read the credential fields of a profile ``.env`` file, with no warning."""
+    assignments = _profile_dotenv_assignments(env_file)
+    if assignments is None:
+        return None
+    return _profile_dotenv_credentials(assignments) or None
+
+
+def variable_name_case_message(profile_path: Path) -> str | None:
+    """Return the notice text when a name that is not in upper case in a profile ``.env`` changes the credential.
+
+    This release reads ``org_id`` in a profile ``.env`` as ``ORG_ID``. Release 3.15 will
+    read only the upper-case names. The text is None when reading only those names
+    would give the same credential. The text names the names as written and never a value.
+    """
+    env_file = profile_path / ".env"
+    if not os.path.exists(env_file):
+        return None
+    assignments = _profile_dotenv_assignments(env_file) or []
+    if all(key == key.upper() for key, _value in assignments):
+        return None
+    from_json = (
+        {} if profile_config_problem(profile_path) else read_config_credentials_quietly(profile_path / "config.json")
+    )
+    today = {**from_json, **_profile_dotenv_credentials(assignments)}
+    later = {**from_json, **_profile_dotenv_credentials(assignments, upper_case_only=True)}
+    changed = {name for name in CREDENTIAL_FIELDS["all"] if today.get(name) != later.get(name)}
+    names = list(dict.fromkeys(key for key, _value in assignments if key != key.upper() and key.lower() in changed))
+    if not names:
+        return None
+    return (
+        f"{env_file} sets {', '.join(names)} in a case other than upper case, and this run reads "
+        f"{'it' if len(names) == 1 else 'them'}. Release {STRICT_LOOKUP_RELEASE} will read only the names in upper case, "
+        "e.g., ORG_ID, so it will use another credential."
+    )
+
+
+def notice_variable_name_case(profile_path: Path) -> bool:
+    """Print the ``variable_name_case`` notice for a profile, once per run. Returns True when it was printed."""
+    message = variable_name_case_message(profile_path)
+    if message is None:
+        return False
+    return emit_notice("variable_name_case", message, dedupe_key=str(profile_path / ".env"))
 
 
 def profile_config_problem(profile_path: Path) -> str | None:
@@ -351,6 +400,8 @@ def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[
     else:
         logger.debug("Profile '%s': loaded from .env", profile_name)
 
+    if env_credentials:
+        notice_variable_name_case(profile_path)
     return credentials
 
 
@@ -824,6 +875,9 @@ class _ProductAnswer:
     """The last HTTP answer that the data views call got, as a response hook saw it."""
 
     status: int | None = None
+    # For the token request of cjapy only: whether the answer held a token. The token
+    # itself is never kept. None when it is not known.
+    token_received: bool | None = None
 
 
 def _watch_product_answers(cja: Any) -> _ProductAnswer:
@@ -870,38 +924,74 @@ _CJAPY_MISSING_FIELDS_TEXT = "OAuth response missing required fields. Response: 
 _SIGN_IN_AGAIN_FAILED = "Sign-in worked, but the tool could not sign in again for the data views call"
 
 
+def _answer_holds_a_token(response: Any) -> bool:
+    """Return True when *response* is JSON with a token. The token itself is not kept."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    granted = body.get("access_token")
+    return isinstance(granted, str) and bool(granted)
+
+
+class _RequestsWithRecordedPost:
+    """The ``requests`` module as cjapy's connector sees it, with a ``post`` that records the answer."""
+
+    def __init__(self, post: Any) -> None:
+        self.post = post
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(requests, name)
+
+
 @contextmanager
 def _record_sign_in_again_status(answer: _ProductAnswer) -> Iterator[None]:
-    """Record the HTTP status of the token request that cjapy sends while it creates its client.
+    """Record the answer to the token request that cjapy sends while it creates its client.
 
     cjapy sends that request with ``requests.post`` and does not give the status of
-    the answer when it finds no token in it. The status tells an answer that did not
-    come from Adobe (HTTP 200 with no token) from an error answer of Adobe. The
-    wrapper only reads the status, and the original function is back when the block ends.
+    the answer when it finds no token in it. The status, and whether the answer held
+    a token, tell an answer that did not come from Adobe (HTTP 200 with no token)
+    from an error answer of Adobe. The record never holds the token.
+
+    Only the name ``requests`` inside ``cjapy.connector`` is replaced, and only for
+    this block. ``requests.post`` itself does not change, so other code is not
+    affected. ``--profile-test`` runs in one thread, and it starts no other thread
+    before this point. If another thread still creates a cjapy client during the
+    block, its request goes through unchanged, because the wrapper passes every call
+    on and records only the calls of the thread that opened the block.
     """
-    original_post = requests.post
+    import cjapy.connector as cjapy_connector
+
+    own_thread = threading.get_ident()
+    original = cjapy_connector.requests
 
     def _post(*args: Any, **kwargs: Any) -> Any:
-        response = original_post(*args, **kwargs)
-        answer.status = getattr(response, "status_code", None)
+        response = original.post(*args, **kwargs)
+        if threading.get_ident() == own_thread:
+            answer.status = getattr(response, "status_code", None)
+            answer.token_received = _answer_holds_a_token(response) if answer.status == 200 else None
         return response
 
-    requests.post = _post
+    cjapy_connector.requests = _RequestsWithRecordedPost(_post)
     try:
         yield
     finally:
-        requests.post = original_post
+        cjapy_connector.requests = original
 
 
-def _sign_in_again_failure(exc: Exception, credentials: Mapping[str, Any], status: int | None) -> tuple[str, str]:
+def _sign_in_again_failure(
+    exc: Exception, credentials: Mapping[str, Any], answer: _ProductAnswer | None
+) -> tuple[str, str]:
     """Return the code and the message when cjapy's own sign-in fails in the product step.
 
     cjapy asks the sign-in service for a token of its own when the tool creates the
     client. The first sign-in worked, so a failed second one does not show that
     access is missing. ``unreachable`` means what it means at sign-in: no answer
     came, or the answer was HTTP 200 with no token, so it did not come from Adobe.
-    Every other failure is ``product_check_failed``. *status* is the HTTP status of
-    the answer, or None when it is not known. The message gives Adobe's answer as
+    Every other failure is ``product_check_failed``. *answer* is what
+    ``_record_sign_in_again_status`` saw of the token request. The message gives Adobe's answer as
     cjapy saw it.
     """
     if isinstance(exc, (requests.RequestException, OSError)) and not isinstance(exc, ValueError):
@@ -910,7 +1000,7 @@ def _sign_in_again_failure(exc: Exception, credentials: Mapping[str, Any], statu
             f"{_SIGN_IN_AGAIN_FAILED}, because no answer came from Adobe's sign-in service ({error_text}). "
             "Check the network and the proxy, then try again."
         )
-    if status == 200:
+    if answer is not None and answer.status == 200 and answer.token_received is False:
         # Adobe's sign-in service answers 200 only with a token, as at sign-in.
         return "unreachable", (
             f"{_SIGN_IN_AGAIN_FAILED}, because the answer was HTTP 200 with no token, so it did not come from "
@@ -946,7 +1036,7 @@ def _product_access_failure(
     With *sign_in_again*, the error came while cjapy signed in again.
     """
     if sign_in_again:
-        return _sign_in_again_failure(exc, credentials or {}, answer.status if answer is not None else None)
+        return _sign_in_again_failure(exc, credentials or {}, answer)
     status = _http_status_of(exc, answer)
     if status in _NO_ACCESS_STATUSES:
         return "no_product_access", NO_PRODUCT_ACCESS_MESSAGE

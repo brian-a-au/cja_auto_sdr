@@ -364,6 +364,11 @@ def dotenv_and_config_message(dotenv_path: str, config_file: str | Path, used: s
     return message
 
 
+def dotenv_and_config_key(dotenv_path: str, config_file: str | Path) -> str:
+    """Return the key that shows the ``dotenv_and_config_differ`` notice once per run for two files."""
+    return f"{dotenv_path}|{Path(config_file).resolve()}"
+
+
 def describe_environment_source(origins: dict[str, str], dotenv_path: str | None) -> str:
     """Name the source of a credential that was read from the environment."""
     kinds = {origins.get(name) for name in STANDARD_FIELDS if name in origins}
@@ -534,6 +539,35 @@ def lookup_order_notices(
     return [("dotenv_in_parent_folder", message)]
 
 
+def dotenv_and_config_notice(profile: str | None, config_file: str | Path) -> tuple[str, str] | None:
+    """Return the ``dotenv_and_config_differ`` notice as ``(message, key)``, or None.
+
+    The lookup of ``CredentialResolver`` prints this notice. Some commands do not run
+    that lookup, e.g. ``--config-status``, so ``main()`` prints the notice too, with the
+    same key, and the notice is shown once. The source that the run uses is found
+    the same way, with no line printed or logged. None when the lookup would fail.
+    """
+    differ, dotenv_path = dotenv_and_config_differ(config_file)
+    if not differ or dotenv_path is None:
+        return None
+    if profile:
+        from cja_auto_sdr.core.profiles import read_profile_credentials_quietly
+
+        from_profile = read_profile_credentials_quietly(profile) or {}
+        if not all(from_profile.get(name) for name in CREDENTIAL_FIELDS["required"]):
+            return None
+        used = f"the profile {profile}"
+    else:
+        today = load_credentials_from_env()
+        if today and validate_env_credentials(today, _quiet_logger()):
+            used = describe_environment_source(environment_field_origins(), dotenv_path)
+        else:
+            # The two files differ, so the config file holds every required field.
+            used = f"the config file ({Path(config_file).resolve()})"
+    message = dotenv_and_config_message(dotenv_path, config_file, used)
+    return message, dotenv_and_config_key(dotenv_path, config_file)
+
+
 # ==================== CREDENTIAL RESOLVER ====================
 
 
@@ -587,7 +621,11 @@ class CredentialResolver:
             used = describe_environment_source(environment_field_origins(), dotenv_path)
         else:
             used = f"the config file ({Path(config_file).resolve()})"
-        emit_notice("dotenv_and_config_differ", dotenv_and_config_message(dotenv_path, config_file, used))
+        emit_notice(
+            "dotenv_and_config_differ",
+            dotenv_and_config_message(dotenv_path, config_file, used),
+            dedupe_key=dotenv_and_config_key(dotenv_path, config_file),
+        )
 
     def _resolve(
         self,
