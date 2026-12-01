@@ -200,7 +200,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | `version-sync.yml` | `scripts/check_version_sync.py` — single source of truth for version consistency |
 | `test-counts.yml` | Validates README test count inventory is current |
 | `update-badges.yml` | Refreshes README coverage/test-count badges from the main `tests` run's `test-metrics` artifact (no re-run) |
-| `release.yml` | Runs on a pushed `v*.*.*` tag. `build` runs the release checks (tag, version sync, CHANGELOG section, test counts, README links), lint, the full test suite, `uv build`, and an installed-wheel smoke test. `publish` uploads to PyPI over Trusted Publishing (OIDC) after approval of the `pypi` environment. `github-release` creates the release with the CHANGELOG notes. "Run workflow" is a dry run of `build` only |
+| `release.yml` | Runs on a pushed `v*.*.*` tag. `build` runs the release checks (signed annotated tag on a `main` commit, tag, version sync, CHANGELOG section, test counts, README links), lint, the full test suite, `uv build`, and an installed-wheel smoke test. `publish` then uploads to PyPI over Trusted Publishing (OIDC) with no approval step. `github-release` creates the release with the CHANGELOG notes, and `verify-release` checks the PyPI digests, the provenance and the release assets. "Run workflow" is a dry run of `build` only |
 | `codeql.yml` | CodeQL advanced setup for `python` and `actions` with `security-and-quality` queries, on PRs, pushes to `main`, and weekly. Default setup must stay off |
 
 ### Test Organization
@@ -254,8 +254,8 @@ All of these files must be updated (validated by `scripts/check_version_sync.py`
 1. Open a PR with the version bump and the `CHANGELOG.md` section.
 2. Merge it with `gh pr merge <number> --merge`. `main` is protected.
 3. Optionally, do a dry run: "Run workflow" on the `release` workflow, or `gh workflow run release.yml --ref main`. It uploads nothing.
-4. Tag the merged commit: `git tag v<version> && git push origin v<version>`. This starts `release.yml`.
-5. Approve the `pypi` deployment in the run.
+4. Get the maintainer's go for the exact merge commit. Then tag it with a signed, annotated tag: `git tag -s v<version> <merge commit> -m "Release v<version>"`, check it with `git tag -v v<version>`, and run `git push origin v<version>`. The tag push starts `release.yml` and publishes to PyPI with no further approval. A plain or unsigned tag stops the run.
+5. Watch the run to its end.
 6. Check PyPI and the GitHub release (`gh release view v<version>`).
 
 `release.yml` creates the GitHub release itself, so do not run `gh release create`.
@@ -268,7 +268,7 @@ Releasing publishes `cja-auto-sdr` to PyPI. The full runbook is [`RELEASING.md`]
 
 - **Trigger:** pushing a `v*.*.*` tag starts `.github/workflows/release.yml`. It builds and checks the packages, uploads to PyPI with **Trusted Publishing (OIDC)**, and creates the GitHub release. There are no API tokens.
 - **Names:** the PyPI trusted publisher is registered for workflow `release.yml` and environment `pypi`. Do not rename either.
-- **Maintainer-approved:** the maintainer pushes the tag and approves the `pypi` deployment, or asks an agent to do it in the session. An agent never pushes a release tag or approves a deployment without that request, and unattended runs never publish (see [AGENTS.md](AGENTS.md#releasing) and [RELEASING.md](RELEASING.md#releasing-with-a-coding-agent)).
+- **Maintainer-approved:** the maintainer's go for the exact commit comes before the tag, because the tag push publishes. The maintainer pushes the tag, or asks an agent to do it in the session. An agent never pushes a release tag without that request, and unattended runs never publish (see [AGENTS.md](AGENTS.md#releasing) and [RELEASING.md](RELEASING.md#releasing-with-a-coding-agent)).
 - **Docs/CI-only changes need no release** — merge to `main` with no version bump, tag, or publish.
 
 ---
