@@ -39,13 +39,13 @@ def test_find_unsupported_relative_links_allows_urls_and_fragments() -> None:
 
 
 def test_find_unsupported_relative_links_reports_nested_image_and_outer_targets() -> None:
-    markdown = "[![Build](https://img.example/badge.svg)](tests/)\n[Guide](docs/GUIDE.md)"
+    markdown = "[![Build](https://img.example/badge.svg)](tests/)\n\n[Guide](docs/GUIDE.md)"
 
     issues = check_pypi_readme_links.find_unsupported_relative_links(markdown)
 
     assert issues == [
         check_pypi_readme_links.LinkIssue(line=1, target="tests/"),
-        check_pypi_readme_links.LinkIssue(line=2, target="docs/GUIDE.md"),
+        check_pypi_readme_links.LinkIssue(line=3, target="docs/GUIDE.md"),
     ]
 
 
@@ -63,7 +63,7 @@ def test_find_unsupported_relative_links_reports_reference_and_html_targets() ->
     assert issues == [
         check_pypi_readme_links.LinkIssue(line=3, target="docs/GUIDE WITH SPACES.md"),
         check_pypi_readme_links.LinkIssue(line=4, target="docs/API.md"),
-        check_pypi_readme_links.LinkIssue(line=5, target="images/example.png"),
+        check_pypi_readme_links.LinkIssue(line=4, target="images/example.png"),
     ]
 
 
@@ -150,7 +150,7 @@ def test_main_exits_nonzero_for_unsupported_link(tmp_path: Path, monkeypatch, ca
         pytest.param("```\n``` text after the fence\n[Code](docs/CODE.md)\n```\n", [], id="closing-fence-with-text"),
         pytest.param(
             "```a`b\n[Guide](docs/GUIDE.md)\n",
-            [check_pypi_readme_links.LinkIssue(line=2, target="docs/GUIDE.md")],
+            [check_pypi_readme_links.LinkIssue(line=1, target="docs/GUIDE.md")],
             id="backtick-in-info-string-is-no-fence",
         ),
         pytest.param("`code [Code](docs/CODE.md)\nmore code`\n", [], id="code-span-over-two-lines"),
@@ -242,3 +242,44 @@ def test_main_exits_zero_when_every_link_is_allowed(tmp_path: Path, monkeypatch,
     check_pypi_readme_links.main()
 
     assert "PyPI README link check OK: 1 artifact(s) validated" in capsys.readouterr().out
+
+
+def test_an_inline_link_is_reported_on_its_own_line_when_a_definition_has_its_target() -> None:
+    markdown = "[Inline](docs/GUIDE.md) ![Picture](docs/GUIDE.md)\n\n[Used][ref] ![Used][ref]\n\n[ref]: docs/GUIDE.md\n"
+
+    issues = check_pypi_readme_links.find_unsupported_relative_links(markdown)
+
+    assert issues == [
+        check_pypi_readme_links.LinkIssue(line=1, target="docs/GUIDE.md"),
+        check_pypi_readme_links.LinkIssue(line=1, target="docs/GUIDE.md"),
+        check_pypi_readme_links.LinkIssue(line=5, target="docs/GUIDE.md"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "paragraph",
+    [
+        pytest.param("Text\nmore text [A](docs/A.md)\n", id="after-a-line-break"),
+        pytest.param("`code over\ntwo lines` [A](docs/A.md)\n", id="after-a-code-span-over-two-lines"),
+        pytest.param('[T](https://example.com "title over\ntwo lines") [A](docs/A.md)\n', id="after-a-title"),
+        pytest.param("![alt over\ntwo lines](https://img.example/a.png) [A](docs/A.md)\n", id="after-alt-text"),
+        pytest.param('<span\nclass="x"></span> <a href="docs/A.md">A</a>\n', id="after-inline-html"),
+    ],
+)
+def test_a_target_in_a_paragraph_is_reported_at_the_first_line_of_the_paragraph(paragraph) -> None:
+    issues = check_pypi_readme_links.find_unsupported_relative_links("# Title\n\n" + paragraph)
+
+    assert issues == [check_pypi_readme_links.LinkIssue(line=3, target="docs/A.md")]
+
+
+def test_main_says_how_lines_are_counted(tmp_path: Path, monkeypatch, capsys) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text("Text\n[Guide](docs/GUIDE.md)\n", encoding="utf-8")
+    monkeypatch.setattr(check_pypi_readme_links.sys, "argv", ["check_pypi_readme_links.py", str(readme)])
+
+    with pytest.raises(SystemExit):
+        check_pypi_readme_links.main()
+
+    out = capsys.readouterr().out
+    assert f"{readme}:1: unsupported relative PyPI README link: docs/GUIDE.md" in out
+    assert "reported at the first line of that block" in out

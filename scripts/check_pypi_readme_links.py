@@ -24,14 +24,19 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 # PyPI renders a Markdown long description as GitHub Flavored Markdown.
-MARKDOWN = MarkdownIt("commonmark").enable("table").enable("strikethrough")
+MARKDOWN = MarkdownIt("commonmark", {"store_labels": True}).enable("table").enable("strikethrough")
 # A browser strips leading and trailing ASCII whitespace from a URL attribute.
 ASCII_WHITESPACE = " \t\n\f\r"
 
 
 @dataclass(frozen=True)
 class LinkIssue:
-    """One unsupported link in a rendered long description."""
+    """One unsupported link in a rendered long description.
+
+    ``line`` is the line of a reference definition or of a tag in an HTML block.
+    For a target inside a paragraph or a table cell, it is the first line of
+    that block.
+    """
 
     line: int
     target: str
@@ -68,25 +73,23 @@ def _is_unsupported_relative_target(target: str) -> bool:
     return not (target.startswith(("#", "//")) or urlsplit(target).scheme)
 
 
-def _inline_targets(children: list[Token], first_line: int, defined: set[str]) -> list[tuple[int, str]]:
-    """Return ``(line, target)`` for the links, images and inline HTML of one inline token."""
+def _inline_targets(children: list[Token], first_line: int) -> list[tuple[int, str]]:
+    """Return ``(first line of the block, target)`` for the links, images and inline HTML of one inline token.
+
+    markdown-it-py gives no line for a token inside a paragraph or a table cell,
+    so each target here is reported at the first line of the block that holds it.
+    A link or image that came from a reference carries the reference label in its
+    ``meta``. It is left out, because its target is reported at the definition.
+    """
     targets: list[tuple[int, str]] = []
-    line = first_line
     for child in children:
-        if child.type == "link_open":
-            href = str(child.attrGet("href") or "")
-            # A reference link is reported once, at the line of its definition.
-            if href not in defined:
-                targets.append((line, MARKDOWN.normalizeLinkText(href)))
-        elif child.type == "image":
-            src = str(child.attrGet("src") or "")
-            if src not in defined:
-                targets.append((line, MARKDOWN.normalizeLinkText(src)))
+        if child.type in {"link_open", "image"} and "label" not in child.meta:
+            attribute = "href" if child.type == "link_open" else "src"
+            targets.append((first_line, MARKDOWN.normalizeLinkText(str(child.attrGet(attribute) or ""))))
         elif child.type == "html_inline":
-            targets.extend((line + offset - 1, value) for offset, value in _html_targets(child.content))
-            line += child.content.count("\n")
-        elif child.type in {"softbreak", "hardbreak"}:
-            line += 1
+            targets.extend((first_line, value) for _offset, value in _html_targets(child.content))
+        if child.children:
+            targets.extend(_inline_targets(child.children, first_line))
     return targets
 
 
@@ -96,14 +99,16 @@ def find_unsupported_relative_links(markdown: str) -> list[LinkIssue]:
     markdown-it-py reads the text as CommonMark, so code blocks, code spans and
     escaped brackets hold no link. Link, image and reference definition targets
     come from its tokens, and ``href`` and ``src`` come from its HTML tokens.
+    A reference definition and a tag in an HTML block are reported at their own
+    line. A target inside a paragraph or a table cell is reported at the first
+    line of that block, because markdown-it-py gives no exact line for it.
     """
     env: dict = {}
     tokens = MARKDOWN.parse(markdown, env)
-    references = env.get("references", {})
     targets: list[tuple[int, str]] = [
-        (reference["map"][0] + 1, MARKDOWN.normalizeLinkText(reference["href"])) for reference in references.values()
+        (reference["map"][0] + 1, MARKDOWN.normalizeLinkText(reference["href"]))
+        for reference in env.get("references", {}).values()
     ]
-    defined = {reference["href"] for reference in references.values()}
     for token in tokens:
         if not token.map:
             continue
@@ -111,7 +116,7 @@ def find_unsupported_relative_links(markdown: str) -> list[LinkIssue]:
         if token.type == "html_block":
             targets.extend((first_line + offset - 1, value) for offset, value in _html_targets(token.content))
         elif token.type == "inline" and token.children:
-            targets.extend(_inline_targets(token.children, first_line, defined))
+            targets.extend(_inline_targets(token.children, first_line))
 
     return [
         LinkIssue(line=line, target=target)
@@ -190,6 +195,7 @@ def main() -> None:
     if errors:
         sys.stdout.write("PyPI README link check FAILED\n\n")
         sys.stdout.write("\n".join(f"  {error}" for error in errors) + "\n")
+        sys.stdout.write("\nA link inside a paragraph or a table cell is reported at the first line of that block.\n")
         raise SystemExit(1)
 
     sys.stdout.write(f"PyPI README link check OK: {len(args.paths)} artifact(s) validated\n")

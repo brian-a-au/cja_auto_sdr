@@ -297,6 +297,13 @@ def _pypi_listing(files: dict[str, str]) -> str:
             id="wrong-digest",
         ),
         pytest.param(
+            [{SDIST: "c" * 64}, BUILT],
+            1,
+            1,
+            f"::error::PyPI lists {SDIST} with digest {'c' * 64}, but the built file has {'b' * 64}",
+            id="wrong-digest-while-a-file-is-missing",
+        ),
+        pytest.param(
             [{WHEEL: BUILT[WHEEL]}],
             1,
             20,
