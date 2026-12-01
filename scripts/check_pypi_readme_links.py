@@ -10,21 +10,23 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import tarfile
 import zipfile
 from dataclasses import dataclass
 from email import policy
-from email.parser import BytesParser
+from email.parser import Parser
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-INLINE_CODE = re.compile(r"(`+).*?\1")
-MARKDOWN_DESTINATION = re.compile(r"]\(\s*(?:<([^>\n]+)>|([^\s)]+))")
-REFERENCE_DESTINATION = re.compile(r" {0,3}\[[^]]+]:\s*(?:<([^>\n]+)>|([^\s]+))")
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+
+# PyPI renders a Markdown long description as GitHub Flavored Markdown.
+MARKDOWN = MarkdownIt("commonmark").enable("table").enable("strikethrough")
+# A browser strips leading and trailing ASCII whitespace from a URL attribute.
+ASCII_WHITESPACE = " \t\n\f\r"
 
 
 @dataclass(frozen=True)
@@ -36,15 +38,17 @@ class LinkIssue:
 
 
 class _HTMLDestinationParser(HTMLParser):
+    """Collect ``(line in the fragment, value)`` for each ``href`` and ``src``."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.issues: list[LinkIssue] = []
+        self.targets: list[tuple[int, str]] = []
 
     def _record_attributes(self, attrs: list[tuple[str, str | None]]) -> None:
         line, _ = self.getpos()
         for name, value in attrs:
-            if name.lower() in {"href", "src"} and value and _is_unsupported_relative_target(value):
-                self.issues.append(LinkIssue(line=line, target=value))
+            if name.lower() in {"href", "src"}:
+                self.targets.append((line, (value or "").strip(ASCII_WHITESPACE)))
 
     def handle_starttag(self, _tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._record_attributes(attrs)
@@ -53,56 +57,75 @@ class _HTMLDestinationParser(HTMLParser):
         self._record_attributes(attrs)
 
 
+def _html_targets(html: str) -> list[tuple[int, str]]:
+    parser = _HTMLDestinationParser()
+    parser.feed(html)
+    parser.close()
+    return parser.targets
+
+
 def _is_unsupported_relative_target(target: str) -> bool:
     return not (target.startswith(("#", "//")) or urlsplit(target).scheme)
 
 
-def _prose_lines(markdown: str) -> list[tuple[int, str]]:
-    """Return lines outside fenced code blocks with inline code removed."""
-    prose: list[tuple[int, str]] = []
-    fence_char = ""
-    fence_length = 0
-
-    for line_number, line in enumerate(markdown.splitlines(), start=1):
-        match = FENCE.match(line)
-        if fence_char:
-            if match and match.group(1)[0] == fence_char and len(match.group(1)) >= fence_length:
-                fence_char = ""
-                fence_length = 0
-            prose.append((line_number, ""))
-            continue
-
-        if match:
-            marker = match.group(1)
-            fence_char = marker[0]
-            fence_length = len(marker)
-            prose.append((line_number, ""))
-            continue
-
-        prose.append((line_number, INLINE_CODE.sub("", line)))
-
-    return prose
+def _inline_targets(children: list[Token], first_line: int, defined: set[str]) -> list[tuple[int, str]]:
+    """Return ``(line, target)`` for the links, images and inline HTML of one inline token."""
+    targets: list[tuple[int, str]] = []
+    line = first_line
+    for child in children:
+        if child.type == "link_open":
+            href = str(child.attrGet("href") or "")
+            # A reference link is reported once, at the line of its definition.
+            if href not in defined:
+                targets.append((line, MARKDOWN.normalizeLinkText(href)))
+        elif child.type == "image":
+            src = str(child.attrGet("src") or "")
+            if src not in defined:
+                targets.append((line, MARKDOWN.normalizeLinkText(src)))
+        elif child.type == "html_inline":
+            targets.extend((line + offset - 1, value) for offset, value in _html_targets(child.content))
+            line += child.content.count("\n")
+        elif child.type in {"softbreak", "hardbreak"}:
+            line += 1
+    return targets
 
 
 def find_unsupported_relative_links(markdown: str) -> list[LinkIssue]:
-    """Return repository-relative Markdown and HTML destinations."""
-    issues: list[LinkIssue] = []
-    prose = _prose_lines(markdown)
-    for line_number, line in prose:
-        for pattern in (MARKDOWN_DESTINATION, REFERENCE_DESTINATION):
-            for match in pattern.finditer(line):
-                target = match.group(1) or match.group(2)
-                if _is_unsupported_relative_target(target):
-                    issues.append(LinkIssue(line=line_number, target=target))
+    """Return repository-relative Markdown and HTML destinations.
 
-    html_parser = _HTMLDestinationParser()
-    html_parser.feed("\n".join(line for _, line in prose))
-    issues.extend(html_parser.issues)
-    return issues
+    markdown-it-py reads the text as CommonMark, so code blocks, code spans and
+    escaped brackets hold no link. Link, image and reference definition targets
+    come from its tokens, and ``href`` and ``src`` come from its HTML tokens.
+    """
+    env: dict = {}
+    tokens = MARKDOWN.parse(markdown, env)
+    references = env.get("references", {})
+    targets: list[tuple[int, str]] = [
+        (reference["map"][0] + 1, MARKDOWN.normalizeLinkText(reference["href"])) for reference in references.values()
+    ]
+    defined = {reference["href"] for reference in references.values()}
+    for token in tokens:
+        if not token.map:
+            continue
+        first_line = token.map[0] + 1
+        if token.type == "html_block":
+            targets.extend((first_line + offset - 1, value) for offset, value in _html_targets(token.content))
+        elif token.type == "inline" and token.children:
+            targets.extend(_inline_targets(token.children, first_line, defined))
+
+    return [
+        LinkIssue(line=line, target=target)
+        for line, target in sorted(targets, key=lambda item: item[0])
+        if target and _is_unsupported_relative_target(target)
+    ]
 
 
 def _metadata_payload(data: bytes, *, source: Path) -> str:
-    message = BytesParser(policy=policy.default).parsebytes(data)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{source}: metadata is not UTF-8 ({exc})") from exc
+    message = Parser(policy=policy.default).parsestr(text)
     payload = message.get_payload()
     if not isinstance(payload, str):
         raise ValueError(f"{source}: metadata long description is not text")

@@ -21,7 +21,7 @@ How to cut a release of `cja-auto-sdr` and publish it to [PyPI](https://pypi.org
    - Writes `SHA256SUMS` and stores the packages, the sums, and the release notes as the `dist` artifact.
 2. `publish` runs only for a tag push, and only when `build` passed. It uses the `pypi` environment, which allows only release tags and has no required reviewer. It checks the sums and uploads the packages with Trusted Publishing (OIDC).
 3. `github-release` runs after `publish`. It checks the sums again and creates the GitHub release. The release has the `CHANGELOG.md` section as its body, and the wheel, the source package, and `SHA256SUMS` as its files.
-4. `verify-release` runs after `github-release`. It checks that the digests on PyPI equal the built files, that PyPI has a provenance for each file, and that the GitHub release holds the same files and `SHA256SUMS`.
+4. `verify-release` runs after `github-release`. It checks that the digests on PyPI equal the built files, that PyPI has a provenance for each file, and that the GitHub release holds the same files and `SHA256SUMS`. PyPI can take a short time to list a new file, so the job reads the PyPI listing up to 20 times while a built file is not listed yet. It fails at once when PyPI lists a file that was not built, or a file whose digest differs from the built file.
 
 There are no stored API tokens. GitHub Actions makes a short-lived OIDC token, and PyPI checks it against the registered trusted publisher. The publisher is registered for owner `brian-a-au`, repository `cja_auto_sdr`, workflow `release.yml`, and environment `pypi`. Do not rename the workflow file or the environment, or PyPI rejects the upload.
 
