@@ -9,6 +9,8 @@ layout these files use.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
 import subprocess
@@ -155,7 +157,7 @@ def test_verify_release_checks_pypi_digests_provenance_and_release_assets(jobs) 
     verify = "\n".join(jobs["verify-release"])
 
     assert "https://pypi.org/pypi/cja-auto-sdr/$version/json" in verify
-    assert "diff -u built.sums pypi.sums" in verify
+    assert "cmp -s built.sums pypi.sums" in verify
     assert "/provenance" in verify
     assert "diff -u built.sums release.sums" in verify
     assert "grep -qx SHA256SUMS" in verify
@@ -257,10 +259,109 @@ def test_verify_release_requires_a_provenance_and_every_listed_file(jobs) -> Non
     run = _step(jobs["verify-release"], "Verify PyPI digests and provenance")["run"]
 
     assert "&& [ \"$(jq '.attestation_bundles | length' provenance.json)\" -ge 1 ]; then" in run
-    assert "[ \"$(cut -d' ' -f3 pypi.sums)\" = \"$(cut -d' ' -f3 built.sums)\" ]" in run
+    assert "for attempt in $(seq 1 20); do" in run
+    assert 'curl -fsS --max-time 20 "$url" -o pypi.json' in run
+    assert _fails_when(run, "[ -s mismatch.txt ]")
     assert _fails_when(run, '[ "$listed" != "true" ]')
     assert _fails_when(run, '[ "$found" != "true" ]')
-    assert _fails_when(run, "! diff -u built.sums pypi.sums")
+
+
+PYPI_STEP = "Verify PyPI digests and provenance"
+WHEEL = "cja_auto_sdr-1.0.0-py3-none-any.whl"
+SDIST = "cja_auto_sdr-1.0.0.tar.gz"
+BUILT = {WHEEL: "a" * 64, SDIST: "b" * 64}
+
+
+def _pypi_listing(files: dict[str, str]) -> str:
+    urls = [{"filename": name, "digests": {"sha256": digest}} for name, digest in files.items()]
+    return json.dumps({"urls": urls})
+
+
+@pytest.mark.skipif(any(shutil.which(tool) is None for tool in ("bash", "jq", "awk")), reason="needs bash, jq and awk")
+@pytest.mark.parametrize(
+    ("listings", "returncode", "fetches", "message"),
+    [
+        pytest.param([{WHEEL: BUILT[WHEEL]}, BUILT], 0, 2, "PyPI holds the built files", id="listed-later"),
+        pytest.param(
+            [{**BUILT, "cja_auto_sdr-1.0.0-py2-none-any.whl": "c" * 64}],
+            1,
+            1,
+            "::error::PyPI lists cja_auto_sdr-1.0.0-py2-none-any.whl, which was not built",
+            id="extra-file",
+        ),
+        pytest.param(
+            [{WHEEL: BUILT[WHEEL], SDIST: "c" * 64}],
+            1,
+            1,
+            f"::error::PyPI lists {SDIST} with digest {'c' * 64}, but the built file has {'b' * 64}",
+            id="wrong-digest",
+        ),
+        pytest.param(
+            [{SDIST: "c" * 64}, BUILT],
+            1,
+            1,
+            f"::error::PyPI lists {SDIST} with digest {'c' * 64}, but the built file has {'b' * 64}",
+            id="wrong-digest-while-a-file-is-missing",
+        ),
+        pytest.param(
+            [{WHEEL: BUILT[WHEEL]}],
+            1,
+            20,
+            "::error::PyPI did not list every built file of 1.0.0 in time",
+            id="never-listed",
+        ),
+    ],
+)
+def test_the_pypi_wait_waits_only_for_a_missing_built_file(
+    jobs, tmp_path, listings, returncode, fetches, message
+) -> None:
+    """Run the step with a stand-in curl that serves one PyPI listing per fetch."""
+    block = _step(jobs["verify-release"], PYPI_STEP)["run"].splitlines()
+    assert block[0] == "|"
+    run = textwrap.dedent("\n".join(block[1:]))
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "SHA256SUMS").write_text(
+        "".join(f"{digest}  {name}\n" for name, digest in BUILT.items()), encoding="utf-8"
+    )
+    for number, listing in enumerate(listings, start=1):
+        (tmp_path / f"listing{number}.json").write_text(_pypi_listing(listing), encoding="utf-8")
+    script = f"""
+sleep() {{ :; }}
+curl() {{
+  local out="" url=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -o) out="$2"; shift 2 ;;
+      -H|--max-time) shift 2 ;;
+      -*) shift ;;
+      *) url="$1"; shift ;;
+    esac
+  done
+  case "$url" in
+    */provenance) printf '%s' '{{"attestation_bundles": [{{}}]}}' > "$out" ;;
+    https://pypi.org/pypi/cja-auto-sdr/1.0.0/json)
+      echo x >> fetches
+      local number
+      number="$(wc -l < fetches | tr -d ' ')"
+      if [ "$number" -gt {len(listings)} ]; then number={len(listings)}; fi
+      cp "listing$number.json" "$out" ;;
+    *) echo "unexpected url $url" >&2; return 22 ;;
+  esac
+}}
+{run}
+"""
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "GITHUB_REF_NAME": "v1.0.0"},
+    )
+
+    assert result.returncode == returncode, result.stderr
+    assert message in result.stdout + result.stderr
+    assert (tmp_path / "fetches").read_text().count("x") == fetches
 
 
 RELEASE_ASSETS = "Verify the GitHub release assets"

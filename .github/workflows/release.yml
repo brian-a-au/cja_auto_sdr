@@ -311,12 +311,23 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           url="https://pypi.org/pypi/cja-auto-sdr/$version/json"
           sort -k2 dist/SHA256SUMS > built.sums
-          # PyPI can take a short time to list a new version and each of its files.
+          # PyPI can take a short time to list a new version and each of its files,
+          # so the loop waits only while a built file is not listed yet. A listed
+          # file that was not built, or a listed file with another digest, cannot
+          # be fixed by waiting, so it fails at once.
           listed=false
           for attempt in $(seq 1 20); do
             if curl -fsS --max-time 20 "$url" -o pypi.json; then
               jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' pypi.json | sort -k2 > pypi.sums
-              if [ "$(cut -d' ' -f3 pypi.sums)" = "$(cut -d' ' -f3 built.sums)" ]; then
+              awk 'NR == FNR { built[$2] = $1; next }
+                !($2 in built) { print "PyPI lists " $2 ", which was not built"; next }
+                built[$2] != $1 { print "PyPI lists " $2 " with digest " $1 ", but the built file has " built[$2] }' \
+                built.sums pypi.sums > mismatch.txt
+              if [ -s mismatch.txt ]; then
+                sed 's/^/::error::/' mismatch.txt >&2
+                exit 1
+              fi
+              if cmp -s built.sums pypi.sums; then
                 listed=true
                 break
               fi
@@ -326,10 +337,6 @@ jobs:
           done
           if [ "$listed" != "true" ]; then
             echo "::error::PyPI did not list every built file of $version in time" >&2
-            exit 1
-          fi
-          if ! diff -u built.sums pypi.sums; then
-            echo "::error::the files on PyPI differ from the built files" >&2
             exit 1
           fi
           while read -r _digest name; do
