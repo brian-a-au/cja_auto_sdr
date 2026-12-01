@@ -80,8 +80,8 @@ def test_workflow_default_permissions_are_read_only(release) -> None:
     assert [line.strip() for line in release["permissions"]] == ["contents: read"]
 
 
-def test_jobs_are_build_publish_and_github_release(jobs) -> None:
-    assert list(jobs) == ["build", "publish", "github-release"]
+def test_jobs_are_build_publish_github_release_and_verify_release(jobs) -> None:
+    assert list(jobs) == ["build", "publish", "github-release", "verify-release"]
 
 
 def test_build_runs_for_every_trigger_with_read_only_contents(jobs) -> None:
@@ -107,6 +107,71 @@ def test_github_release_runs_after_publish_only_on_a_tag_push(jobs) -> None:
     assert _scalar(github_release, "if", 4) == TAG_PUSH_ONLY
     assert _mapping(github_release, "permissions", 4) == {"contents": "write"}
     assert _scalar(github_release, "environment", 4) is None
+
+
+def test_verify_release_runs_after_the_github_release_only_on_a_tag_push(jobs) -> None:
+    verify = jobs["verify-release"]
+
+    assert _scalar(verify, "needs", 4) == "github-release"
+    assert _scalar(verify, "if", 4) == TAG_PUSH_ONLY
+    assert _mapping(verify, "permissions", 4) == {"contents": "read"}
+    assert _scalar(verify, "environment", 4) is None
+
+
+def test_verify_release_checks_pypi_digests_provenance_and_release_assets(jobs) -> None:
+    verify = "\n".join(jobs["verify-release"])
+
+    assert "https://pypi.org/pypi/cja-auto-sdr/$version/json" in verify
+    assert "diff -u built.sums pypi.sums" in verify
+    assert "/provenance" in verify
+    assert "diff -u built.sums release.sums" in verify
+    assert "grep -qx SHA256SUMS" in verify
+
+
+def test_the_upload_needs_every_gate_and_cannot_skip_one(jobs) -> None:
+    """The upload job depends on build, which holds every gate, and runs only when build passed."""
+    publish = jobs["publish"]
+    build = "\n".join(jobs["build"])
+
+    assert _scalar(publish, "needs", 4) == "build"
+    condition = _scalar(publish, "if", 4) or ""
+    for escape in ("always()", "failure()", "cancelled()", "!cancelled()"):
+        assert escape not in condition
+    assert "continue-on-error" not in build
+    gates = {
+        "tag on main": 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main',
+        "signed annotated tag": "verification.verified",
+        "tag matches version": '"$GITHUB_REF_NAME" != "v$PKG_VERSION"',
+        "changelog section": "scripts/release_notes.py",
+        "lint": "ruff check src/ tests/ scripts/ examples/",
+        "unit tests": "--cov-fail-under=95",
+        "other tests": '-m "integration or e2e or slow or smoke"',
+        "one build": "uv build --out-dir dist/packages",
+        "installed-wheel smoke test": '"$smoke/bin/cja_auto_sdr" --version',
+    }
+    missing = [name for name, text in gates.items() if text not in build]
+    assert missing == []
+
+
+def test_the_build_fetches_main_for_the_ancestry_check(jobs) -> None:
+    assert "fetch-depth: 0" in "\n".join(jobs["build"])
+
+
+def test_no_job_waits_for_a_person(release, jobs) -> None:
+    text = RELEASE.read_text(encoding="utf-8")
+
+    assert "workflow_dispatch" in text
+    assert "inputs:" not in text
+    assert [name for name, block in jobs.items() if _scalar(block, "environment", 4)] == ["publish"]
+
+
+def test_docs_do_not_tell_anyone_to_approve_a_deployment() -> None:
+    root = WORKFLOWS.parents[1]
+    for name in ("RELEASING.md", "AGENTS.md", "CONTRIBUTING.md"):
+        text = (root / name).read_text(encoding="utf-8").lower()
+        assert "pending_deployments" not in text, name
+        assert "review deployments" not in text, name
+        assert not re.search(r"approve[sd]? the `?pypi`? (deployment|environment)", text), name
 
 
 def test_only_publish_requests_an_id_token(jobs) -> None:

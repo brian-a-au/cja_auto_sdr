@@ -3,7 +3,12 @@ name: release
 # Builds cja-auto-sdr, publishes it to PyPI, and creates the GitHub release,
 # all from a pushed version tag. See RELEASING.md for the runbook.
 #
-#   git tag v<version> && git push origin v<version>
+#   git tag -s v<version> <merge commit> -m "Release v<version>"
+#   git push origin v<version>
+#
+# The tag push is the release decision. No person approves a deployment: the
+# upload runs as soon as every gate in `build` has passed, and `verify-release`
+# checks PyPI and the GitHub release afterwards.
 #
 # PyPI uses Trusted Publishing (OIDC). The trusted publisher on pypi.org is
 # registered for this file name (release.yml) and the `pypi` environment, so
@@ -80,6 +85,33 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match package version $PKG_VERSION (expected v$PKG_VERSION)" >&2
             exit 1
           fi
+
+      - name: Verify the tag is a signed annotated tag on a commit of main
+        # GitHub rulesets cannot require a signed tag object, so the workflow checks it.
+        # GitHub's own signature check (verification.verified) needs no secret.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tagged commit $GITHUB_SHA is not on main" >&2
+            exit 1
+          fi
+          ref_json="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")"
+          if [ "$(jq -r .object.type <<<"$ref_json")" != "tag" ]; then
+            echo "::error::$GITHUB_REF_NAME is not an annotated tag" >&2
+            exit 1
+          fi
+          tag_json="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref_json")")"
+          if [ "$(jq -r .object.sha <<<"$tag_json")" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME does not point at $GITHUB_SHA" >&2
+            exit 1
+          fi
+          if [ "$(jq -r .verification.verified <<<"$tag_json")" != "true" ]; then
+            echo "::error::$GITHUB_REF_NAME has no signature that GitHub verifies ($(jq -r .verification.reason <<<"$tag_json"))" >&2
+            exit 1
+          fi
+          echo "$GITHUB_REF_NAME is a signed annotated tag on $GITHUB_SHA, which is on main."
 
       - name: Verify version, changelog, docs, and release tag
         env:
@@ -189,7 +221,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Trusted publishing: the pypi.org publisher names this workflow and this
-    # environment. The OIDC id-token below is the whole credential.
+    # environment. The OIDC id-token below is the whole credential. The
+    # environment allows only release tags and has no required reviewer, so the
+    # upload starts once `build` has passed.
     environment: pypi
     permissions:
       id-token: write
@@ -236,3 +270,63 @@ jobs:
             dist/packages/*.whl
             dist/packages/*.tar.gz
             dist/SHA256SUMS
+
+  verify-release:
+    # After the upload: PyPI and the GitHub release hold the files that `build`
+    # made, and PyPI has a provenance for each of them.
+    needs: github-release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify PyPI digests and provenance
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          url="https://pypi.org/pypi/cja-auto-sdr/$version/json"
+          # PyPI can take a short time to show a new version.
+          for attempt in $(seq 1 20); do
+            if curl -fsS "$url" -o pypi.json; then break; fi
+            echo "PyPI does not show $version yet (attempt $attempt)"
+            sleep 15
+          done
+          jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' pypi.json | sort -k2 > pypi.sums
+          sort -k2 dist/SHA256SUMS > built.sums
+          if ! diff -u built.sums pypi.sums; then
+            echo "::error::the files on PyPI differ from the built files" >&2
+            exit 1
+          fi
+          while read -r _digest name; do
+            curl -fsS -H "Accept: application/vnd.pypi.integrity.v1+json" \
+              "https://pypi.org/integrity/cja-auto-sdr/$version/$name/provenance" -o provenance.json
+            if [ "$(jq '.attestation_bundles | length' provenance.json)" -lt 1 ]; then
+              echo "::error::PyPI has no provenance for $name" >&2
+              exit 1
+            fi
+          done < built.sums
+          echo "PyPI holds the built files, each with a provenance."
+
+      - name: Verify the GitHub release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name != "SHA256SUMS") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' \
+            | sort -k2 > release.sums
+          sort -k2 dist/SHA256SUMS > built.sums
+          if ! diff -u built.sums release.sums; then
+            echo "::error::the GitHub release assets differ from the built files" >&2
+            exit 1
+          fi
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS; then
+            echo "::error::the GitHub release has no SHA256SUMS asset" >&2
+            exit 1
+          fi
+          echo "The GitHub release holds the built files and SHA256SUMS."
