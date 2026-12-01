@@ -98,10 +98,16 @@ jobs:
             exit 1
           fi
           # Each API read gets 5 tries of at most 30 seconds. A result that shows an
-          # unsigned or lightweight tag fails at once, with no retry.
+          # unsigned or lightweight tag fails at once, with no retry. Each try is
+          # kept apart and printed only when it succeeds, so the output of a failed
+          # try never reaches jq.
           api() {
+            local out
             for attempt in 1 2 3 4 5; do
-              if timeout 30 gh api "$1"; then return 0; fi
+              if out="$(timeout 30 gh api "$1")"; then
+                printf '%s\n' "$out"
+                return 0
+              fi
               echo "GitHub API read failed (attempt $attempt): $1" >&2
               sleep 10
             done
@@ -350,9 +356,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Each try is kept apart and printed only when it succeeds, so the output
+          # of a failed try never reaches the comparison.
           assets() {
+            local out
             for attempt in 1 2 3 4 5; do
-              if timeout 30 gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq "$1"; then
+              if out="$(timeout 30 gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq "$1")"; then
+                printf '%s\n' "$out"
                 return 0
               fi
               echo "GitHub release read failed (attempt $attempt)" >&2
