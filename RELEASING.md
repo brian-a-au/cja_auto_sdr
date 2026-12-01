@@ -96,7 +96,7 @@ gh run watch "$run_id" --exit-status
 ## Notes
 
 - **No tokens.** Publishing uses OIDC Trusted Publishing. There are no PyPI API tokens in the repository or in Actions secrets.
-- **Protected tags.** The "Protect release tags" ruleset blocks deleting or moving a `v*` tag, and only the maintainer can create one.
+- **Protected tags.** Two rulesets guard the `v*` tags. The "Protect release tags" ruleset blocks deleting, force pushing, and updating a `v*` tag, and it has no bypass. The "Restrict release tag creation to owner" ruleset lets only the maintainer's account create a `v*` tag.
 - **Tag and version guard.** The `build` job fails when the tag does not match the version in `version.py`, so a wrong tag cannot publish.
 - **PyPI is immutable.** You can never upload a version again or overwrite it, and you cannot reuse a deleted version number. Bump the version for every publish, and never move an existing tag.
 - **A failed run.** If `build` fails, nothing is uploaded. Fix the problem in a new PR with a new version, because the old tag cannot move. If `github-release` or `verify-release` fails after `publish` passed, the version is already on PyPI. Read the log first, then rerun the failed job from the run page. No real release of this repository has needed such a rerun yet.
