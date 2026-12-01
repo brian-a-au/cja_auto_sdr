@@ -19,7 +19,7 @@ on:
     tags:
       - 'v*.*.*'
   # Dry run: every check, the build, and the installed-wheel smoke test.
-  # publish and github-release are skipped, so nothing is uploaded.
+  # publish, github-release and verify-release are skipped, so nothing is uploaded.
   workflow_dispatch:
 
 permissions:
@@ -97,12 +97,22 @@ jobs:
             echo "::error::tagged commit $GITHUB_SHA is not on main" >&2
             exit 1
           fi
-          ref_json="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")"
+          # Each API read gets 5 tries of at most 30 seconds. A result that shows an
+          # unsigned or lightweight tag fails at once, with no retry.
+          api() {
+            for attempt in 1 2 3 4 5; do
+              if timeout 30 gh api "$1"; then return 0; fi
+              echo "GitHub API read failed (attempt $attempt): $1" >&2
+              sleep 10
+            done
+            return 1
+          }
+          ref_json="$(api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")"
           if [ "$(jq -r .object.type <<<"$ref_json")" != "tag" ]; then
             echo "::error::$GITHUB_REF_NAME is not an annotated tag" >&2
             exit 1
           fi
-          tag_json="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref_json")")"
+          tag_json="$(api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref_json")")"
           if [ "$(jq -r .object.sha <<<"$tag_json")" != "$GITHUB_SHA" ]; then
             echo "::error::$GITHUB_REF_NAME does not point at $GITHUB_SHA" >&2
             exit 1
@@ -277,7 +287,8 @@ jobs:
     needs: github-release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Longer than the sum of the waits in its steps (about 30 minutes).
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -288,25 +299,46 @@ jobs:
           path: dist
 
       - name: Verify PyPI digests and provenance
+        # Waits: the listing up to 20 x (20 s + 15 s) = 700 s, and each provenance up
+        # to 10 x (20 s + 15 s) = 350 s. With two files that is at most 1400 s.
         run: |
           version="${GITHUB_REF_NAME#v}"
           url="https://pypi.org/pypi/cja-auto-sdr/$version/json"
-          # PyPI can take a short time to show a new version.
+          sort -k2 dist/SHA256SUMS > built.sums
+          # PyPI can take a short time to list a new version and each of its files.
+          listed=false
           for attempt in $(seq 1 20); do
-            if curl -fsS "$url" -o pypi.json; then break; fi
-            echo "PyPI does not show $version yet (attempt $attempt)"
+            if curl -fsS --max-time 20 "$url" -o pypi.json; then
+              jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' pypi.json | sort -k2 > pypi.sums
+              if [ "$(cut -d' ' -f3 pypi.sums)" = "$(cut -d' ' -f3 built.sums)" ]; then
+                listed=true
+                break
+              fi
+            fi
+            echo "PyPI does not list every file of $version yet (attempt $attempt)"
             sleep 15
           done
-          jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' pypi.json | sort -k2 > pypi.sums
-          sort -k2 dist/SHA256SUMS > built.sums
+          if [ "$listed" != "true" ]; then
+            echo "::error::PyPI did not list every built file of $version in time" >&2
+            exit 1
+          fi
           if ! diff -u built.sums pypi.sums; then
             echo "::error::the files on PyPI differ from the built files" >&2
             exit 1
           fi
           while read -r _digest name; do
-            curl -fsS -H "Accept: application/vnd.pypi.integrity.v1+json" \
-              "https://pypi.org/integrity/cja-auto-sdr/$version/$name/provenance" -o provenance.json
-            if [ "$(jq '.attestation_bundles | length' provenance.json)" -lt 1 ]; then
+            found=false
+            for attempt in $(seq 1 10); do
+              if curl -fsS --max-time 20 -H "Accept: application/vnd.pypi.integrity.v1+json" \
+                "https://pypi.org/integrity/cja-auto-sdr/$version/$name/provenance" -o provenance.json \
+                && [ "$(jq '.attestation_bundles | length' provenance.json)" -ge 1 ]; then
+                found=true
+                break
+              fi
+              echo "PyPI has no provenance for $name yet (attempt $attempt)"
+              sleep 15
+            done
+            if [ "$found" != "true" ]; then
               echo "::error::PyPI has no provenance for $name" >&2
               exit 1
             fi
@@ -314,18 +346,28 @@ jobs:
           echo "PyPI holds the built files, each with a provenance."
 
       - name: Verify the GitHub release assets
+        # Waits: each of the two reads gets 5 tries of at most 30 s, with 10 s between them.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[] | select(.name != "SHA256SUMS") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' \
+          assets() {
+            for attempt in 1 2 3 4 5; do
+              if timeout 30 gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq "$1"; then
+                return 0
+              fi
+              echo "GitHub release read failed (attempt $attempt)" >&2
+              sleep 10
+            done
+            return 1
+          }
+          assets '.assets[] | select(.name != "SHA256SUMS") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' \
             | sort -k2 > release.sums
           sort -k2 dist/SHA256SUMS > built.sums
           if ! diff -u built.sums release.sums; then
             echo "::error::the GitHub release assets differ from the built files" >&2
             exit 1
           fi
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx SHA256SUMS; then
+          if ! assets '.assets[].name' | grep -qx SHA256SUMS; then
             echo "::error::the GitHub release has no SHA256SUMS asset" >&2
             exit 1
           fi

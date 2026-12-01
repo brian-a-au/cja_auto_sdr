@@ -50,7 +50,7 @@ gh pr merge <number> --merge
 
 ### 3. Optional dry run
 
-In GitHub, open Actions, pick the `release` workflow, and click "Run workflow" on `main`. The dry run does every check in `build`, including the build and the installed-wheel smoke test. It skips the tag checks, `publish`, and `github-release`, so it uploads nothing.
+In GitHub, open Actions, pick the `release` workflow, and click "Run workflow" on `main`. The dry run does every check in `build`, including the build and the installed-wheel smoke test. It skips the tag checks, `publish`, `github-release`, and `verify-release`, so it uploads nothing.
 
 ```bash
 gh workflow run release.yml --ref main
@@ -99,5 +99,5 @@ gh run watch "$run_id" --exit-status
 - **Protected tags.** The "Protect release tags" ruleset blocks deleting or moving a `v*` tag, and only the maintainer can create one.
 - **Tag and version guard.** The `build` job fails when the tag does not match the version in `version.py`, so a wrong tag cannot publish.
 - **PyPI is immutable.** You can never upload a version again or overwrite it, and you cannot reuse a deleted version number. Bump the version for every publish, and never move an existing tag.
-- **A failed run.** If `build` fails, nothing is uploaded. Fix the problem in a new PR with a new version, because the old tag cannot move. If `github-release` or `verify-release` fails after `publish` passed, the version is already on PyPI. Read the log first, then rerun the failed job from the run page.
+- **A failed run.** If `build` fails, nothing is uploaded. Fix the problem in a new PR with a new version, because the old tag cannot move. If `github-release` or `verify-release` fails after `publish` passed, the version is already on PyPI. Read the log first, then rerun the failed job from the run page. No real release of this repository has needed such a rerun yet.
 - **Docs and CI-only changes need no release.** Changes that do not affect the published package, e.g. a workflow change, ship by merging to `main` with no version bump, tag, or publish.
