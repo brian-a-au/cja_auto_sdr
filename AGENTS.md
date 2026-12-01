@@ -285,17 +285,17 @@ Prefer exact data view IDs (`dv_...`) over names for unattended automation. Name
 
 ## Releasing
 
-Releasing `cja-auto-sdr` to PyPI needs the maintainer's approval. Pushing a `v*.*.*` tag starts `.github/workflows/release.yml`. The workflow builds and checks the packages, then waits for an approval of the `pypi` environment before it uploads to PyPI over Trusted Publishing (OIDC) and creates the GitHub release.
+Releasing `cja-auto-sdr` to PyPI needs the maintainer's go. Pushing a signed `v*.*.*` tag starts `.github/workflows/release.yml`. The workflow checks the tag, builds and tests the packages, uploads them to PyPI over Trusted Publishing (OIDC), creates the GitHub release, and verifies both. No person approves a deployment, so the tag push is the release decision.
 
-A coding agent may push the release tag and approve the `pypi` deployment only when the maintainer asks for that release in the session. Without that request, an agent never merges, pushes a release tag, or approves a deployment. Unattended runs never publish, e.g. scheduled jobs, CI, or `--agent-mode` runs. The commands for an agent release are in [`RELEASING.md`](RELEASING.md#releasing-with-a-coding-agent).
+A coding agent may push the release tag only when the maintainer asks for that release, for the exact merge commit, in the session. Without that request, an agent never merges or pushes a release tag. Unattended runs never publish, e.g. scheduled jobs, CI, or `--agent-mode` runs. The commands for an agent release are in [`RELEASING.md`](RELEASING.md#releasing-with-a-coding-agent).
 
 The release steps are:
 
 1. Open a PR with the version bump and the `CHANGELOG.md` section.
 2. Merge it with `gh pr merge <number> --merge`. `main` is protected.
 3. Optionally, do a dry run with "Run workflow" on the `release` workflow. It checks and builds but uploads nothing.
-4. Tag the merged commit with `git tag vX.Y.Z && git push origin vX.Y.Z`.
-5. Approve the `pypi` deployment in the run.
+4. After the maintainer's go, tag the merged commit with `git tag -s vX.Y.Z <merge commit> -m "Release vX.Y.Z" && git push origin vX.Y.Z`. This publishes the release.
+5. Watch the run to its end.
 6. Check PyPI and the GitHub release.
 
 See [`RELEASING.md`](RELEASING.md) for the full runbook.

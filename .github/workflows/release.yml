@@ -3,7 +3,12 @@ name: release
 # Builds cja-auto-sdr, publishes it to PyPI, and creates the GitHub release,
 # all from a pushed version tag. See RELEASING.md for the runbook.
 #
-#   git tag v<version> && git push origin v<version>
+#   git tag -s v<version> <merge commit> -m "Release v<version>"
+#   git push origin v<version>
+#
+# The tag push is the release decision. No person approves a deployment: the
+# upload runs as soon as every gate in `build` has passed, and `verify-release`
+# checks PyPI and the GitHub release afterwards.
 #
 # PyPI uses Trusted Publishing (OIDC). The trusted publisher on pypi.org is
 # registered for this file name (release.yml) and the `pypi` environment, so
@@ -14,7 +19,7 @@ on:
     tags:
       - 'v*.*.*'
   # Dry run: every check, the build, and the installed-wheel smoke test.
-  # publish and github-release are skipped, so nothing is uploaded.
+  # publish, github-release and verify-release are skipped, so nothing is uploaded.
   workflow_dispatch:
 
 permissions:
@@ -80,6 +85,49 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match package version $PKG_VERSION (expected v$PKG_VERSION)" >&2
             exit 1
           fi
+
+      - name: Verify the tag is a signed annotated tag on a commit of main
+        # GitHub rulesets cannot require a signed tag object, so the workflow checks it.
+        # GitHub's own signature check (verification.verified) needs no secret.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tagged commit $GITHUB_SHA is not on main" >&2
+            exit 1
+          fi
+          # Each API read gets 5 tries of at most 30 seconds. A result that shows an
+          # unsigned or lightweight tag fails at once, with no retry. Each try is
+          # kept apart and printed only when it succeeds, so the output of a failed
+          # try never reaches jq.
+          api() {
+            local out
+            for attempt in 1 2 3 4 5; do
+              if out="$(timeout 30 gh api "$1")"; then
+                printf '%s\n' "$out"
+                return 0
+              fi
+              echo "GitHub API read failed (attempt $attempt): $1" >&2
+              sleep 10
+            done
+            return 1
+          }
+          ref_json="$(api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")"
+          if [ "$(jq -r .object.type <<<"$ref_json")" != "tag" ]; then
+            echo "::error::$GITHUB_REF_NAME is not an annotated tag" >&2
+            exit 1
+          fi
+          tag_json="$(api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<<"$ref_json")")"
+          if [ "$(jq -r .object.sha <<<"$tag_json")" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME does not point at $GITHUB_SHA" >&2
+            exit 1
+          fi
+          if [ "$(jq -r .verification.verified <<<"$tag_json")" != "true" ]; then
+            echo "::error::$GITHUB_REF_NAME has no signature that GitHub verifies ($(jq -r .verification.reason <<<"$tag_json"))" >&2
+            exit 1
+          fi
+          echo "$GITHUB_REF_NAME is a signed annotated tag on $GITHUB_SHA, which is on main."
 
       - name: Verify version, changelog, docs, and release tag
         env:
@@ -189,7 +237,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Trusted publishing: the pypi.org publisher names this workflow and this
-    # environment. The OIDC id-token below is the whole credential.
+    # environment. The OIDC id-token below is the whole credential. The
+    # environment allows only release tags and has no required reviewer, so the
+    # upload starts once `build` has passed.
     environment: pypi
     permissions:
       id-token: write
@@ -236,3 +286,99 @@ jobs:
             dist/packages/*.whl
             dist/packages/*.tar.gz
             dist/SHA256SUMS
+
+  verify-release:
+    # After the upload: PyPI and the GitHub release hold the files that `build`
+    # made, and PyPI has a provenance for each of them.
+    needs: github-release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # Longer than the sum of the waits in its steps (about 30 minutes).
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify PyPI digests and provenance
+        # Waits: the listing up to 20 x (20 s + 15 s) = 700 s, and each provenance up
+        # to 10 x (20 s + 15 s) = 350 s. With two files that is at most 1400 s.
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          url="https://pypi.org/pypi/cja-auto-sdr/$version/json"
+          sort -k2 dist/SHA256SUMS > built.sums
+          # PyPI can take a short time to list a new version and each of its files.
+          listed=false
+          for attempt in $(seq 1 20); do
+            if curl -fsS --max-time 20 "$url" -o pypi.json; then
+              jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' pypi.json | sort -k2 > pypi.sums
+              if [ "$(cut -d' ' -f3 pypi.sums)" = "$(cut -d' ' -f3 built.sums)" ]; then
+                listed=true
+                break
+              fi
+            fi
+            echo "PyPI does not list every file of $version yet (attempt $attempt)"
+            sleep 15
+          done
+          if [ "$listed" != "true" ]; then
+            echo "::error::PyPI did not list every built file of $version in time" >&2
+            exit 1
+          fi
+          if ! diff -u built.sums pypi.sums; then
+            echo "::error::the files on PyPI differ from the built files" >&2
+            exit 1
+          fi
+          while read -r _digest name; do
+            found=false
+            for attempt in $(seq 1 10); do
+              if curl -fsS --max-time 20 -H "Accept: application/vnd.pypi.integrity.v1+json" \
+                "https://pypi.org/integrity/cja-auto-sdr/$version/$name/provenance" -o provenance.json \
+                && [ "$(jq '.attestation_bundles | length' provenance.json)" -ge 1 ]; then
+                found=true
+                break
+              fi
+              echo "PyPI has no provenance for $name yet (attempt $attempt)"
+              sleep 15
+            done
+            if [ "$found" != "true" ]; then
+              echo "::error::PyPI has no provenance for $name" >&2
+              exit 1
+            fi
+          done < built.sums
+          echo "PyPI holds the built files, each with a provenance."
+
+      - name: Verify the GitHub release assets
+        # Waits: each of the two reads gets 5 tries of at most 30 s, with 10 s between them.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Each try is kept apart and printed only when it succeeds, so the output
+          # of a failed try never reaches the comparison.
+          assets() {
+            local out
+            for attempt in 1 2 3 4 5; do
+              if out="$(timeout 30 gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq "$1")"; then
+                printf '%s\n' "$out"
+                return 0
+              fi
+              echo "GitHub release read failed (attempt $attempt)" >&2
+              sleep 10
+            done
+            return 1
+          }
+          assets '.assets[] | select(.name != "SHA256SUMS") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' \
+            | sort -k2 > release.sums
+          sort -k2 dist/SHA256SUMS > built.sums
+          if ! diff -u built.sums release.sums; then
+            echo "::error::the GitHub release assets differ from the built files" >&2
+            exit 1
+          fi
+          if ! assets '.assets[].name' | grep -qx SHA256SUMS; then
+            echo "::error::the GitHub release has no SHA256SUMS asset" >&2
+            exit 1
+          fi
+          echo "The GitHub release holds the built files and SHA256SUMS."

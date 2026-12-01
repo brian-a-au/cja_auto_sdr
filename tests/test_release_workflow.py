@@ -10,6 +10,9 @@ layout these files use.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -52,6 +55,36 @@ def _mapping(block: list[str], key: str, indent: int) -> dict[str, str]:
     }
 
 
+def _steps(job: list[str]) -> list[dict[str, str]]:
+    """Return the steps of a job, each as ``key -> value``. A block value keeps its lines."""
+    lines = _blocks(job, 4).get("steps", [])
+    steps: list[list[str]] = []
+    for line in lines:
+        if re.match(r"^ {6}- ", line):
+            steps.append([re.sub(r"^ {6}- ", " " * 8, line)])
+        elif steps:
+            steps[-1].append(line)
+    parsed = []
+    for step in steps:
+        parsed.append({key: "\n".join(body) for key, body in _blocks(step, 8).items()})
+    return parsed
+
+
+def _step(job: list[str], name: str) -> dict[str, str]:
+    matches = [step for step in _steps(job) if step.get("name") == name]
+    assert len(matches) == 1, name
+    return matches[0]
+
+
+def _fails_when(run: str, condition: str) -> bool:
+    """True when *run* has ``if <condition>; then`` followed within two lines by ``exit 1``."""
+    lines = run.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() == f"if {condition}; then":
+            return any(later.strip() == "exit 1" for later in lines[index + 1 : index + 3])
+    return False
+
+
 @pytest.fixture(scope="module")
 def release() -> dict[str, list[str]]:
     return _blocks(RELEASE.read_text(encoding="utf-8").splitlines(), 0)
@@ -80,8 +113,8 @@ def test_workflow_default_permissions_are_read_only(release) -> None:
     assert [line.strip() for line in release["permissions"]] == ["contents: read"]
 
 
-def test_jobs_are_build_publish_and_github_release(jobs) -> None:
-    assert list(jobs) == ["build", "publish", "github-release"]
+def test_jobs_are_build_publish_github_release_and_verify_release(jobs) -> None:
+    assert list(jobs) == ["build", "publish", "github-release", "verify-release"]
 
 
 def test_build_runs_for_every_trigger_with_read_only_contents(jobs) -> None:
@@ -107,6 +140,222 @@ def test_github_release_runs_after_publish_only_on_a_tag_push(jobs) -> None:
     assert _scalar(github_release, "if", 4) == TAG_PUSH_ONLY
     assert _mapping(github_release, "permissions", 4) == {"contents": "write"}
     assert _scalar(github_release, "environment", 4) is None
+
+
+def test_verify_release_runs_after_the_github_release_only_on_a_tag_push(jobs) -> None:
+    verify = jobs["verify-release"]
+
+    assert _scalar(verify, "needs", 4) == "github-release"
+    assert _scalar(verify, "if", 4) == TAG_PUSH_ONLY
+    assert _mapping(verify, "permissions", 4) == {"contents": "read"}
+    assert _scalar(verify, "environment", 4) is None
+
+
+def test_verify_release_checks_pypi_digests_provenance_and_release_assets(jobs) -> None:
+    verify = "\n".join(jobs["verify-release"])
+
+    assert "https://pypi.org/pypi/cja-auto-sdr/$version/json" in verify
+    assert "diff -u built.sums pypi.sums" in verify
+    assert "/provenance" in verify
+    assert "diff -u built.sums release.sums" in verify
+    assert "grep -qx SHA256SUMS" in verify
+
+
+def test_the_upload_needs_every_gate_and_cannot_skip_one(jobs) -> None:
+    """The upload job depends on build, which holds every gate, and runs only when build passed."""
+    publish = jobs["publish"]
+    build = "\n".join(jobs["build"])
+
+    assert _scalar(publish, "needs", 4) == "build"
+    condition = _scalar(publish, "if", 4) or ""
+    for escape in ("always()", "failure()", "cancelled()", "!cancelled()"):
+        assert escape not in condition
+    assert "continue-on-error" not in build
+    gates = {
+        "tag on main": 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main',
+        "signed annotated tag": "verification.verified",
+        "tag matches version": '"$GITHUB_REF_NAME" != "v$PKG_VERSION"',
+        "changelog section": "scripts/release_notes.py",
+        "lint": "ruff check src/ tests/ scripts/ examples/",
+        "unit tests": "--cov-fail-under=95",
+        "other tests": '-m "integration or e2e or slow or smoke"',
+        "one build": "uv build --out-dir dist/packages",
+        "installed-wheel smoke test": '"$smoke/bin/cja_auto_sdr" --version',
+    }
+    missing = [name for name, text in gates.items() if text not in build]
+    assert missing == []
+
+
+PUSH_ONLY = "github.event_name == 'push'"
+TAG_GATE = "Verify the tag is a signed annotated tag on a commit of main"
+
+
+def test_every_job_and_step_stops_the_run_when_it_fails(jobs) -> None:
+    for name, job in jobs.items():
+        assert _scalar(job, "continue-on-error", 4) is None, name
+        for step in _steps(job):
+            assert "continue-on-error" not in step, (name, step.get("name"))
+
+
+def test_no_build_step_is_switched_off(jobs) -> None:
+    """Only the two tag gates run on a tag push alone. Every other build step always runs."""
+    conditions = {step.get("name"): step.get("if") for step in _steps(jobs["build"])}
+
+    tag_only = {TAG_GATE, "Verify tag matches package version"}
+
+    assert {name: conditions.get(name) for name in tag_only} == dict.fromkeys(tag_only, PUSH_ONLY)
+    switched = {
+        name: condition for name, condition in conditions.items() if condition is not None and name not in tag_only
+    }
+    assert switched == {}
+
+
+def test_the_tag_gate_checks_main_the_annotation_the_target_and_the_signature(jobs) -> None:
+    run = _step(jobs["build"], TAG_GATE)["run"]
+
+    assert _fails_when(run, '! git merge-base --is-ancestor "$GITHUB_SHA" origin/main')
+    assert _fails_when(run, '[ "$(jq -r .object.type <<<"$ref_json")" != "tag" ]')
+    assert _fails_when(run, '[ "$(jq -r .object.sha <<<"$tag_json")" != "$GITHUB_SHA" ]')
+    assert _fails_when(run, '[ "$(jq -r .verification.verified <<<"$tag_json")" != "true" ]')
+
+
+def test_the_tag_matches_the_package_version(jobs) -> None:
+    run = _step(jobs["build"], "Verify tag matches package version")["run"]
+
+    assert _fails_when(run, '[ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]')
+
+
+def test_lint_runs_ruff_check_and_ruff_format_check(jobs) -> None:
+    run = [line.strip() for line in _step(jobs["build"], "Lint")["run"].splitlines() if line.strip() != "|"]
+
+    assert run == [
+        "uv run --locked ruff check src/ tests/ scripts/ examples/",
+        "uv run --locked ruff format --check src/ tests/ scripts/ examples/",
+    ]
+
+
+def test_the_smoke_test_fails_on_a_wrong_version(jobs) -> None:
+    run = _step(jobs["build"], "Smoke installed wheel")["run"]
+
+    assert '"$smoke/bin/cja_auto_sdr" --help > help.txt' in run
+    assert _fails_when(run, '! grep -qF "$PKG_VERSION" <<<"$version_output"')
+
+
+def test_only_build_builds_and_later_jobs_use_its_files(jobs) -> None:
+    for name in ("publish", "github-release", "verify-release"):
+        steps = _steps(jobs[name])
+        text = "\n".join("\n".join(step.values()) for step in steps)
+        assert "actions/checkout" not in text, name
+        for command in ("uv build", "python -m build", "pip wheel", "hatch build", "setup.py", "uv pip install"):
+            assert command not in text, (name, command)
+        fetch = steps[0]
+        assert fetch.get("uses", "").startswith("actions/download-artifact@"), name
+        assert "name: dist" in fetch.get("with", ""), name
+
+
+def test_verify_release_requires_a_provenance_and_every_listed_file(jobs) -> None:
+    run = _step(jobs["verify-release"], "Verify PyPI digests and provenance")["run"]
+
+    assert "&& [ \"$(jq '.attestation_bundles | length' provenance.json)\" -ge 1 ]; then" in run
+    assert "[ \"$(cut -d' ' -f3 pypi.sums)\" = \"$(cut -d' ' -f3 built.sums)\" ]" in run
+    assert _fails_when(run, '[ "$listed" != "true" ]')
+    assert _fails_when(run, '[ "$found" != "true" ]')
+    assert _fails_when(run, "! diff -u built.sums pypi.sums")
+
+
+RELEASE_ASSETS = "Verify the GitHub release assets"
+
+
+def test_verify_release_fails_when_the_github_release_assets_differ(jobs) -> None:
+    run = _step(jobs["verify-release"], RELEASE_ASSETS)["run"]
+
+    assert _fails_when(run, "! diff -u built.sums release.sums")
+    assert _fails_when(run, "! assets '.assets[].name' | grep -qx SHA256SUMS")
+
+
+def _shell_function(run: str, name: str) -> str:
+    """Return the text of the shell function *name* defined in *run*."""
+    lines = run.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == f"{name}() {{")
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    end = next(index for index in range(start + 1, len(lines)) if lines[index] == " " * indent + "}")
+    return textwrap.dedent("\n".join(lines[start : end + 1]))
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    ("job", "step", "helper"),
+    [("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")],
+)
+def test_a_retry_helper_prints_only_the_try_that_succeeded(jobs, tmp_path, job, step, helper) -> None:
+    """A failed try can print an error body or a cut answer; none of it may reach the caller."""
+    function = _shell_function(_step(jobs[job], step)["run"], helper)
+    calls = tmp_path / "calls"
+    script = f"""
+sleep() {{ :; }}
+timeout() {{ shift; "$@"; }}
+gh() {{
+  echo x >> {calls}
+  if [ "$(wc -l < {calls})" -lt 3 ]; then
+    printf '{{"message": "Server Error"'
+    return 1
+  fi
+  printf '%s\\n' '{{"good": true}}'
+}}
+{function}
+{helper} argument
+"""
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == '{"good": true}\n'
+    assert calls.read_text().count("x") == 3
+
+
+def test_the_retry_helpers_keep_their_bounds(jobs) -> None:
+    for job, step, helper in (("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")):
+        function = _shell_function(_step(jobs[job], step)["run"], helper)
+        assert "for attempt in 1 2 3 4 5; do" in function, helper
+        assert 'out="$(timeout 30 gh ' in function, helper
+        assert "sleep 10" in function, helper
+
+
+def test_every_network_call_after_the_upload_has_a_time_limit(jobs) -> None:
+    text = "\n".join(jobs["verify-release"])
+    for line in text.splitlines():
+        if "curl " in line:
+            assert "--max-time" in line, line
+        if re.search(r"\bgh (api|release)\b", line):
+            assert "timeout 30 gh" in line, line
+    build_gate = _step(jobs["build"], TAG_GATE)["run"]
+    calls = [line for line in build_gate.splitlines() if re.search(r"\bgh api\b", line)]
+    assert calls
+    assert all("timeout 30 gh api" in line for line in calls)
+
+
+def test_verify_release_has_time_for_its_waits(jobs) -> None:
+    assert int(_scalar(jobs["verify-release"], "timeout-minutes", 4) or 0) >= 31
+
+
+def test_the_build_fetches_main_for_the_ancestry_check(jobs) -> None:
+    assert "fetch-depth: 0" in "\n".join(jobs["build"])
+
+
+def test_no_job_waits_for_a_person(release, jobs) -> None:
+    text = RELEASE.read_text(encoding="utf-8")
+
+    assert "workflow_dispatch" in text
+    assert "inputs:" not in text
+    assert [name for name, block in jobs.items() if _scalar(block, "environment", 4)] == ["publish"]
+
+
+def test_docs_do_not_tell_anyone_to_approve_a_deployment() -> None:
+    root = WORKFLOWS.parents[1]
+    for name in ("RELEASING.md", "AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md"):
+        text = (root / name).read_text(encoding="utf-8").lower()
+        assert "pending_deployments" not in text, name
+        assert "review deployments" not in text, name
+        assert not re.search(r"approv\w*( of)? the `?pypi`? (deployment|environment)", text), name
 
 
 def test_only_publish_requests_an_id_token(jobs) -> None:
