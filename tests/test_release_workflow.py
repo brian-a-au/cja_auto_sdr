@@ -10,6 +10,9 @@ layout these files use.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -260,6 +263,63 @@ def test_verify_release_requires_a_provenance_and_every_listed_file(jobs) -> Non
     assert _fails_when(run, "! diff -u built.sums pypi.sums")
 
 
+RELEASE_ASSETS = "Verify the GitHub release assets"
+
+
+def test_verify_release_fails_when_the_github_release_assets_differ(jobs) -> None:
+    run = _step(jobs["verify-release"], RELEASE_ASSETS)["run"]
+
+    assert _fails_when(run, "! diff -u built.sums release.sums")
+    assert _fails_when(run, "! assets '.assets[].name' | grep -qx SHA256SUMS")
+
+
+def _shell_function(run: str, name: str) -> str:
+    """Return the text of the shell function *name* defined in *run*."""
+    lines = run.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == f"{name}() {{")
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    end = next(index for index in range(start + 1, len(lines)) if lines[index] == " " * indent + "}")
+    return textwrap.dedent("\n".join(lines[start : end + 1]))
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    ("job", "step", "helper"),
+    [("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")],
+)
+def test_a_retry_helper_prints_only_the_try_that_succeeded(jobs, tmp_path, job, step, helper) -> None:
+    """A failed try can print an error body or a cut answer; none of it may reach the caller."""
+    function = _shell_function(_step(jobs[job], step)["run"], helper)
+    calls = tmp_path / "calls"
+    script = f"""
+sleep() {{ :; }}
+timeout() {{ shift; "$@"; }}
+gh() {{
+  echo x >> {calls}
+  if [ "$(wc -l < {calls})" -lt 3 ]; then
+    printf '{{"message": "Server Error"'
+    return 1
+  fi
+  printf '%s\\n' '{{"good": true}}'
+}}
+{function}
+{helper} argument
+"""
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == '{"good": true}\n'
+    assert calls.read_text().count("x") == 3
+
+
+def test_the_retry_helpers_keep_their_bounds(jobs) -> None:
+    for job, step, helper in (("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")):
+        function = _shell_function(_step(jobs[job], step)["run"], helper)
+        assert "for attempt in 1 2 3 4 5; do" in function, helper
+        assert 'out="$(timeout 30 gh ' in function, helper
+        assert "sleep 10" in function, helper
+
+
 def test_every_network_call_after_the_upload_has_a_time_limit(jobs) -> None:
     text = "\n".join(jobs["verify-release"])
     for line in text.splitlines():
@@ -291,7 +351,7 @@ def test_no_job_waits_for_a_person(release, jobs) -> None:
 
 def test_docs_do_not_tell_anyone_to_approve_a_deployment() -> None:
     root = WORKFLOWS.parents[1]
-    for name in ("RELEASING.md", "AGENTS.md", "CONTRIBUTING.md"):
+    for name in ("RELEASING.md", "AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md"):
         text = (root / name).read_text(encoding="utf-8").lower()
         assert "pending_deployments" not in text, name
         assert "review deployments" not in text, name
