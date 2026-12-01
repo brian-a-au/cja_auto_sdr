@@ -198,9 +198,13 @@ def test_no_build_step_is_switched_off(jobs) -> None:
     """Only the two tag gates run on a tag push alone. Every other build step always runs."""
     conditions = {step.get("name"): step.get("if") for step in _steps(jobs["build"])}
 
-    assert conditions.pop(TAG_GATE) == PUSH_ONLY
-    assert conditions.pop("Verify tag matches package version") == PUSH_ONLY
-    assert {name: condition for name, condition in conditions.items() if condition is not None} == {}
+    tag_only = {TAG_GATE, "Verify tag matches package version"}
+
+    assert {name: conditions.get(name) for name in tag_only} == dict.fromkeys(tag_only, PUSH_ONLY)
+    switched = {
+        name: condition for name, condition in conditions.items() if condition is not None and name not in tag_only
+    }
+    assert switched == {}
 
 
 def test_the_tag_gate_checks_main_the_annotation_the_target_and_the_signature(jobs) -> None:
