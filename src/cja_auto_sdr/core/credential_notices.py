@@ -38,11 +38,11 @@ __all__ = [
     "emit_notice",
     "emit_warning",
     "forget_shown_messages",
-    "load_notion_settings_from_dotenv",
     "lookup_flags",
     "make_private_dirs",
     "mask_client_id",
     "note_file_keys",
+    "notion_setting",
     "read_dotenv_settings",
     "readable_by_others",
     "reset_credential_notice_state",
@@ -397,14 +397,16 @@ NOTION_DOTENV_NAMES: tuple[str, ...] = (
 )
 
 
-def load_notion_settings_from_dotenv() -> None:
-    """Take the Notion variables from ``.env`` in the working folder. A variable that is set is kept.
+def notion_setting(name: str) -> str | None:
+    """Return a Notion setting: the environment variable *name*, else its value in ``.env``.
 
-    Only the Notion names are read. The file is not loaded into the environment as a
-    whole, so it cannot give an Adobe credential field to the credential lookup.
+    ``.env`` is read in the working folder only, and its value is never put into the
+    environment (rule L3.1 of the Adobe credentials standard). A variable that is set
+    in the environment comes first. *name* must be one of ``NOTION_DOTENV_NAMES``.
     """
-    for name, value in read_dotenv_settings(NOTION_DOTENV_NAMES).items():
-        os.environ.setdefault(name, value)
+    if name not in NOTION_DOTENV_NAMES:
+        raise ValueError(f"{name} is not a Notion setting")
+    return os.environ.get(name) or read_dotenv_settings([name]).get(name)
 
 
 def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:

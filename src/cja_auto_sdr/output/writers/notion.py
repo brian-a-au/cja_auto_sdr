@@ -15,7 +15,6 @@ a fresh page (the old one is left untouched, becoming an orphan).
 from __future__ import annotations
 
 import logging
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -23,7 +22,6 @@ from typing import Any
 
 import pandas as pd
 
-from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_registry import (
     add_orphaned_page_id,
@@ -274,23 +272,8 @@ def build_sdr_blocks(
 # ---------------------------------------------------------------------------
 
 
-def _load_dotenv_best_effort() -> None:
-    """Take the Notion variables from ``.env`` in the working folder, tolerating a missing or unreadable file.
-
-    Only the Notion names are read, and a variable that is already set is kept. The
-    file is not loaded into the environment as a whole, so it cannot give an Adobe
-    credential field to a credential lookup that runs later.
-    """
-    try:
-        from cja_auto_sdr.core.credential_notices import load_notion_settings_from_dotenv
-
-        load_notion_settings_from_dotenv()
-    except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
-        logging.getLogger(__name__).debug("Failed to read .env for Notion: %s", e)
-
-
 def resolve_notion_credentials(*, require_parent: bool = True) -> tuple[str, str | None]:
-    """Return (NOTION_TOKEN, NOTION_PARENT_PAGE_ID) from env / .env file.
+    """Return (NOTION_TOKEN, NOTION_PARENT_PAGE_ID) from the environment, else from ``.env``.
 
     Always raises NotionConfigurationError if NOTION_TOKEN is missing.
     NOTION_PARENT_PAGE_ID is required only when ``require_parent`` is True — i.e.
@@ -298,10 +281,11 @@ def resolve_notion_credentials(*, require_parent: bool = True) -> tuple[str, str
     into an already-configured database does not need a parent page, so callers
     that only do that pass ``require_parent=False``.
     """
-    _load_dotenv_best_effort()
+    from cja_auto_sdr.core.credential_notices import notion_setting
 
-    token = os.environ.get("NOTION_TOKEN")
-    parent_page_id = os.environ.get("NOTION_PARENT_PAGE_ID")
+    # .env in the working folder is read with each call and never put into the environment.
+    token = notion_setting("NOTION_TOKEN")
+    parent_page_id = notion_setting("NOTION_PARENT_PAGE_ID")
 
     if not token:
         raise NotionConfigurationError(
@@ -728,15 +712,12 @@ def repair_notion_database(
     SchemaRepairResult. Raises NotionConfigurationError / NotionDependencyError /
     NotionAPIError (the CLI maps these to exit 1).
     """
+    from cja_auto_sdr.core.credential_notices import notion_setting
     from cja_auto_sdr.output.notion_database import repair_database_schema
 
-    # Load .env first so a NOTION_DATABASE_ID configured there is visible. The
-    # database id is resolved before the token check so the missing-database-id
-    # error wins when neither is set. resolve_notion_credentials loads .env too
-    # (idempotent), but it runs later, so do it here for the id lookup.
-    _load_dotenv_best_effort()
-
-    database_id = database_id or os.environ.get("NOTION_DATABASE_ID")
+    # The database id is resolved before the token check so the missing-database-id
+    # error wins when neither is set. A NOTION_DATABASE_ID in .env is read too.
+    database_id = database_id or notion_setting("NOTION_DATABASE_ID")
     if not database_id:
         raise NotionConfigurationError(
             "--notion-repair-database requires a database id. Pass --notion-database-id <id> or set "

@@ -234,22 +234,19 @@ class TestDotenvInTheWorkingFolderOnly:
 
         assert working_folder_dotenv_path() == os.path.join(os.getcwd(), ".env")
 
-    def test_other_settings_do_not_override_existing_env(self, tmp_path, monkeypatch):
+    def test_notion_settings_do_not_override_or_enter_the_environment(self, tmp_path, monkeypatch):
         pytest.importorskip("dotenv")
-        from cja_auto_sdr.core.credential_notices import load_notion_settings_from_dotenv
+        from cja_auto_sdr.core.credential_notices import notion_setting
 
         (tmp_path / ".env").write_text(
             "ORG_ID=fromfile@AdobeOrg\nNOTION_TOKEN=fromfile\nNOTION_DATABASE_ID=db-fromfile\n"
         )
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("ORG_ID", raising=False)
+        monkeypatch.delenv("NOTION_DATABASE_ID", raising=False)
         monkeypatch.setenv("NOTION_TOKEN", "fromshell")
-        # Record the absent state so monkeypatch removes the variable at teardown.
-        monkeypatch.setenv("NOTION_DATABASE_ID", "x")
-        monkeypatch.delenv("NOTION_DATABASE_ID")
 
-        load_notion_settings_from_dotenv()
-
-        assert os.environ["NOTION_TOKEN"] == "fromshell"
-        assert os.environ["NOTION_DATABASE_ID"] == "db-fromfile"
+        assert notion_setting("NOTION_TOKEN") == "fromshell"
+        assert notion_setting("NOTION_DATABASE_ID") == "db-fromfile"
+        assert "NOTION_DATABASE_ID" not in os.environ
         assert "ORG_ID" not in os.environ

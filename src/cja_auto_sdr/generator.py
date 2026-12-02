@@ -2054,7 +2054,7 @@ def _validate_semantic_flag_relationships(
     # (ensure_database validates the existing DB rather than creating one), so only
     # the create-without-an-ID case would make a separate database per data view.
     _notion_database_configured = bool(
-        getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID"),
+        getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID"),
     )
     if (
         _normalize_output_format(getattr(args, "format", None)) == "notion"
@@ -7607,7 +7607,7 @@ def _dispatch_post_validation_report_modes(
         trending_window = getattr(args, "trending_window", None)
 
         lock_details: dict[str, Any] = {}
-        notion_database_id = getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID")
+        notion_database_id = getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID")
         notion_create_database = getattr(args, "notion_create_database", False)
         success, thresholds_exceeded = run_org_report(
             config_file=args.config_file,
@@ -7657,6 +7657,13 @@ def _dispatch_post_validation_report_modes(
     return data_view_inputs
 
 
+def _notion_setting(name: str) -> str | None:
+    """Return a Notion setting from the environment, else from ``.env`` in the working folder."""
+    from cja_auto_sdr.core.credential_notices import notion_setting
+
+    return notion_setting(name)
+
+
 def _main_impl(run_state: dict[str, Any] | None = None):
     """Main CLI implementation."""
 
@@ -7664,15 +7671,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     args = parse_arguments()
     # Credential notices and warnings follow the log format: JSON log records with
     # --log-format json (which --agent-mode sets), plain lines on stderr otherwise.
-    from cja_auto_sdr.core.credential_notices import (
-        load_notion_settings_from_dotenv,
-        set_json_log_lines,
-        set_lookup_flags,
-    )
-
-    # The Notion settings may come from .env in the working folder. Nothing else is taken
-    # from that file here: the credential lookup reads it on its own, as a source.
-    load_notion_settings_from_dotenv()
+    from cja_auto_sdr.core.credential_notices import set_json_log_lines, set_lookup_flags
 
     # setup_logging() reads the format without regard to case, e.g. LOG_FORMAT=JSON.
     set_json_log_lines(str(getattr(args, "log_format", None) or "").lower() == "json")
@@ -7681,7 +7680,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     # --notion-database-title is a convenience for NOTION_DATABASE_TITLE: surface it
     # in the environment so every create path (single SDR, org-report, push-to-notion)
     # resolves the new database's title uniformly without threading it through the
-    # pipeline config. The flag wins over a .env value (a variable that is set is kept).
+    # pipeline config. The flag wins over the environment and over a .env value.
     _notion_database_title = getattr(args, "notion_database_title", None)
     if isinstance(_notion_database_title, str) and _notion_database_title:
         os.environ["NOTION_DATABASE_TITLE"] = _notion_database_title
@@ -7812,8 +7811,8 @@ def _main_impl(run_state: dict[str, Any] | None = None):
             repair_logger.addHandler(_repair_handler)
             repair_logger.propagate = False
 
-        # repair_notion_database loads .env, then resolves the database id from the
-        # --notion-database-id flag or NOTION_DATABASE_ID (env / .env), so a .env-only
+        # repair_notion_database resolves the database id from the --notion-database-id
+        # flag or NOTION_DATABASE_ID (environment, then .env), so a .env-only
         # NOTION_DATABASE_ID works. It raises NotionConfigurationError if none is set.
         try:
             repair_notion_database(
@@ -7859,7 +7858,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         json_file = getattr(args, "push_to_notion", None)
         force_new = getattr(args, "notion_force_new", False)
         output_dir = getattr(args, "output_dir", None)
-        notion_database_id = getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID")
+        notion_database_id = getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID")
         notion_create_database = getattr(args, "notion_create_database", False)
         result = _push_to_notion_from_json(
             json_file,

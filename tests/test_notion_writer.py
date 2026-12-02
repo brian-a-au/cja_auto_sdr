@@ -1533,24 +1533,21 @@ def test_notion_settings_come_from_the_working_folder_dotenv_resolve_credentials
     _notion_dotenv(tmp_path, monkeypatch, "NOTION_TOKEN=tok\nNOTION_PARENT_PAGE_ID=pid\nORG_ID=o@AdobeOrg\nSECRET=s\n")
     from cja_auto_sdr.output.writers.notion import resolve_notion_credentials
 
-    resolve_notion_credentials()
+    assert resolve_notion_credentials() == ("tok", "pid")
 
-    assert os.environ["NOTION_TOKEN"] == "tok"
-    assert os.environ["NOTION_PARENT_PAGE_ID"] == "pid"
-    # The credential names of the same file never reach the environment.
-    assert "ORG_ID" not in os.environ
-    assert "SECRET" not in os.environ
+    # No name of the file reaches the environment, the Notion names included.
+    for name in ("NOTION_TOKEN", "NOTION_PARENT_PAGE_ID", "ORG_ID", "SECRET"):
+        assert name not in os.environ, name
 
 
 def test_notion_settings_come_from_the_working_folder_dotenv_repair_database(tmp_path, monkeypatch):
     _notion_dotenv(tmp_path, monkeypatch, "NOTION_TOKEN=tok\n")
     from cja_auto_sdr.output.writers.notion import NotionConfigurationError, repair_notion_database
 
-    with pytest.raises(NotionConfigurationError):
+    # The .env file of the parent folder is not read, so no database id is found.
+    with pytest.raises(NotionConfigurationError, match="requires a database id"):
         repair_notion_database(None, logging.getLogger("t"))
-    # The .env file of the parent folder is not read, so NOTION_DATABASE_ID stays unset.
-    assert os.environ["NOTION_TOKEN"] == "tok"
-    assert "NOTION_DATABASE_ID" not in os.environ
+    assert "NOTION_TOKEN" not in os.environ
 
 
 def test_notion_dotenv_loading_tolerates_undecodable_env_file(tmp_path, monkeypatch):

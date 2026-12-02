@@ -834,17 +834,32 @@ class TestOtherSettingsInDotenv:
 
         assert credential_notices.read_dotenv_settings(["NOTION_TOKEN"]) == {}
 
-    def test_the_notion_settings_keep_a_variable_that_is_already_set(self, workdir, monkeypatch):
+    def test_a_notion_setting_comes_from_the_environment_first_and_never_enters_it(self, workdir, monkeypatch):
         _write_dotenv(workdir, CRED_A, extra="NOTION_TOKEN=from-file\nNOTION_DATABASE_ID=db1\n")
         monkeypatch.setenv("NOTION_TOKEN", "from-environment")
         monkeypatch.delenv("NOTION_DATABASE_ID", raising=False)
 
-        credential_notices.load_notion_settings_from_dotenv()
+        assert credential_notices.notion_setting("NOTION_TOKEN") == "from-environment"
+        assert credential_notices.notion_setting("NOTION_DATABASE_ID") == "db1"
+        assert credential_notices.notion_setting("NOTION_PARENT_PAGE_ID") is None
+        # The value from .env is returned, not put into the environment.
+        for name in ("NOTION_DATABASE_ID", "ORG_ID", "SECRET"):
+            assert name not in os.environ, name
 
-        assert os.environ["NOTION_TOKEN"] == "from-environment"
-        assert os.environ["NOTION_DATABASE_ID"] == "db1"
-        assert "ORG_ID" not in os.environ
-        assert "SECRET" not in os.environ
+    def test_only_a_notion_name_can_be_asked_for(self, workdir):
+        _write_dotenv(workdir, CRED_A)
+
+        with pytest.raises(ValueError, match="SECRET is not a Notion setting"):
+            credential_notices.notion_setting("SECRET")
+
+    def test_a_run_puts_no_notion_setting_from_dotenv_into_the_environment(self, workdir, capsys):
+        _write_dotenv(workdir, CRED_A, extra="NOTION_TOKEN=tok\nNOTION_DATABASE_ID=db1\n")
+
+        code, _out, _err = run_cli(["--show-config", "--format", "json"], capsys)
+
+        assert code == 0
+        assert "NOTION_TOKEN" not in os.environ
+        assert "NOTION_DATABASE_ID" not in os.environ
 
 
 # ==================== THE LOOKUP ORDER ====================
