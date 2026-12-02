@@ -699,7 +699,7 @@ class TestValidateConfigOnlyMalformedConfig:
         cfg.write_text("[]")
 
         assert validate_config_only(config_file=str(cfg)) is False
-        assert "must contain a JSON object" in capsys.readouterr().out
+        assert "does not hold one JSON object" in capsys.readouterr().out
 
     def test_validate_config_non_string_secret_fails_cleanly(self, tmp_path, monkeypatch, capsys):
         from cja_auto_sdr.generator import validate_config_only

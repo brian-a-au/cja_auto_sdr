@@ -18,34 +18,6 @@
       "rule": "L1.1",
       "summary": "The tool keeps this difference on purpose. --config-status --config-json keeps the JSON shape of earlier releases, so that scripts that read it keep working. It reports the secret as an object with value and set, e.g. {\"value\": \"****\", \"set\": true}, and not as secret_set. No character of the secret is shown. --show-config --format json prints the config check shape of the standard, with secret_set.",
       "decision": true
-    },
-    {
-      "rule": "L2.2",
-      "summary": "A profile .env file is read with each name in any case, e.g. org_id counts as ORG_ID. The environment variables and the .env file of the working folder are read with the upper-case names only. When a name that is not in upper case in a profile .env file changes the credential, the tool prints the notice variable_name_case, which names the names as written and the file.",
-      "planned": "3.15.0"
-    },
-    {
-      "rule": "L2.4",
-      "summary": "A profile whose config.json is not valid JSON or does not hold one JSON object, and whose .env file holds a credential, is used with the .env file. The lookup does not stop with file_unreadable. The tool prints the warning profile_config_not_read, which names both files, and --show-config lists it in warnings. A profile without such a .env file stops with file_unreadable, as the rule asks.",
-      "planned": "3.15.0"
-    },
-    {
-      "rule": "L3.1",
-      "cases": ["lookup-002", "lookup-003", "lookup-008", "lookup-009"],
-      "summary": "The lookup order is profile, then the environment variables, then the config file. A profile from --profile or CJA_PROFILE beats a config file given with --config-file, and so do the environment variables. --profile and --config-file together use the profile and print a notice. The .env file is searched in the working folder and then in its parent folders, and it is loaded into the environment, so it can set CJA_PROFILE and it is not a source of its own. The tool prints a notice in each setup where release 3.15.0 would use another credential: profile_and_config_both_given, dotenv_and_config_differ, config_file_not_read, dotenv_in_parent_folder and dotenv_sets_profile_variable.",
-      "planned": "3.15.0"
-    },
-    {
-      "rule": "L3.2",
-      "cases": ["partial-001", "partial-002", "partial-004"],
-      "summary": "A partial set of environment variables, with or without values from .env, is skipped with a notice and the config file is used. The environment variables and .env are merged key by key. In a profile, .env overrides config.json key by key. The tool prints the mixed_sources notice for both merges. A source with org_id, client_id and secret and no scopes is not treated as partial. The tool uses it, so sign-in cannot start, and it prints the partial_source_skipped notice that names scopes. Release 3.15.0 treats such a source as partial, as the other three fields are.",
-      "planned": "3.15.0"
-    },
-    {
-      "rule": "L3.4",
-      "cases": ["lookup-013", "lookup-014"],
-      "summary": "The .env file is loaded into the environment with python-dotenv, which replaces ${NAME} in a value with the value of a variable, or with empty text when the variable is not set. The tool prints the dotenv_value_replaced notice when this changes a value that the file set.",
-      "planned": "3.15.0"
     }
   ]
 }

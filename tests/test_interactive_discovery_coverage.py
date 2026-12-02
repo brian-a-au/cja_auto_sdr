@@ -1347,7 +1347,7 @@ class TestShowConfigStatus:
         assert result is False
         out = capsys.readouterr().out
         parsed = json.loads(out)
-        assert "Cannot read" in parsed["error"]
+        assert "cannot be read (PermissionError)" in parsed["error"]
         assert parsed["valid"] is False
 
     def test_generic_exception_on_file_read_text_line_9937_9938(self, tmp_path, capsys):
@@ -1363,7 +1363,7 @@ class TestShowConfigStatus:
                 )
         assert result is False
         out = capsys.readouterr().out
-        assert "Cannot read" in out
+        assert "cannot be read (PermissionError)" in out
 
     def test_json_decode_error_json_output(self, tmp_path, capsys):
         """JSONDecodeError with output_json=True → JSON error to stdout."""

@@ -317,9 +317,9 @@ SECRET=YOUR_CLIENT_SECRET
 SCOPES=your_scopes_from_developer_console
 ```
 
-The tool reads the `.env` file on every install. Since v3.14.0 you do not need the `env` extra for this. To see which source the tool uses, run `cja_auto_sdr --show-config`.
+Put the `.env` file in the folder where you run the tool. The tool does not look in parent folders. Write each name in upper case.
 
-> **Note:** Environment variables take precedence over `config.json` if both are set.
+> **Note:** The tool looks for the credential in this order: `--profile` or `--config-file`, then `CJA_PROFILE`, then the environment variables, then `.env` in the working folder, then `config.json`. One source gives all four fields. Run `cja_auto_sdr --show-config` to see which source the tool uses.
 
 ### Option C: Profiles (Recommended for Multiple Organizations)
 

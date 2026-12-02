@@ -1,7 +1,7 @@
 """Shared helpers for the Adobe credentials standard, version 1.
 
 This module holds the one client ID mask, the notice and warning lines, the
-file mode checks, and the ``.env`` bootstrap with the record of what it loaded.
+file mode checks, and the reader of other settings in ``.env``.
 It imports only the standard library, ``core.constants`` and
 ``core.error_policies``, so any module can use it without joining an import
 cycle.
@@ -21,7 +21,6 @@ import logging
 import os
 import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -31,31 +30,26 @@ from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPT
 __all__ = [
     "CONFIG_CHECK_SCHEMA",
     "LIVE_TEST_SCHEMA",
+    "NOTION_DOTENV_NAMES",
     "PRODUCT",
     "STANDARD_FIELDS",
-    "STRICT_LOOKUP_RELEASE",
     "TOOL_NAME",
-    "DotenvSnapshot",
-    "bootstrap_dotenv",
-    "dotenv_replaced_names",
-    "dotenv_snapshot",
-    "dotenv_value_replaced_message",
+    "dotenv_disabled",
     "emit_notice",
     "emit_warning",
-    "environment_field_origins",
     "forget_shown_messages",
+    "load_notion_settings_from_dotenv",
     "lookup_flags",
     "make_private_dirs",
     "mask_client_id",
     "note_file_keys",
-    "notice_dotenv_values_replaced",
-    "record_dotenv_load",
+    "read_dotenv_settings",
+    "readable_by_others",
     "reset_credential_notice_state",
     "set_json_log_lines",
     "set_lookup_flags",
     "stderr_debug_logger",
     "variable_names",
-    "warn_if_dotenv_readable_by_others",
     "warn_if_readable_by_others",
 ]
 
@@ -64,9 +58,6 @@ CONFIG_CHECK_SCHEMA = "adobe-credentials/v1/config-check"
 LIVE_TEST_SCHEMA = "adobe-credentials/v1/live-test"
 TOOL_NAME = "cja_auto_sdr"
 PRODUCT = "cja"
-
-# The release that applies the strict lookup rules of the Adobe credentials standard.
-STRICT_LOOKUP_RELEASE = "3.15"
 
 # The four credential fields of the standard, in the order they are reported.
 STANDARD_FIELDS: tuple[str, ...] = ("org_id", "client_id", "secret", "scopes")
@@ -81,12 +72,8 @@ SHOWN_MESSAGES_VARIABLE = "_CJA_AUTO_SDR_SHOWN_MESSAGES"
 # for the same reason as the one above: worker processes inherit it.
 LINE_FORMAT_VARIABLE = "_CJA_AUTO_SDR_NOTICE_FORMAT"
 
-# The .env file that the main process loaded and the names of the variables that it
-# set, as JSON. Worker processes inherit it, see record_dotenv_load().
-DOTENV_RECORD_VARIABLE = "_CJA_AUTO_SDR_DOTENV_RECORD"
-
 # Whether --profile and --config-file were given, as JSON. main() sets it once the
-# options are read, so the lookup can say what release 3.15 will do. Worker processes
+# options are read, because the lookup order depends on them. Worker processes
 # inherit it. It is not set when the tool is used as a library.
 LOOKUP_FLAGS_VARIABLE = "_CJA_AUTO_SDR_LOOKUP_FLAGS"
 NOTICE_LOGGER_NAME = "cja_auto_sdr.credentials"
@@ -244,7 +231,7 @@ def emit_notice(
 ) -> bool:
     """Print one notice line on stderr, once per run. Returns True when it was printed.
 
-    A notice says that a later release will act differently. *code* is a notice
+    A notice says something about the lookup that changes no result. *code* is a notice
     code of the standard. *missing* names the fields of a partial source. The
     message names them too, and a JSON log record also has them in ``missing``.
     """
@@ -255,8 +242,9 @@ def emit_warning(code: str, message: str, *, dedupe_key: str | None = None) -> b
     """Print one warning line on stderr, once per run. Returns True when it was printed.
 
     *code* is ``file_readable_by_others`` or ``unknown_key`` from the standard, or a
-    code of this tool: ``upper_case_key`` and ``profile_config_not_read``. The
-    standard does not list the codes of this tool.
+    code of this tool: ``upper_case_key``, ``profile_dotenv_not_read``, ``dotenv_unreadable``,
+    ``dotenv_name_not_read`` and ``dotenv_value_read_as_written``. The standard does not
+    list the codes of this tool.
     """
     return _emit_once("Warning", code, message, dedupe_key)
 
@@ -288,20 +276,16 @@ def forget_shown_messages() -> None:
     ``main()`` calls this when a run starts, so a record that the run inherited
     from another run of the tool cannot hide a line. Worker processes do not
     call it, so they keep the lines that the main process already showed. The
-    format of the lines is forgotten too, and ``main()`` sets it again. The same
-    goes for the ``.env`` record, which the bootstrap of this run writes again.
+    format of the lines is forgotten too, and ``main()`` sets it again.
     """
     os.environ.pop(SHOWN_MESSAGES_VARIABLE, None)
     os.environ.pop(LINE_FORMAT_VARIABLE, None)
-    os.environ.pop(DOTENV_RECORD_VARIABLE, None)
     os.environ.pop(LOOKUP_FLAGS_VARIABLE, None)
 
 
 def reset_credential_notice_state() -> None:
-    """Forget the lines already shown and the ``.env`` record. Tests call this."""
-    global _dotenv_record  # noqa: PLW0603
+    """Forget the lines already shown and the options of the lookup. Tests call this."""
     forget_shown_messages()
-    _dotenv_record = None
 
 
 # ==================== FILE AND FOLDER MODES ====================
@@ -396,192 +380,54 @@ def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: logging
             )
 
 
-# ==================== THE .ENV RECORD ====================
-
-# The path of the .env file that the bootstrap loaded, and the names of the
-# variables that it set. None when the bootstrap did not run in this process.
-_dotenv_record: tuple[str, frozenset[str]] | None = None
+# ==================== OTHER SETTINGS IN .ENV ====================
 
 
-@dataclass(frozen=True)
-class DotenvSnapshot:
-    """What is known about the ``.env`` file of this run."""
-
-    path: str | None = None
-    values: dict[str, str] = field(default_factory=dict)
-    # The names of the variables that the file set in this process. None when that
-    # is not known, e.g. in a worker process that inherited its environment.
-    loaded_names: frozenset[str] | None = None
-
-    def credential_fields(self) -> list[str]:
-        """Return the credential fields that the file holds a value for."""
-        return [name for name, variable in ENV_VAR_MAPPING.items() if (self.values.get(variable) or "").strip()]
-
-    def supplied(self, variable: str) -> bool:
-        """Return True when the value of *variable* in the environment came from the file."""
-        value = os.environ.get(variable)
-        if value is None:
-            return False
-        if self.loaded_names is not None:
-            return variable in self.loaded_names
-        return self.values.get(variable) == value
-
-
-def _inherited_dotenv_record() -> tuple[str, frozenset[str]] | None:
-    """Return the record that the main process of this run left for its worker processes."""
-    try:
-        path, names = json.loads(os.environ.get(DOTENV_RECORD_VARIABLE, ""))
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(path, str) or not isinstance(names, list):
-        return None
-    return path, frozenset(name for name in names if isinstance(name, str))
-
-
-def record_dotenv_load(path: str, loaded_names: Iterable[str]) -> None:
-    """Remember the ``.env`` file that was loaded and the variables that it set.
-
-    The record is also kept in the environment. A worker process inherits the
-    variables that the file set, so its own load of the file sets nothing. With
-    the inherited record it still knows which variables came from the file.
-    """
-    global _dotenv_record  # noqa: PLW0603
-    names = frozenset(loaded_names)
-    earlier = _dotenv_record if _dotenv_record is not None else _inherited_dotenv_record()
-    if earlier is not None and earlier[0] == path:
-        names |= earlier[1]
-    _dotenv_record = (path, names)
-    os.environ[DOTENV_RECORD_VARIABLE] = json.dumps([path, sorted(names)])
-
-
-def bootstrap_dotenv(logger: logging.Logger) -> None:
-    """Load .env variables into the environment. Variables that are already set are kept."""
-    try:
-        from dotenv import find_dotenv, load_dotenv
-    except ImportError:
-        logger.debug("python-dotenv not installed (.env files will not be auto-loaded)")
-        return
-    except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
-        logger.debug("Failed to import python-dotenv for .env auto-loading: %s", e)
-        return
-
-    if _dotenv_disabled():
-        # python-dotenv loads nothing in this case, so the file is not looked for either.
-        logger.debug(".env file not read, because PYTHON_DOTENV_DISABLED is set")
-        return
-
-    try:
-        dotenv_path = find_dotenv(usecwd=True)
-        names_before = set(os.environ)
-        dotenv_loaded = load_dotenv(dotenv_path)
-        if isinstance(dotenv_path, str) and dotenv_path:
-            # Remember which variables came from the file, so the config check can name it.
-            record_dotenv_load(dotenv_path, set(os.environ) - names_before)
-        if dotenv_loaded:
-            logger.debug(".env file found and loaded")
-        else:
-            logger.debug(".env file not found (python-dotenv available but no .env file)")
-    except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
-        logger.debug("Failed to load .env via python-dotenv: %s", e)
-
-
-def _dotenv_disabled() -> bool:
-    # python-dotenv skips every load when this variable is set to a true value.
+def dotenv_disabled() -> bool:
+    """Return True when ``PYTHON_DOTENV_DISABLED`` is set to a true value. The tool then reads no ``.env`` file."""
     return os.environ.get("PYTHON_DOTENV_DISABLED", "").casefold() in {"1", "true", "t", "yes", "y"}
 
 
-def dotenv_snapshot() -> DotenvSnapshot:
-    """Return the ``.env`` file of this run, with its values. Never raises."""
-    try:
-        from dotenv import dotenv_values, find_dotenv
-    except ImportError:
-        return DotenvSnapshot()
-
-    if _dotenv_disabled():
-        # The run reads no .env file, so there is none to report.
-        return DotenvSnapshot()
-
-    try:
-        if _dotenv_record is not None:
-            path, loaded_names = _dotenv_record
-        else:
-            # The bootstrap did not run in this process. Look where it would look.
-            path, loaded_names = find_dotenv(usecwd=True), None
-        if not isinstance(path, str) or not path:
-            return DotenvSnapshot()
-        values = {key: value for key, value in dotenv_values(path).items() if isinstance(value, str)}
-    except (OSError, ValueError):
-        return DotenvSnapshot()
-    return DotenvSnapshot(path=path, values=values, loaded_names=loaded_names)
+# The Notion settings that ``.env`` in the working folder can give.
+NOTION_DOTENV_NAMES: tuple[str, ...] = (
+    "NOTION_TOKEN",
+    "NOTION_PARENT_PAGE_ID",
+    "NOTION_DATABASE_ID",
+    "NOTION_DATABASE_TITLE",
+)
 
 
-def environment_field_origins(snapshot: DotenvSnapshot | None = None) -> dict[str, str]:
-    """Return where each credential variable that is set came from.
+def load_notion_settings_from_dotenv() -> None:
+    """Take the Notion variables from ``.env`` in the working folder. A variable that is set is kept.
 
-    The result maps a field name to ``"dotenv"`` when the ``.env`` file set the
-    variable, and to ``"environment"`` when the variable was already set.
+    Only the Notion names are read. The file is not loaded into the environment as a
+    whole, so it cannot give an Adobe credential field to the credential lookup.
     """
-    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
-    origins: dict[str, str] = {}
-    for name, variable in ENV_VAR_MAPPING.items():
-        value = os.environ.get(variable)
-        if not value or not value.strip():
-            continue
-        origins[name] = "dotenv" if snapshot.supplied(variable) else "environment"
-    return origins
+    for name, value in read_dotenv_settings(NOTION_DOTENV_NAMES).items():
+        os.environ.setdefault(name, value)
 
 
-def dotenv_replaced_names(snapshot: DotenvSnapshot | None = None) -> list[str]:
-    """Return the variables whose value python-dotenv changed when it loaded the ``.env`` file.
+def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
+    """Return the values that ``.env`` in the working folder gives for *names*. Never raises.
 
-    python-dotenv replaces ``${NAME}`` in a value with the value of a variable, or
-    with empty text when the variable is not set. A variable counts when the file
-    set it and its value in the environment differs from the value as written.
+    This is for settings that are not credential fields, e.g. the Notion variables.
+    The file is not loaded into the environment, parent folders are not searched,
+    and each value is read as written. The credential lookup reads the file on its
+    own, in ``core.credentials``. A credential name in *names* is left out, so this
+    function can never hand a credential field to the environment.
     """
-    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
-    if not snapshot.path:
-        return []
+    if dotenv_disabled():
+        return {}
+    path = os.path.join(os.getcwd(), ".env")
+    if not os.path.isfile(path):
+        return {}
     try:
         from dotenv import dotenv_values
 
-        written = dotenv_values(snapshot.path, interpolate=False)
-    except (ImportError, OSError, ValueError):
-        return []
-    return sorted(
-        name
-        for name, value in written.items()
-        if isinstance(value, str) and snapshot.supplied(name) and os.environ.get(name) != value
-    )
-
-
-def dotenv_value_replaced_message(path: str, names: Iterable[str]) -> str:
-    """Return the notice text for values in ``.env`` that this release fills in. It names no value."""
-    return (
-        f"{path} holds ${{NAME}} in the value of {', '.join(names)}. This run replaces it with the value "
-        "of a variable, or with empty text when the variable is not set. "
-        f"Release {STRICT_LOOKUP_RELEASE} will read each value in .env as written."
-    )
-
-
-def notice_dotenv_values_replaced(snapshot: DotenvSnapshot | None = None) -> bool:
-    """Print the ``dotenv_value_replaced`` notice when the ``.env`` load filled in a value."""
-    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
-    names = dotenv_replaced_names(snapshot)
-    if not names or not snapshot.path:
-        return False
-    return emit_notice(
-        "dotenv_value_replaced",
-        dotenv_value_replaced_message(snapshot.path, names),
-        dedupe_key=f"{snapshot.path}|{','.join(names)}",
-    )
-
-
-def warn_if_dotenv_readable_by_others(snapshot: DotenvSnapshot | None = None) -> bool:
-    """Warn when the ``.env`` file gave a credential variable and others can read the file.
-
-    A command calls this when it uses the credential of the environment variables.
-    """
-    snapshot = snapshot if snapshot is not None else dotenv_snapshot()
-    if not snapshot.path or "dotenv" not in environment_field_origins(snapshot).values():
-        return False
-    return warn_if_readable_by_others(snapshot.path)
+        written = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
+    except (ImportError, *RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS) as e:
+        logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, e)
+        return {}
+    blocked = {*ENV_VAR_MAPPING.values(), "CJA_PROFILE"}
+    wanted = set(names) - blocked
+    return {name: value for name, value in written.items() if name in wanted and isinstance(value, str) and value}

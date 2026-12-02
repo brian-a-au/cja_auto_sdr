@@ -244,7 +244,7 @@ cp .env.example .env
 # Edit .env with your values
 ```
 
-> **Note:** Environment variables take precedence over config.json
+> **Note:** The tool looks for the credential in this order: `--profile` or `--config-file`, then `CJA_PROFILE`, then the environment variables, then `.env` in the working folder, then `config.json`. One source gives all four fields. Run `cja_auto_sdr --show-config` to see which source the tool uses.
 
 ---
 
@@ -1018,7 +1018,10 @@ cja_auto_sdr --list-dataviews
    echo $CJA_PROFILE
    ```
 2. Check for typos in profile name
-3. Use `--profile` flag explicitly to verify the profile works:
+3. Set `CJA_PROFILE` in the environment. A `.env` file cannot set it.
+4. Check that `--config-file` is not given. A given config file comes before `CJA_PROFILE`.
+5. Run `cja_auto_sdr --show-config` to see which source the tool uses and why.
+6. Use `--profile` flag explicitly to verify the profile works:
    ```bash
    cja_auto_sdr --profile client-a --list-dataviews
    ```

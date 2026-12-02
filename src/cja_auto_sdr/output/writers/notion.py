@@ -275,18 +275,18 @@ def build_sdr_blocks(
 
 
 def _load_dotenv_best_effort() -> None:
-    """Load a ``.env`` from the working directory, tolerating a missing or unreadable one."""
+    """Take the Notion variables from ``.env`` in the working folder, tolerating a missing or unreadable file.
+
+    Only the Notion names are read, and a variable that is already set is kept. The
+    file is not loaded into the environment as a whole, so it cannot give an Adobe
+    credential field to a credential lookup that runs later.
+    """
     try:
-        from dotenv import find_dotenv, load_dotenv
-    except ImportError:
-        return
+        from cja_auto_sdr.core.credential_notices import load_notion_settings_from_dotenv
+
+        load_notion_settings_from_dotenv()
     except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
-        logging.getLogger(__name__).debug("Failed to import python-dotenv for Notion .env loading: %s", e)
-        return
-    try:
-        load_dotenv(find_dotenv(usecwd=True))
-    except RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS as e:
-        logging.getLogger(__name__).debug("Failed to load .env for Notion: %s", e)
+        logging.getLogger(__name__).debug("Failed to read .env for Notion: %s", e)
 
 
 def resolve_notion_credentials(*, require_parent: bool = True) -> tuple[str, str | None]:

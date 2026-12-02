@@ -40,7 +40,12 @@ class TestShowConfigStatusProfile:
     def test_profile_found_complete(self, mock_load, capsys: pytest.CaptureFixture) -> None:
         from cja_auto_sdr.generator import show_config_status
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         result = show_config_status(profile="myprofile")
         assert result is True
         output = capsys.readouterr().out
@@ -68,22 +73,31 @@ class TestShowConfigStatusProfile:
 class TestShowConfigStatusEnvVars:
     """Lines 9910-9915: environment variable credential detection."""
 
-    @patch("cja_auto_sdr.generator.load_credentials_from_env")
-    @patch("cja_auto_sdr.generator.validate_env_credentials", return_value=True)
-    def test_env_vars_detected(self, _mock_validate, mock_load_env, capsys: pytest.CaptureFixture) -> None:
+    def test_env_vars_detected(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
         from cja_auto_sdr.generator import show_config_status
 
-        mock_load_env.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("CJA_PROFILE", raising=False)
+        for name, value in {
+            "ORG_ID": "org@Adobe",
+            "CLIENT_ID": "abcd1234efgh",
+            "SECRET": "secret12345678",
+            "SCOPES": "openid",
+        }.items():
+            monkeypatch.setenv(name, value)
         result = show_config_status()
         assert result is True
         output = capsys.readouterr().out
         assert "Environment variables" in output
 
 
-class TestShowConfigStatusStrictEnv:
-    """CFG-2: config status must reject env credentials that real runs skip."""
+class TestShowConfigStatusGivenFile:
+    """--config-status follows the order of the real run: a given config file comes before the environment."""
 
-    def test_config_status_skips_env_credentials_that_real_runs_reject(
+    def test_config_status_uses_the_given_file_before_the_environment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
         from cja_auto_sdr.generator import show_config_status
@@ -119,7 +133,9 @@ class TestShowConfigStatusFile:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         result = show_config_status(config_file=str(config))
         assert result is True
@@ -162,9 +178,9 @@ class TestShowConfigStatusFile:
         if output_json:
             payload = json.loads(output)
             assert payload["valid"] is False
-            assert "Cannot read" in payload["error"]
+            assert "is not valid JSON" in payload["error"]
         else:
-            assert "Cannot read" in output
+            assert "is not valid JSON" in output
 
     def test_config_file_not_found(self, tmp_path: Path) -> None:
         from cja_auto_sdr.generator import show_config_status
@@ -189,7 +205,9 @@ class TestShowConfigStatusJsonOutput:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         result = show_config_status(config_file=str(config), output_json=True)
         assert result is True
@@ -222,7 +240,12 @@ class TestValidateConfigOnly:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -240,7 +263,12 @@ class TestValidateConfigOnly:
         from cja_auto_sdr.core.colors import ConsoleColors
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -266,7 +294,12 @@ class TestValidateConfigOnly:
         from cja_auto_sdr.core.colors import ConsoleColors
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -292,7 +325,12 @@ class TestValidateConfigOnly:
         from cja_auto_sdr.core.colors import ConsoleColors
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -337,7 +375,9 @@ class TestValidateConfigOnly:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cja = MagicMock()
         mock_cja.getDataViews.side_effect = APIError("connection refused")
@@ -353,7 +393,9 @@ class TestValidateConfigOnly:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cjapy.CJA.return_value = object()  # no getDataViews attribute
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -367,7 +409,9 @@ class TestValidateConfigOnly:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cja = MagicMock()
         mock_cja.getDataViews.side_effect = ConnectionError("timeout")
@@ -405,7 +449,9 @@ class TestValidateConfigOnly:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cjapy.CJA.side_effect = RuntimeError("bootstrap crash")
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -439,7 +485,12 @@ class TestValidateConfigOnly:
         """Line 10201: API returns None response."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load_env.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load_env.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = None
         mock_cjapy.CJA.return_value = mock_cja
@@ -471,7 +522,9 @@ class TestValidateConfigOnly:
         _mock_validate.return_value = False  # Actually fail env validation
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
@@ -496,7 +549,12 @@ class TestValidateConfigOnlyEnvironmentStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -514,7 +572,12 @@ class TestValidateConfigOnlyEnvironmentStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -580,7 +643,12 @@ class TestValidateConfigOnlyDependenciesStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -602,7 +670,12 @@ class TestValidateConfigOnlyDependenciesStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -765,7 +838,12 @@ class TestValidateConfigOnlyOutputPermissionsStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -782,7 +860,12 @@ class TestValidateConfigOnlyOutputPermissionsStep:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -802,7 +885,12 @@ class TestValidateConfigOnlyOutputPermissionsStep:
         """Step 5 should check the output_dir passed as argument, not hard-coded '.'."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -820,7 +908,12 @@ class TestValidateConfigOnlyOutputPermissionsStep:
         """Step 5 should pass when output_dir does not exist but parent is writable."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -840,7 +933,12 @@ class TestValidateConfigOnlyOutputPermissionsStep:
         """Step 5 should fail when output_dir points to a file path."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -861,7 +959,9 @@ class TestValidateConfigOnlyOutputPermissionsStep:
 
         config = tmp_path / "config.json"
         config.write_text(
-            json.dumps({"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}),
+            json.dumps(
+                {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
+            ),
         )
         mock_cja = MagicMock()
         mock_cja.getDataViews.side_effect = APIError("connection refused")
@@ -884,7 +984,12 @@ class TestValidateConfigOnlyStepNumbering:
     ) -> None:
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
@@ -904,7 +1009,12 @@ class TestValidateConfigOnlyStepNumbering:
         """Old step numbering [X/3] should no longer appear."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load.return_value = {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678"}
+        mock_load.return_value = {
+            "org_id": "org@Adobe",
+            "client_id": "abcd1234efgh",
+            "secret": "secret12345678",
+            "scopes": "openid",
+        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja

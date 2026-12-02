@@ -306,9 +306,13 @@ class TestValidateConfigDisplayCredentialsMissingRequired:
         # Make load_profile_credentials return creds missing required fields
         gen.load_profile_credentials.return_value = profile_creds
 
-        with patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen):
-            with patch("cja_auto_sdr.cli.commands.config._check_output_dir_access"):
-                result = validate_config_only(profile="myprofile")
+        # The lookup reads the profile through generator.load_profile_credentials.
+        with (
+            patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen),
+            patch("cja_auto_sdr.generator.load_profile_credentials", gen.load_profile_credentials),
+            patch("cja_auto_sdr.cli.commands.config._check_output_dir_access"),
+        ):
+            result = validate_config_only(profile="myprofile")
 
         return result, capsys.readouterr()
 
@@ -328,7 +332,7 @@ class TestValidateConfigDisplayCredentialsMissingRequired:
         creds = {"sandbox": "prod"}
         result, captured = self._run(creds, capsys)
         assert result is False
-        assert "Missing required fields" in captured.out
+        assert "Profile 'myprofile' holds no credential field that the tool can read." in captured.out
 
 
 # ---------------------------------------------------------------------------
@@ -467,12 +471,16 @@ class TestValidateConfigProfileCredentialDisplayFails:
             "secret": "sec12345678",
         }
 
-        with patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen):
+        with (
+            patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen),
+            patch("cja_auto_sdr.generator.load_profile_credentials", gen.load_profile_credentials),
+        ):
             result = validate_config_only(profile="badprofile")
 
         assert result is False
         captured = capsys.readouterr()
-        assert "Missing required fields" in captured.out or "not set (required)" in captured.out
+        assert "Missing required fields: org_id" in captured.out
+        assert "The profile badprofile is missing: org_id, scopes." in captured.out
 
 
 # ---------------------------------------------------------------------------
@@ -862,10 +870,9 @@ class TestConfigCommandsUnsearchableParent:
     def test_validate_config_only_config_under_unsearchable_dir(self, unsearchable_dir, capsys):
         from cja_auto_sdr.cli.commands.config import validate_config_only
 
-        with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
-            result = validate_config_only(config_file=str(unsearchable_dir / "config.json"))
+        result = validate_config_only(config_file=str(unsearchable_dir / "config.json"))
         assert result is False
-        assert "not found" in capsys.readouterr().out.lower()
+        assert f"{unsearchable_dir / 'config.json'} cannot be read (" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -944,7 +951,11 @@ class TestSecretIsNeverShown:
 
     def _write(self, tmp_path):
         path = tmp_path / "config.json"
-        path.write_text(json.dumps({"org_id": "ORG@AdobeOrg", "client_id": self.CLIENT_ID, "secret": self.SECRET}))
+        path.write_text(
+            json.dumps(
+                {"org_id": "ORG@AdobeOrg", "client_id": self.CLIENT_ID, "secret": self.SECRET, "scopes": "openid"}
+            )
+        )
         return path
 
     def _clear_env(self, monkeypatch):

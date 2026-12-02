@@ -410,7 +410,7 @@ class TestImportProfileNonInteractiveExtended:
         assert (profile_dir / "config.json").stat().st_mode & 0o777 == 0o600
 
     def test_overwrite_warns_about_existing_dotenv(self, tmp_path, capsys):
-        """Overwrite with existing .env should warn about potential conflicts."""
+        """Overwrite with an existing .env says the file was kept and is not read."""
         source = tmp_path / "credentials.json"
         source.write_text(json.dumps(VALID_CREDENTIALS))
 
@@ -423,8 +423,8 @@ class TestImportProfileNonInteractiveExtended:
 
         assert result is True
         captured = capsys.readouterr()
-        assert "Warning" in captured.out
-        assert ".env" in captured.out
+        assert "Note: The .env file in the profile folder was kept." in captured.out
+        assert "The tool reads config.json only, so you can remove it." in captured.out
 
     def test_write_oserror(self, tmp_path, capsys):
         """OSError during config write returns False."""
@@ -880,7 +880,7 @@ class TestShowProfileExtended:
         assert "prod" in captured.out
 
     def test_show_profile_env_only(self, tmp_path, capsys):
-        """Profile with only .env should list only .env as source."""
+        """A profile with only .env is an error that gives the command to import the file."""
         profile_dir = tmp_path / "orgs" / "env-only"
         profile_dir.mkdir(parents=True)
         _write_dotenv(
@@ -891,12 +891,11 @@ class TestShowProfileExtended:
         with patch("cja_auto_sdr.generator.get_profile_path", return_value=profile_dir):
             result = show_profile("env-only")
 
-        assert result is True
+        assert result is False
         captured = capsys.readouterr()
-        assert ".env" in captured.out
-        # Should NOT mention config.json in sources
-        # (It may mention it elsewhere as "Sources: .env")
-        assert "Env@AdobeOrg" in captured.out
+        assert "Profile 'env-only' has no config.json" in captured.err
+        assert f"cja_auto_sdr --profile-import env-only {profile_dir / '.env'} --profile-overwrite" in captured.err
+        assert "env_secret" not in captured.err
 
 
 # ---------------------------------------------------------------------------

@@ -770,89 +770,6 @@ def _profile_flag_given(args: argparse.Namespace | None = None) -> bool:
     return _cli_option_specified("--profile")
 
 
-# Commands that read neither the active profile nor the config file. The profile
-# commands work on the profile that their own option names.
-_MODES_WITHOUT_CREDENTIAL_LOOKUP = frozenset(
-    {
-        RunMode.PROFILE_MANAGEMENT,
-        RunMode.GIT_INIT,
-        RunMode.LIST_SNAPSHOTS,
-        RunMode.PRUNE_SNAPSHOTS,
-        RunMode.COMPARE_SNAPSHOTS,
-    }
-)
-
-
-def _notice_profile_and_config_both_given(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
-    """Print a notice when a profile and a config file are both given. The profile is used.
-
-    --show-config lists the notice in its own report, so it is not printed there.
-    A command that looks up no credential prints no notice, e.g. --profile-test,
-    because the notice would name a profile that the command does not use.
-    """
-    if getattr(args, "show_config", False) or not _config_file_flag_given():
-        return
-    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
-        return
-    profile = resolve_active_profile(getattr(args, "profile", None))
-    if not profile:
-        return
-    from cja_auto_sdr.cli.commands.show_config import profile_and_config_message
-    from cja_auto_sdr.core.credential_notices import emit_notice
-
-    emit_notice(
-        "profile_and_config_both_given",
-        profile_and_config_message(profile, profile_from_flag=_profile_flag_given(args)),
-    )
-
-
-def _notice_dotenv_values_replaced(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
-    """Print a notice when the .env load replaced ${NAME} in a value. The run uses the new value.
-
-    --show-config lists the notice in its own report, so it is not printed there.
-    A command that looks up no credential prints no notice, as above.
-    """
-    if getattr(args, "show_config", False):
-        return
-    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
-        return
-    from cja_auto_sdr.core.credential_notices import notice_dotenv_values_replaced
-
-    notice_dotenv_values_replaced()
-
-
-def _notice_lookup_order(args: argparse.Namespace, inferred_mode: RunMode | None = None) -> None:
-    """Print a notice when release 3.15 will use another credential because of its lookup order.
-
-    The notices cover a config file that the environment variables beat, a .env file in a
-    parent folder, a .env file that sets CJA_PROFILE, and a .env file and a config file
-    that hold different credentials. --show-config lists them in its
-    own report, so they are not printed there. A command that looks up no credential
-    prints no notice, as above.
-    """
-    if getattr(args, "show_config", False):
-        return
-    if inferred_mode in _MODES_WITHOUT_CREDENTIAL_LOOKUP and getattr(args, "watch_data_views", None) is None:
-        return
-    from cja_auto_sdr.core.credential_notices import emit_notice
-    from cja_auto_sdr.core.credentials import dotenv_and_config_notice, lookup_order_notices
-
-    profile = resolve_active_profile(getattr(args, "profile", None))
-    config_file = getattr(args, "config_file", None) or "config.json"
-    # The lookup prints this notice as well, with the same key, so it is shown once. It is
-    # printed here for the commands that do not run that lookup, e.g. --config-status.
-    differ = dotenv_and_config_notice(profile, config_file)
-    if differ is not None:
-        emit_notice("dotenv_and_config_differ", differ[0], dedupe_key=differ[1])
-    for code, message in lookup_order_notices(
-        profile=profile,
-        profile_from_flag=_profile_flag_given(args),
-        config_file=config_file,
-        config_file_given=_config_file_flag_given(),
-    ):
-        emit_notice(code, message)
-
-
 @lru_cache(maxsize=1)
 def _known_long_options() -> frozenset[str]:
     """Return canonical long-option strings from the configured parser."""
@@ -4845,6 +4762,8 @@ def run_dry_run(
             display_source = f"Profile: {resolved_source.split(':', 1)[1]}"
         elif resolved_source == "environment":
             display_source = "Environment variables"
+        elif resolved_source == "dotenv":
+            display_source = f".env file: {os.path.abspath('.env')}"
         elif resolved_source.startswith("config:"):
             display_source = f"Config file: {os.path.abspath(config_file)}"
         else:
@@ -7745,16 +7664,24 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     args = parse_arguments()
     # Credential notices and warnings follow the log format: JSON log records with
     # --log-format json (which --agent-mode sets), plain lines on stderr otherwise.
-    from cja_auto_sdr.core.credential_notices import set_json_log_lines, set_lookup_flags
+    from cja_auto_sdr.core.credential_notices import (
+        load_notion_settings_from_dotenv,
+        set_json_log_lines,
+        set_lookup_flags,
+    )
+
+    # The Notion settings may come from .env in the working folder. Nothing else is taken
+    # from that file here: the credential lookup reads it on its own, as a source.
+    load_notion_settings_from_dotenv()
 
     # setup_logging() reads the format without regard to case, e.g. LOG_FORMAT=JSON.
     set_json_log_lines(str(getattr(args, "log_format", None) or "").lower() == "json")
-    # The lookup reads these to say what release 3.15 will do in its notices.
+    # The lookup order depends on these: --profile or --config-file comes first.
     set_lookup_flags(profile_from_flag=_profile_flag_given(args), config_file_given=_config_file_flag_given())
     # --notion-database-title is a convenience for NOTION_DATABASE_TITLE: surface it
     # in the environment so every create path (single SDR, org-report, push-to-notion)
     # resolves the new database's title uniformly without threading it through the
-    # pipeline config. The flag wins over a .env value (load_dotenv won't override it).
+    # pipeline config. The flag wins over a .env value (a variable that is set is kept).
     _notion_database_title = getattr(args, "notion_database_title", None)
     if isinstance(_notion_database_title, str) and _notion_database_title:
         os.environ["NOTION_DATABASE_TITLE"] = _notion_database_title
@@ -7943,10 +7870,6 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         )
         print(result)
         sys.exit(0)
-
-    _notice_profile_and_config_both_given(args, inferred_mode)
-    _notice_dotenv_values_replaced(args, inferred_mode)
-    _notice_lookup_order(args, inferred_mode)
 
     # Handle --watch mode (continuous monitoring loop). Dispatched before color theme
     # setup and the other CLI subcommand handlers so that --watch takes precedence over

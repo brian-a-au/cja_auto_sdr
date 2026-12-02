@@ -103,7 +103,7 @@ export SECRET="p8e-XXX..."
 export SCOPES="your_scopes_from_developer_console"
 ```
 
-Or create a `.env` file. The tool reads it on every install, because `python-dotenv` is a required dependency since v3.14.0:
+Or create a `.env` file in the working folder. The tool reads it as a source of its own, after the environment variables. It does not put the values of the file into the environment. See [.env File Format](#env-file-format).
 
 ```bash
 # .env file
@@ -125,7 +125,7 @@ SCOPES=your_scopes_from_developer_console
 
 ### Method 3: Profiles (Recommended for Multiple Organizations)
 
-If you work with multiple Adobe Organizations, profiles are the recommended approach. Each profile is a named directory under `~/.cja/orgs/` containing credentials that can be activated via CLI or environment variable.
+If you work with multiple Adobe Organizations, profiles are the recommended approach. Each profile is a named folder under `~/.cja/orgs/` that holds a `config.json` file. You choose a profile with `--profile` or with the `CJA_PROFILE` environment variable.
 
 ```bash
 # Create a profile interactively
@@ -214,6 +214,8 @@ cja_auto_sdr --sample-config
 | `LOG_FORMAT` | Log output format: `text` (human-readable) or `json` (structured) | text |
 | `OUTPUT_DIR` | Default output directory for generated files | Current directory |
 
+Set these variables in the environment. A `.env` file does not set them.
+
 ### Notion Integration Environment Variables
 
 These variables are used when publishing SDRs to Notion (`--format notion`, `--push-to-notion`, or `--notion-create-database`).
@@ -277,10 +279,19 @@ SCOPES=your_scopes_from_developer_console
 
 # Optional
 # SANDBOX=dev
-# LOG_LEVEL=DEBUG
 ```
 
-The tool looks for `.env` in the working folder first and then in each parent folder, and it uses the first file that it finds. It loads the values into the environment, and a variable that is already set keeps its value. To stop the tool from reading this `.env` file, set `PYTHON_DOTENV_DISABLED=1`. The tool then does not look for the file, and `--show-config` does not list it. The `.env` file inside a profile folder is still read, because the tool reads that file itself and not with `python-dotenv`.
+The tool reads `.env` like this:
+
+- It reads `.env` in the working folder only. It does not look in parent folders.
+- The file is a source of its own. It comes after the environment variables and before the default `config.json`. See [Configuration Precedence](#configuration-precedence).
+- The tool does not put the values of the file into the environment. A variable that is set in the environment comes first.
+- The tool reads only the names in upper case, e.g., `ORG_ID`. A credential name in another case, e.g., `org_id`, is not read, and the warning `dotenv_name_not_read` names it.
+- The tool reads each value as written. It does not fill in `${NAME}`. A credential value that holds `${` gives the warning `dotenv_value_read_as_written`.
+- The file cannot set `CJA_PROFILE`, `LOG_LEVEL`, `LOG_FORMAT`, `OUTPUT_DIR` or the retry settings. Set these in the environment.
+- The Notion variables are the only other names that the tool takes from the file. See [Notion Integration Environment Variables](#notion-integration-environment-variables).
+
+To stop the tool from reading `.env`, set `PYTHON_DOTENV_DISABLED=1`. The tool then does not read the file, and `--show-config` does not list it.
 
 ---
 
@@ -377,7 +388,7 @@ cja_auto_sdr --dry-run
 ```text
 [1/5] Checking environment... Python 3.14.2, darwin
 [2/5] Checking dependencies... core: cjapy, pandas, numpy, xlsxwriter, tqdm, python-dotenv; optional: scipy, argcomplete
-[3/5] Checking credentials... profile "default" loaded
+[3/5] Checking credentials... Credential found in: Profile: default
 [4/5] Testing API connectivity... authenticated as user@example.com
 [5/5] Checking output permissions... output directory writable
 ✔ All checks passed
@@ -399,14 +410,14 @@ cja_auto_sdr --profile client-a --show-config
 
 The report holds these things:
 
-- Every source that holds a value, highest first. A file is shown with its path. A profile is shown with both of its files, `config.json` and `.env`. A `.env` file is shown with the path where the tool found it.
-- Every source that was skipped because it was partial, with the names of the missing fields.
+- Every source that holds a value, highest first. A file is shown with its path. A profile is shown with the path of its `config.json`.
+- A partial source, with the names of the missing fields. The lookup stops at a partial source, so the sources below it are listed as not used.
 - The profile, when one is used.
 - The client ID as its first 4 characters, `****`, and its last 4 characters.
 - Whether the secret is set. No character of the secret is shown.
 - The scopes, exactly as you gave them.
 - Any problems, e.g., a missing field.
-- Any notices about a later release.
+- Any notices and warnings.
 
 The command exits 0 when the credential is ready to use, and 1 when it is not.
 
@@ -414,7 +425,7 @@ A file that the lookup reads and cannot use is the problem `file_unreadable`. Th
 
 - A `--config-file` or `--config` file that does not exist.
 - A config file that is not valid JSON, or that does not hold one JSON object.
-- A profile's `config.json` that is not valid JSON, or that does not hold one JSON object, when the profile has no `.env` file with a credential.
+- A profile's `config.json` that is not valid JSON, or that does not hold one JSON object.
 
 The message names the file and the problem. The lookup stops there and does not go on to a lower source. `--profile-test` reports the same code for such a profile. Other commands stop with an error that names the file and the problem. A default `config.json` that does not exist is not a problem of its own. When no source gives a credential, the problem is `no_credential`.
 
@@ -428,24 +439,23 @@ With `--format json`, the output has the config check shape of the Adobe credent
   "product": "cja",
   "ok": true,
   "profile": null,
-  "source": {"kind": "default_config", "name": "config file config.json", "path": "/work/config.json"},
+  "source": {"kind": "dotenv", "name": ".env file", "path": "/work/.env"},
   "sources": [
     {
-      "kind": "environment",
-      "name": "environment variables",
-      "path": null,
-      "used": false,
-      "fields": ["org_id", "client_id"],
-      "skipped": "partial",
-      "missing": ["secret", "scopes"]
+      "kind": "dotenv",
+      "name": ".env file",
+      "path": "/work/.env",
+      "used": true,
+      "fields": ["org_id", "client_id", "secret", "scopes"],
+      "skipped": null
     },
     {
       "kind": "default_config",
       "name": "config file config.json",
       "path": "/work/config.json",
-      "used": true,
+      "used": false,
       "fields": ["org_id", "client_id", "secret", "scopes"],
-      "skipped": null
+      "skipped": "lower_priority"
     }
   ],
   "credential": {
@@ -458,9 +468,8 @@ With `--format json`, the output has the config check shape of the Adobe credent
   "problems": [],
   "notices": [
     {
-      "code": "partial_source_skipped",
-      "message": "The environment variables hold part of a credential. Missing: SECRET, SCOPES. ...",
-      "missing": ["secret", "scopes"]
+      "code": "dotenv_and_config_differ",
+      "message": "/work/.env and /work/config.json hold different credentials. This run uses the .env file, ..."
     }
   ],
   "warnings": []
@@ -471,38 +480,29 @@ The `kind` of a source is one of `flag_profile`, `profile_variable`, `environmen
 
 ### Notices and Warnings
 
-A notice is one line on stderr. It says that release 3.15 will act differently in your setup. A notice never changes the result of the run, the exit code, or stdout. Each notice is printed once per run.
+A notice is one line on stderr. A notice never changes the result of the run, the exit code, or stdout. Each notice is printed once per run. The tool prints one notice:
 
-| Notice | When it is printed | What release 3.15 will do |
-|--------|--------------------|--------------------------|
-| `dotenv_and_config_differ` | The `.env` file and the config file hold different credentials. The notice names the source that this run uses | It will read `.env` in the working folder only, as a source of its own |
-| `partial_source_skipped` | The environment variables hold some of the four fields and a required one is missing. The notice names the missing variables. This run skips them and reads the config file | It will stop with an error. When it does not read these variables, e.g., because they came from `.env` in a parent folder, the notice names the source that it will use |
-| `partial_source_skipped` | A source has `org_id`, `client_id` and `secret` and no scopes. The source is the environment variables, a profile or a config file. This run still uses the source, so sign-in cannot start. The notice names `SCOPES` for the variables and `scopes` for a file. `--show-config` also lists the problem `partial_source` | It will report the source as a partial source that lacks scopes. When it uses another source first, e.g., the file that `--config-file` names, the notice names that source and what it will do there |
-| `mixed_sources` | The four fields come from two places, e.g., the environment variables and `.env`, or the two files of a profile | It will take all four fields from one source |
-| `profile_and_config_both_given` | A profile and `--config-file` are both given. This run uses the profile | `--profile` with `--config-file` will be an error. With `CJA_PROFILE`, the config file will be used |
-| `dotenv_value_replaced` | A value that the `.env` file set holds `${NAME}`, and this run replaces it with the value of the variable `NAME`, or with empty text when `NAME` is not set. The notice names the variables and the file. It never shows a value | It will read each value in `.env` as written |
+| Notice | When it is printed |
+|--------|--------------------|
+| `dotenv_and_config_differ` | The `.env` file in the working folder gives the credential, and the default `config.json` holds a complete credential that is different. The run uses the `.env` file. Keep the credential in one of the two files |
 
-The tool also prints these notices. Their codes are in the codes file of the standard too. Each one is printed only when release 3.15 would not use the same credential:
+`--show-config` lists the notice in its report and does not print it on stderr.
 
-| Notice | When it is printed | What release 3.15 will do |
-|--------|--------------------|--------------------------|
-| `config_file_not_read` | `--config-file` or `--config` names a file, and the environment variables also hold a credential. This run uses the environment variables, also when `.env` set them, and does not read the file | It will use the file that `--config-file` names. When that file does not exist, cannot be read or lacks a field, it will stop with an error |
-| `dotenv_in_parent_folder` | The credential comes from a `.env` file in a parent folder of the working folder, and no `--config-file` is given | It will read `.env` in the working folder only |
-| `variable_name_case` | A profile `.env` file sets a credential field with a name that is not in upper case, e.g., `org_id`, and that name changes the credential. The notice names the names as written and the file. It never shows a value | It will read only the names in upper case, e.g., `ORG_ID` |
-| `dotenv_sets_profile_variable` | The `.env` file sets `CJA_PROFILE`, and no `--profile` or `--config-file` is given. This run uses that profile | It will not load `.env` into the environment, so `.env` cannot choose a profile. It will use the environment variables, `.env` in the working folder or the config file instead |
-
-A warning is also one line on stderr. `file_readable_by_others` is a code of the Adobe credentials standard:
+A warning is also one line on stderr. These codes are codes of the Adobe credentials standard:
 
 | Warning | When it is printed |
 |---------|--------------------|
-| `file_readable_by_others` | The group or other users can read a credential file that the tool reads. This covers a `.env` file that set a credential variable of the run. Run `chmod 600` on the file. The check is skipped on Windows |
+| `file_readable_by_others` | The group or other users can read a credential file that the tool reads. Run `chmod 600` on the file. The check is skipped on Windows |
+| `dotenv_name_not_read` | The `.env` file sets a credential name that is not in upper case, e.g., `org_id`. The tool does not read that name. The warning names the names as written and the file. It never shows a value |
+| `dotenv_value_read_as_written` | A credential value in the `.env` file holds `${NAME}`. The tool reads the value as written and does not fill in the variable. The warning names the variables and the file. It never shows a value |
+| `dotenv_unreadable` | The `.env` file cannot be read, e.g., it is not valid UTF-8. The tool skips the file and goes on to the next source |
 
 The tool also prints these warnings. Their codes belong to this tool and are not codes of the standard:
 
 | Warning | When it is printed |
 |---------|--------------------|
 | `upper_case_key` | A JSON file holds a credential key in upper case, e.g., `ORG_ID`. File keys are lower case, so the key was not read |
-| `profile_config_not_read` | A profile's `config.json` is not valid JSON, or does not hold one JSON object, and the profile also has a `.env` file with a credential. The run does not read `config.json` and uses the `.env` file, as earlier releases did. Fix `config.json` or remove it. Release 3.15 will stop with the error `file_unreadable` instead |
+| `profile_dotenv_not_read` | A profile folder holds a `.env` file beside `config.json`. A profile is read from `config.json` only, so the `.env` file is not read. The warning names the names in the file and no value. Move any value that you need into `config.json`, and then remove the `.env` file |
 
 With `--log-format json`, which `--agent-mode` sets, a notice or a warning is not a plain text line. It is a JSON log record on stderr with the level `WARNING` and the logger `cja_auto_sdr.credentials`. The text is in `message`, the code is in `code`, and `kind` is `notice` or `warning`. `--log-level` does not hide these records.
 
@@ -512,7 +512,7 @@ A key that the tool does not know is ignored. With `--log-level DEBUG`, one log 
 
 ## Configuration Precedence
 
-When both config.json and environment variables are present:
+The tool looks for the credential in this order, highest first. This is the order of rule L3.1 of the Adobe credentials standard:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -520,28 +520,38 @@ When both config.json and environment variables are present:
 │                       (highest to lowest)                       │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
-│  1. Environment Variables (ORG_ID, CLIENT_ID, etc.)             │
-│     ↓ (if not set, falls back to...)                            │
+│  1. --profile NAME, or --config-file PATH                       │
+│     Giving both is an error.                                    │
 │                                                                 │
-│  2. .env file (loaded via python-dotenv)                        │
-│     ↓ (if not set, falls back to...)                            │
+│  2. CJA_PROFILE (a profile named by the environment variable)   │
 │                                                                 │
-│  3. --config-file PATH (explicit path)                          │
-│     Replaces the default config.json. Step 4 is skipped.        │
+│  3. Environment variables (ORG_ID, CLIENT_ID, SECRET, SCOPES)   │
 │                                                                 │
-│  4. config.json in current directory (default)                  │
+│  4. .env file in the working folder                             │
+│                                                                 │
+│  5. config.json in the working folder (default)                 │
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+The lookup follows these rules:
+
+- The first source that holds any of the four fields gives the credential. The tool does not read the sources below it.
+- One source gives all four fields, `org_id`, `client_id`, `secret` and `scopes`. The tool never takes some fields from one source and the rest from another.
+- A source that holds some of the four fields and lacks others is a partial source. The run stops with the error `partial_source`, which names the missing fields. The tool does not go on to a lower source. `scopes` counts as a required field.
+- A file that the lookup reads and cannot use stops the run with the error `file_unreadable`. This covers a `--config-file` that does not exist.
+- When no source holds a field, the error is `no_credential`.
+
+Run `cja_auto_sdr --show-config` to see every source, which one gives the credential, and why.
 
 **Practical Example:**
 
 ```bash
 # config.json has ORG_ID=ABC@AdobeOrg
-# Environment has ORG_ID=XYZ@AdobeOrg
+# Environment has ORG_ID, CLIENT_ID, SECRET and SCOPES, with ORG_ID=XYZ@AdobeOrg
 
 cja_auto_sdr --list-dataviews
-# Uses: XYZ@AdobeOrg (environment wins)
+# Uses: XYZ@AdobeOrg (the environment variables come before config.json)
 ```
 
 ### Checking Active Configuration
@@ -574,13 +584,14 @@ Profiles are stored in your **user home directory** (not the project directory):
 ```text
 ~/.cja/orgs/
 ├── client-a/
-│   ├── config.json     # JSON credentials
-│   └── .env            # ENV format (optional, overrides JSON)
+│   └── config.json     # JSON credentials
 ├── client-b/
 │   └── config.json
 └── internal/
-    └── .env
+    └── config.json
 ```
+
+A profile is its `config.json` file. The tool does not read a `.env` file in a profile folder. See [What a Profile Holds](#what-a-profile-holds).
 
 **Expanded paths by platform:**
 
@@ -641,7 +652,7 @@ cja_auto_sdr --profile client-a --list-dataviews
 cja_auto_sdr -p client-a "My Data View" --format excel
 ```
 
-**Environment variable:**
+**Environment variable.** Set `CJA_PROFILE` in the environment. A `.env` file cannot set it.
 
 ```bash
 export CJA_PROFILE=client-a
@@ -729,22 +740,20 @@ The message says that the tool could not sign in again, and it gives Adobe's ans
 
 A message that the tool takes from Adobe, at sign-in or in the data views call, is cut to 200 characters. The tool removes the secret and the full client ID first, so no part of the secret is left at the cut. The words of the tool around Adobe's text do not count toward the limit.
 
-### Profile Credential Precedence
+### What a Profile Holds
 
-Within a profile, credentials are loaded in this order:
+A profile is read from its `config.json` file only. The file holds all four fields, `org_id`, `client_id`, `secret` and `scopes`. A profile that lacks one of them stops the run with the error `partial_source`.
 
-1. `.env` file values (if present)
-2. `config.json` values (base)
+The tool does not read a `.env` file in a profile folder:
 
-The `.env` file overrides any matching values from `config.json`, allowing you to:
-- Store base configuration in `config.json`
-- Override specific values via `.env` for environment-specific settings
+- A `.env` file beside `config.json` gives the warning `profile_dotenv_not_read`. Move any value that you need into `config.json`, and then remove the `.env` file.
+- A profile folder with a `.env` file and no `config.json` is an error. The error gives the command that writes the `.env` file as `config.json`, e.g., `cja_auto_sdr --profile-import client-a ~/.cja/orgs/client-a/.env --profile-overwrite`.
 
 ### Environment Variables for Profiles
 
 | Variable | Description |
 |----------|-------------|
-| `CJA_PROFILE` | Default profile (overridden by `--profile`) |
+| `CJA_PROFILE` | Default profile. `--profile` and `--config-file` come before it. Set it in the environment, because a `.env` file cannot set it |
 | `CJA_HOME` | Override default `~/.cja` directory |
 
 ### Profile Naming Rules
@@ -759,39 +768,22 @@ Profile names must:
 
 The tool creates a new profile folder with mode 0700 and writes `config.json` with mode 0600, so only your user account can read them. A folder that already exists keeps its mode.
 
-### Updated Configuration Precedence
+### Changes in Release 3.15.0
 
-When profiles are enabled, the complete credential loading order is:
+Release 3.15.0 applies Level 3 of the Adobe credentials standard. It can change which credential the tool uses. Check your setup with `cja_auto_sdr --show-config` after you upgrade. These are the changes:
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Configuration Precedence                    │
-│                       (highest to lowest)                       │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  1. Profile credentials (if --profile or CJA_PROFILE)           │
-│     ↓ (if not set, falls back to...)                            │
-│                                                                 │
-│  2. Environment Variables (ORG_ID, CLIENT_ID, etc.)             │
-│     ↓ (if not set, falls back to...)                            │
-│                                                                 │
-│  3. .env file (loaded via python-dotenv)                        │
-│     ↓ (if not set, falls back to...)                            │
-│                                                                 │
-│  4. --config-file PATH (explicit path)                          │
-│     Replaces the default config.json. Step 5 is skipped.        │
-│                                                                 │
-│  5. config.json in current directory (default)                  │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-```
+- `--config-file` comes before `CJA_PROFILE` and the environment variables. Before 3.15.0, the environment variables came first.
+- `--profile` and `--config-file` together are an error. Before 3.15.0, the profile was used.
+- A partial source stops the run with `partial_source`. Before 3.15.0, a partial set of environment variables was skipped, and the tool read the config file.
+- A source without `scopes` is a partial source.
+- The tool reads `.env` in the working folder only, as a source of its own. It does not put the values into the environment. Before 3.15.0, the tool also looked in parent folders and loaded the file into the environment.
+- `.env` cannot set `CJA_PROFILE`, `LOG_LEVEL`, `LOG_FORMAT`, `OUTPUT_DIR` or the retry settings. Set them in the environment.
+- The tool reads a value in `.env` as written. It does not fill in `${NAME}`.
+- The tool reads only upper case names in `.env`.
+- A profile is its `config.json` only. To keep a profile that has only a `.env` file, run `cja_auto_sdr --profile-import NAME ~/.cja/orgs/NAME/.env --profile-overwrite`.
+- A damaged profile `config.json` stops the run with `file_unreadable`, also when the folder has a `.env` file.
 
-### Backwards Compatibility
-
-The profile feature is fully backwards compatible:
-- Existing `config.json` files work when no profile is specified
-- Existing environment variables work when no profile is active
-- The `--config-file` flag still works and replaces the default `config.json` path
+`--config-status` and `--config-status --config-json` keep the output shape of earlier releases. They now report the source that the new lookup uses.
 
 ---
 

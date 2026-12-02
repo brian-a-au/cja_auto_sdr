@@ -1,7 +1,7 @@
 """Tests for cja_auto_sdr.api.client — targeting uncovered lines.
 
 Covers:
-- _bootstrap_dotenv inner try/except paths (lines 31-38)
+- .env read as its own source: it is never loaded into the environment
 - _config_from_env direct configure + stale cleanup paths
 - configure_cjapy default logger creation (lines 96-97)
 - configure_cjapy unknown source format fallback (line 132)
@@ -17,7 +17,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -25,7 +25,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cja_auto_sdr.api.client as _client_module
 from cja_auto_sdr.api.client import (
-    _bootstrap_dotenv,
     _cleanup_stale_temp_configs,
     _config_from_env,
     _describe_unexpected_probe_payload,
@@ -75,57 +74,52 @@ def mock_config_file(tmp_path):
     return str(config_file)
 
 
-# ==================== _bootstrap_dotenv (lines 31-38) ====================
+# ==================== .env as a source of its own ====================
 
 
-class TestBootstrapDotenv:
-    """Tests for _bootstrap_dotenv inner try/except paths."""
+class TestDotenvIsNotLoaded:
+    """configure_cjapy reads .env as a source and never puts its values into the environment."""
 
-    def test_dotenv_loaded_successfully(self, mock_logger):
-        """load_dotenv returns True -> logs '.env file found and loaded'."""
-        mock_load_dotenv = Mock(return_value=True)
-        with patch.dict("sys.modules", {"dotenv": MagicMock(load_dotenv=mock_load_dotenv)}):
-            # Re-execute the function so it picks up the patched module
-            _bootstrap_dotenv(mock_logger)
+    @pytest.fixture
+    def work(self, tmp_path, monkeypatch, clean_env):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.chdir(tmp_path)
+        return tmp_path
 
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any(".env file found and loaded" in c for c in calls)
+    def test_a_dotenv_credential_is_used_and_not_loaded(self, work, mock_logger):
+        (work / ".env").write_text(
+            f"ORG_ID=env@AdobeOrg\nCLIENT_ID={'a' * 32}\nSECRET={'b' * 32}\nSCOPES=openid\nLOG_LEVEL=DEBUG\n"
+        )
+        with patch.object(_client_module.cjapy, "configure"):
+            success, source, credentials = configure_cjapy(logger=mock_logger)
 
-    def test_dotenv_no_env_file(self, mock_logger):
-        """load_dotenv returns False -> logs '.env file not found'."""
-        mock_load_dotenv = Mock(return_value=False)
-        with patch.dict("sys.modules", {"dotenv": MagicMock(load_dotenv=mock_load_dotenv)}):
-            _bootstrap_dotenv(mock_logger)
+        assert success is True
+        assert source == f".env file: {(work / '.env').resolve()}"
+        assert credentials["org_id"] == "env@AdobeOrg"
+        for name in ("ORG_ID", "SECRET", "LOG_LEVEL"):
+            assert name not in os.environ
 
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any(".env file not found" in c for c in calls)
+    def test_python_dotenv_not_installed_skips_the_file(self, work, mock_logger):
+        (work / ".env").write_text("ORG_ID=env@AdobeOrg\n")
+        (work / "config.json").write_text(
+            json.dumps({"org_id": "cfg@AdobeOrg", "client_id": "a" * 32, "secret": "b" * 32, "scopes": "openid"})
+        )
+        with patch.dict("sys.modules", {"dotenv": None}), patch.object(_client_module.cjapy, "configure"):
+            success, source, _credentials = configure_cjapy(logger=mock_logger)
 
-    def test_dotenv_load_raises_exception(self, mock_logger):
-        """load_dotenv raises an exception -> logs the failure."""
-        mock_load_dotenv = Mock(side_effect=OSError("Permission denied"))
-        with patch.dict("sys.modules", {"dotenv": MagicMock(load_dotenv=mock_load_dotenv)}):
-            _bootstrap_dotenv(mock_logger)
+        assert success is True
+        assert source.startswith("Config file: ")
 
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any("Failed to load .env" in c for c in calls)
+    @pytest.mark.parametrize("error", [OSError("Permission denied"), RuntimeError("internal dotenv failure")])
+    def test_a_failure_of_python_dotenv_is_not_fatal(self, work, error):
+        from cja_auto_sdr.core.credentials import read_dotenv_source
 
-    def test_dotenv_load_runtime_error_is_non_fatal(self, mock_logger):
-        """Unexpected loader failures are still best-effort and must not abort."""
-        mock_load_dotenv = Mock(side_effect=RuntimeError("internal dotenv failure"))
-        with patch.dict("sys.modules", {"dotenv": MagicMock(load_dotenv=mock_load_dotenv)}):
-            _bootstrap_dotenv(mock_logger)
+        (work / ".env").write_text("ORG_ID=env@AdobeOrg\n")
+        with patch("dotenv.dotenv_values", side_effect=error):
+            found = read_dotenv_source(work / ".env")
 
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any("Failed to load .env" in c for c in calls)
-
-    def test_dotenv_not_installed(self, mock_logger):
-        """Import of dotenv fails -> logs 'python-dotenv not installed'."""
-        # Temporarily remove dotenv from sys.modules if present, and make import fail
-        with patch.dict("sys.modules", {"dotenv": None}):
-            _bootstrap_dotenv(mock_logger)
-
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any("python-dotenv not installed" in c for c in calls)
+        assert found.credentials == {}
+        assert found.error.startswith("cannot be read (")
 
 
 class TestDataviewListingPayloadHelpers:
@@ -155,23 +149,6 @@ class TestDataviewListingPayloadHelpers:
         detail = _describe_unexpected_probe_payload({"error": {"statusCode": 500, "message": "backend timeout"}})
         assert "statusCode=500" in detail
         assert "backend timeout" in detail
-
-    def test_dotenv_import_runtime_error_is_non_fatal(self, mock_logger):
-        """Unexpected dotenv import errors should remain best-effort."""
-        import builtins
-
-        real_import = builtins.__import__
-
-        def _import_with_runtime_error(name, *args, **kwargs):
-            if name == "dotenv":
-                raise RuntimeError("broken dotenv install")
-            return real_import(name, *args, **kwargs)
-
-        with patch("builtins.__import__", side_effect=_import_with_runtime_error):
-            _bootstrap_dotenv(mock_logger)
-
-        calls = [str(c) for c in mock_logger.debug.call_args_list]
-        assert any("Failed to import python-dotenv" in c for c in calls)
 
 
 # ==================== _config_from_env direct configure + stale cleanup ====================
@@ -373,10 +350,9 @@ class TestConfigFromEnvCleanup:
 class TestConfigureCjapyDefaultLogger:
     """Tests for configure_cjapy when no logger is provided."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client.cjapy")
-    def test_creates_default_logger_when_none(self, mock_cjapy, mock_resolver_class, mock_dotenv):
+    def test_creates_default_logger_when_none(self, mock_cjapy, mock_resolver_class):
         """configure_cjapy with logger=None should create its own logger."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
@@ -398,10 +374,9 @@ class TestConfigureCjapyDefaultLogger:
 class TestConfigureCjapyUnknownSource:
     """Tests for configure_cjapy when source has an unrecognized format."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client.cjapy")
-    def test_unknown_source_format_used_as_is(self, mock_cjapy, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_unknown_source_format_used_as_is(self, mock_cjapy, mock_resolver_class, mock_logger):
         """When source is not profile:*, environment, or config:*, use raw string."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
@@ -424,9 +399,8 @@ class TestConfigureCjapyUnknownSource:
 class TestConfigureCjapyProfileErrors:
     """Tests for configure_cjapy handling of profile-specific exceptions."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
-    def test_profile_not_found_error(self, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_profile_not_found_error(self, mock_resolver_class, mock_logger):
         """ProfileNotFoundError is caught and returns failure tuple."""
         mock_resolver = Mock()
         mock_resolver.resolve.side_effect = ProfileNotFoundError("Profile 'missing' not found", profile_name="missing")
@@ -439,9 +413,8 @@ class TestConfigureCjapyProfileErrors:
         assert creds is None
         mock_logger.error.assert_called()
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
-    def test_profile_config_error(self, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_profile_config_error(self, mock_resolver_class, mock_logger):
         """ProfileConfigError is caught and returns failure tuple."""
         mock_resolver = Mock()
         mock_resolver.resolve.side_effect = ProfileConfigError("Invalid JSON in profile config", profile_name="broken")
@@ -454,9 +427,8 @@ class TestConfigureCjapyProfileErrors:
         assert creds is None
         mock_logger.error.assert_called()
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
-    def test_credential_source_error(self, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_credential_source_error(self, mock_resolver_class, mock_logger):
         """CredentialSourceError is caught and returns failure tuple."""
         mock_resolver = Mock()
         mock_resolver.resolve.side_effect = CredentialSourceError(
@@ -668,10 +640,9 @@ class TestInitializeCjaGenericException:
 class TestConfigureCjapySourceDisplay:
     """Tests for configure_cjapy source formatting in display_source."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
-    def test_profile_source_display(self, mock_config_env, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_profile_source_display(self, mock_config_env, mock_resolver_class, mock_logger):
         """Profile source is formatted as 'Profile: <name>'."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
@@ -685,10 +656,9 @@ class TestConfigureCjapySourceDisplay:
         assert success is True
         assert display_source == "Profile: production"
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client.cjapy")
-    def test_config_file_source_display(self, mock_cjapy, mock_resolver_class, mock_dotenv, mock_logger, tmp_path):
+    def test_config_file_source_display(self, mock_cjapy, mock_resolver_class, mock_logger, tmp_path):
         """Config file source shows resolved path."""
         config_path = tmp_path / "my_config.json"
         config_path.write_text(json.dumps({"org_id": "x", "client_id": "y", "secret": "z"}))
@@ -707,10 +677,9 @@ class TestConfigureCjapySourceDisplay:
         # Should contain the resolved path
         assert "my_config.json" in display_source
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
-    def test_environment_source_display(self, mock_config_env, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_environment_source_display(self, mock_config_env, mock_resolver_class, mock_logger):
         """Environment source is formatted as 'Environment variables'."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
@@ -731,10 +700,9 @@ class TestConfigureCjapySourceDisplay:
 class TestConfigureCjapyEnvProfileResolution:
     """Tests for configure_cjapy resolving CJA_PROFILE from environment."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
-    def test_whitespace_only_profile_ignored(self, mock_config_env, mock_resolver_class, mock_dotenv, mock_logger):
+    def test_whitespace_only_profile_ignored(self, mock_config_env, mock_resolver_class, mock_logger):
         """A profile argument of only whitespace is treated as None."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
@@ -751,14 +719,12 @@ class TestConfigureCjapyEnvProfileResolution:
         # profile should resolve to None since it's whitespace-only
         mock_resolver.resolve.assert_called_once_with(profile=None, config_file="config.json")
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
     def test_cja_profile_env_var_whitespace_ignored(
         self,
         mock_config_env,
         mock_resolver_class,
-        mock_dotenv,
         mock_logger,
     ):
         """CJA_PROFILE env var with only whitespace is treated as not set."""
@@ -775,14 +741,12 @@ class TestConfigureCjapyEnvProfileResolution:
         assert success is True
         mock_resolver.resolve.assert_called_once_with(profile=None, config_file="config.json")
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
     def test_cja_profile_env_var_used_when_no_cli_profile(
         self,
         mock_config_env,
         mock_resolver_class,
-        mock_dotenv,
         mock_logger,
     ):
         """CJA_PROFILE env var is used when profile argument is None."""
