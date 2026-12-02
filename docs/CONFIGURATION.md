@@ -488,19 +488,19 @@ A notice is one line on stderr. A notice never changes the result of the run, th
 
 `--show-config` lists the notice in its report and does not print it on stderr.
 
-A warning is also one line on stderr. These codes are codes of the Adobe credentials standard:
+A warning is also one line on stderr. `file_readable_by_others` is a code of the Adobe credentials standard:
 
 | Warning | When it is printed |
 |---------|--------------------|
 | `file_readable_by_others` | The group or other users can read a credential file that the tool reads. Run `chmod 600` on the file. The check is skipped on Windows |
-| `dotenv_name_not_read` | The `.env` file sets a credential name that is not in upper case, e.g., `org_id`. The tool does not read that name. The warning names the names as written and the file. It never shows a value |
-| `dotenv_value_read_as_written` | A credential value in the `.env` file holds `${NAME}`. The tool reads the value as written and does not fill in the variable. The warning names the variables and the file. It never shows a value |
-| `dotenv_unreadable` | The `.env` file cannot be read, e.g., it is not valid UTF-8. The tool skips the file and goes on to the next source |
 
-The tool also prints these warnings. Their codes belong to this tool and are not codes of the standard:
+The tool also prints these warnings. Their codes belong to this tool and are not codes of the standard. aa_auto_sdr uses the same codes for its `.env` warnings:
 
 | Warning | When it is printed |
 |---------|--------------------|
+| `dotenv_name_not_read` | The `.env` file sets a credential name that is not in upper case, e.g., `org_id`. The tool does not read that name. The warning names the names as written and the file. It never shows a value |
+| `dotenv_value_read_as_written` | A credential value in the `.env` file holds `${NAME}`. The tool reads the value as written and does not fill in the variable. The warning names the variables and the file. It never shows a value |
+| `dotenv_unreadable` | The `.env` file cannot be read, e.g., it is not valid UTF-8. The tool skips the file and goes on to the next source |
 | `upper_case_key` | A JSON file holds a credential key in upper case, e.g., `ORG_ID`. File keys are lower case, so the key was not read |
 | `profile_dotenv_not_read` | A profile folder holds a `.env` file beside `config.json`. A profile is read from `config.json` only, so the `.env` file is not read. The warning names the names in the file and no value. Move any value that you need into `config.json`, and then remove the `.env` file |
 
