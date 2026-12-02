@@ -12,6 +12,7 @@ The tool supports multiple output formats beyond Excel, providing flexible integ
 | **HTML** | Professional web-ready report | Web viewing, sharing, presentations |
 | **Markdown** (.md) | GitHub/Confluence compatible tables | Documentation, version control, PRs |
 | **Notion** | Notion page with structured blocks | Collaborative docs, Notion-based wikis |
+| **Ossie** (.ossie.json) | Apache Ossie semantic model and a portability report | AI agents and tools that read vendor-neutral business definitions |
 | **Console** | Terminal output with ASCII formatting | Quick review, diff comparison, org-wide analysis, discovery |
 | **All** | Generate all formats simultaneously (includes console in diff/org-wide modes) | Complete documentation package |
 
@@ -25,6 +26,7 @@ The tool supports multiple output formats beyond Excel, providing flexible integ
 | HTML | ✓ | ✓ | ✓ | ✗ |
 | Markdown | ✓ | ✓ | ✓ | ✗ |
 | Notion | ✓ | ✗ | ✓ (catalog only) | ✗ |
+| Ossie | ✓ | ✗ | ✗ | ✗ |
 | Console/Table | ✗ | ✓ (default) | ✓ (default) | ✓ (default) |
 | All | ✓ | ✓ | ✓ | ✗ |
 
@@ -110,7 +112,7 @@ cja_auto_sdr dv_12345 --stats --output -
 cja_auto_sdr dv_12345 --stats --format csv --output stats.csv
 ```
 
-> **`--output` and SDR generation:** For single data view SDR generation, `--output <file>` applies to the single-file formats (`json`, `html`, `markdown`, `excel`) and writes that one file. `--output -`/`stdout` streams the SDR as JSON (use `--format json`); progress and logs go to stderr so stdout stays clean for piping. Multi-file formats (`csv`, `all`) and the external `notion` target ignore `--output` and keep auto-naming, so use `--output-dir` for those.
+> **`--output` and SDR generation:** For single data view SDR generation, `--output <file>` applies to the single-file formats (`json`, `html`, `markdown`, `excel`) and writes that one file. `--output -`/`stdout` streams the SDR as JSON (use `--format json`); progress and logs go to stderr so stdout stays clean for piping. Multi-file formats (`csv`, `all`, `ossie`) and the external `notion` target ignore `--output` and keep auto-naming, so use `--output-dir` for those.
 
 > **Note:** When using `--output -` or `--output stdout`, the `--quiet` flag is automatically enabled to prevent decorative output from mixing with the data.
 
@@ -775,6 +777,103 @@ Typical output sizes for a data view with 150 metrics and 75 dimensions:
 
 ---
 
+### 8. Apache Ossie Format
+
+`--format ossie` writes the data view as an [Apache Ossie](https://github.com/apache/ossie) semantic model, plus a portability report. Apache Ossie (incubating, formerly Open Semantic Interchange) is a vendor-neutral specification for semantic models. The specification is still changing, so the tool follows one pinned commit of it, at version `0.3.0.dev0`.
+
+This first version is description only. A CJA component has no SQL table here, so the model holds Adobe IDs and Adobe definitions, not SQL that can be run. Its value is one vendor-neutral set of business definitions for AI agents and other tools.
+
+```bash
+# Dimensions and metrics only
+cja_auto_sdr dv_12345 --format ossie
+
+# With calculated metrics, segments and derived field definitions
+cja_auto_sdr dv_12345 --format ossie --include-all-inventory
+```
+
+The format writes two files next to the other outputs, with the same base name:
+
+| File | Content |
+|------|---------|
+| `<base>.ossie.json` | The semantic model |
+| `<base>.ossie.portability.json` | The portability report |
+
+The model file is JSON, which is an accepted Ossie form. A YAML parser reads the JSON file as it is. YAML output may be added in a later version.
+
+**Rules of the format:**
+
+- `ossie` is not part of `all`, `reports`, `data` or `ci`. Ask for it by name.
+- It works for SDR generation only, also with `--batch`. Diff, org-report and the other modes exit 1.
+- `--output` does not apply, because the format writes two files. The tool prints a warning and writes under `--output-dir`.
+- Calculated metrics, segments and derived field definitions are in the model only when their `--include-*` flag is set, as in every other format.
+- `--metrics-only` and `--dimensions-only` leave the other kind out of both files.
+
+**What the model holds:**
+
+| Adobe | Ossie |
+|-------|-------|
+| Data view | The model and its one dataset. `name` is an identifier form of the data view ID, and `source` is the placeholder `adobe-cja://<dataViewId>` |
+| Dimension | A dataset field, with the friendly name in `label` |
+| Metric | A dataset metric |
+| Calculated metric | A model metric. The expression is the Adobe definition as canonical JSON (sorted keys, no spaces), and the formula summary is in `ai_context.instructions` |
+| Segment | An entry under `segments` in the model-level `nonportable_extensions` data, because Ossie has no construct for a segment yet |
+| Derived field | Its dimension or metric, with the definition under `derived_field` in the extension data |
+
+- **Names.** A component name is an identifier form of the Adobe ID: `variables/evar1` becomes `evar1`. The name is in lower case, has only letters, digits and `_`, and has at most 128 characters. A name that would start with a digit gets the prefix `c_`. When two IDs give the same name, the first in ID order keeps it and the others get `_2`, `_3` and so on. The original Adobe ID is always in the extension data, under `id`.
+- **Expressions.** No expression has `sql`. Every expression is `nonportable_dialects` with the dialect `ADOBE_CJA`, and it holds the Adobe component ID or, for a calculated metric, the Adobe definition.
+- **Synonyms.** `ai_context.synonyms` holds the friendly name, the title if it differs, and the Adobe ID. Nothing is invented.
+- **Adobe-only properties.** Every other property that Adobe returns for a component is under `nonportable_extensions`, with the vendor name `ADOBE_CJA`.
+- **What the run left out.** When the run did not fetch an inventory, or left metrics or dimensions out, the model-level extension data lists it under `not_included` with a reason (`not_requested`, `unavailable` or `excluded`).
+
+**The portability report** is the `ossie_portability` input of the `ossie-portability` pack of sdr-grader (`--extra-input ossie_portability=<file>`). It has these keys and no others:
+
+| Key | Value |
+|-----|-------|
+| `protocol_version` | `1` |
+| `converter_name` | `cja-auto-sdr` |
+| `converter_version` | The version of this tool |
+| `ossie_spec_version` | `0.3.0.dev0` |
+| `platform` | `cja` |
+| `instance_id` | The data view ID |
+| `components` | One row for every component, with `component_id`, `kind`, `outcome` and `reason` |
+
+- `kind` is `dimension`, `metric`, `calculated_metric`, `segment` or `derived_field`. When the run has `--include-derived`, a derived field is reported with the kind `derived_field` and not as a dimension or a metric. Without that flag it is reported as its dimension or metric.
+- `outcome` uses the Apache Ossie portability vocabulary. In this version, every component in the model is `SURVIVED_VENDOR_ONLY`, because it keeps only its Adobe form. A component that is left out is `DROPPED_DIAGNOSED`. The tool never drops a component without a row.
+- The rows are ordered by kind, in the order above, and then by `component_id`. Each ID appears once for a kind.
+- `component_id` is the Adobe ID exactly as the SDR JSON output holds it.
+
+sdr-grader assesses the pack only when the report covers every component of the snapshot and names no other component. The two files come from two runs, because `ossie` is not part of any alias. So write the SDR JSON snapshot and the Ossie files with the same data view and the same `--include-*`, `--metrics-only` and `--dimensions-only` flags, one run after the other:
+
+```bash
+cja_auto_sdr dv_12345 --format json --include-all-inventory
+cja_auto_sdr dv_12345 --format ossie --include-all-inventory
+```
+
+When the two files do not match, sdr-grader excludes the rules and reports them as not assessed. The run does not fail, and the grade is not a pass:
+
+| Difference | Reason that sdr-grader gives |
+|------------|------------------------------|
+| Another data view | The evidence is for another platform, report suite or data view |
+| The report names a component that the SDR JSON does not hold. A difference in `--include-derived` alone causes this, because it changes the kind of a derived field | The evidence names components this snapshot does not hold |
+| The SDR JSON holds a component that the report does not have, e.g., one that was added between the two runs | The evidence does not cover every component in this snapshot |
+
+With `--include-derived` and `--metrics-only` or `--dimensions-only`, the derived fields of the other kind are in the derived inventory and not in the model. They are reported as `DROPPED_DIAGNOSED` with `component_row_unavailable`. sdr-grader's rule PORT-004 can then fire because of the flags, and not because of the conversion.
+
+| `reason` | Meaning |
+|----------|---------|
+| `adobe_expression_only` | The component is in the model with its Adobe ID or Adobe definition as the expression |
+| `no_ossie_construct` | A segment. It is in the model-level extension data |
+| `definition_unavailable` | A calculated metric with no definition. Its Adobe ID is the expression |
+| `repeated_id` | Two or more different rows have this ID, so the component is left out |
+| `id_used_by_dimension` | A metric has the ID of a dimension, so the metric is left out |
+| `component_row_unavailable` | A derived field has no dimension or metric row in this run, so it is left out |
+
+A row with no ID at all cannot be named in the report. The tool counts such rows under `rows_without_id` in the model-level extension data and logs a warning.
+
+**Same input, same bytes.** Both files have sorted keys, 2-space indents and UTF-8 text, they end with one newline, and they hold no timestamp. NaN and Infinity are never written.
+
+---
+
 ## Use Case Recommendations
 
 ### Excel - When to Use
@@ -817,6 +916,12 @@ Typical output sizes for a data view with 150 metrics and 75 dimensions:
 - Pull request attachments
 - Technical documentation
 - Text-based archival
+
+### Ossie - When to Use
+
+- Giving AI agents the business definitions of a data view
+- Loading Adobe definitions into a tool that reads Apache Ossie
+- Input for the `ossie-portability` pack of sdr-grader
 
 ### All - When to Use
 

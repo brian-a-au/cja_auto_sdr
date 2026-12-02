@@ -408,6 +408,8 @@ dev = [
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
     "markdown-it-py>=4.0",
+    "jsonschema>=4.0",
+    "apache-ossie",
 ]
 ```
 

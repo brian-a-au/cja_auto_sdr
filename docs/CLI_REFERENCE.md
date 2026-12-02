@@ -175,6 +175,7 @@ An exception inside a validation check or worker fails the run with `DQ_VALIDATI
 | `html` | ✓ | ✓ | ✓ | ✗ |
 | `markdown` | ✓ | ✓ | ✓ | ✗ |
 | `notion` | ✓ | ✗ | ✓ (catalog only — see note) | ✗ |
+| `ossie` | ✓ | ✗ | ✗ | ✗ |
 | `console` | ✗ | ✓ (default) | ✓ (default) | ✓ (default) |
 | `all` | ✓ | ✓ | ✓ | ✗ |
 
@@ -183,6 +184,8 @@ An exception inside a validation check or worker fails the run with `DQ_VALIDATI
 > **Note:** Console format is supported for diff comparison, org-wide analysis, and discovery. Using `--format console` with SDR generation will show an error with suggested alternatives.
 >
 > **Note:** In diff and org-wide modes, `--format all` includes console output (displayed in terminal) in addition to all file formats.
+>
+> **Note:** `--format ossie` writes an Apache Ossie semantic model (`<base>.ossie.json`) and a portability report (`<base>.ossie.portability.json`). It is not part of `all`, `reports`, `data` or `ci`. It works for SDR generation only, also with `--batch`. Every other mode exits 1 with `--format ossie is only supported in SDR generation mode`. `--output` does not apply, because the format writes two files. Use `--output-dir`. See [OUTPUT_FORMATS.md](OUTPUT_FORMATS.md#8-apache-ossie-format).
 >
 > **Note:** `--org-report --format notion` publishes a **lightweight catalog** only — one registry row per data view from the org report summary. It fills Name, Data View ID, Metrics Count, Dimensions Count, owner/dates, and an SDR Page link where a detail page already exists. It does **not** fetch segments, calculated metrics, or derived fields; does **not** run data-quality validation (those columns are left empty, Data Quality shows `unknown`); does **not** create detail pages; and runs serially. For complete rows with all counts and detail pages, use `--batch <ids> --format notion` instead.
 

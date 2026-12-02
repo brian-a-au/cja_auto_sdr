@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--format ossie` writes a data view as an [Apache Ossie](https://github.com/apache/ossie) semantic model, plus a portability report. Apache Ossie is a vendor-neutral specification for semantic models. The tool follows one pinned commit of it, at version `0.3.0.dev0`. This first version is description only: the model holds Adobe IDs and Adobe definitions for AI agents and other tools, and no SQL.
+  - The format writes two files next to the other outputs: `<base>.ossie.json` (the model) and `<base>.ossie.portability.json` (the report). The model file is JSON, which is an accepted Ossie form, and a YAML parser reads it as it is. YAML output may be added later.
+  - Dimensions become fields, metrics become dataset metrics, and calculated metrics become model metrics. Segments and all Adobe-only properties are under `nonportable_extensions` with the vendor name `ADOBE_CJA`. Calculated metrics, segments and derived field definitions are included when their `--include-*` flag is set.
+  - The report is the `ossie_portability` input of sdr-grader. It has one row for every component, with an outcome from the Apache Ossie portability vocabulary and a reason. A component that is left out always has a row.
+  - `ossie` is not part of `all`, `reports`, `data` or `ci`. It works for SDR generation only, and every other mode exits 1. `--output` does not apply, because the format writes two files.
+  - The same data view gives the same bytes: sorted keys, no timestamps, and no NaN or Infinity.
+  - There is no new runtime dependency. The Apache Ossie Python package and `jsonschema` are development dependencies, used only by the tests.
+
 ## [3.14.1] - 2026-11-30
 
 This release adds notices and corrects notice text for release 3.15, which will apply Level 3 of the Adobe credentials standard. No lookup result changes, so the tool uses the same credential as in v3.14.0. No exit code changes. The new and changed lines go to stderr, or into the report of `--show-config`. The only other change in output is the code that `--profile-test` reports in one case of a failed second sign-in.

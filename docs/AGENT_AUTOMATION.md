@@ -63,7 +63,9 @@ uv run cja_auto_sdr <dv_id> --format json --run-summary-json -
 ```
 
 `--output -` implies `--quiet`, so stdout contains only the payload and stderr contains any log output.
-Single-SDR generation streams the SDR JSON to stdout when you pass `--format json --output -`; a `--output <file>` path writes the single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Multi-file formats (`csv`, `all`) and `notion` keep auto-naming under `--output-dir`.
+Single-SDR generation streams the SDR JSON to stdout when you pass `--format json --output -`; a `--output <file>` path writes the single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Multi-file formats (`csv`, `all`, `ossie`) and `notion` keep auto-naming under `--output-dir`.
+
+`--format ossie` writes two JSON files for AI agents and other tools: `<base>.ossie.json`, an Apache Ossie semantic model of the data view with the business definitions, and `<base>.ossie.portability.json`, a report with one row for every component. Both files have sorted keys and no timestamps, so the same data view gives the same bytes. See [OUTPUT_FORMATS.md](OUTPUT_FORMATS.md#8-apache-ossie-format).
 
 ### Typed SDR JSON
 
