@@ -842,12 +842,22 @@ The model file is JSON, which is an accepted Ossie form. A YAML parser reads the
 - The rows are ordered by kind, in the order above, and then by `component_id`. Each ID appears once for a kind.
 - `component_id` is the Adobe ID exactly as the SDR JSON output holds it.
 
-sdr-grader assesses the pack only when the report covers every component of the snapshot and names no other component. So write the SDR JSON snapshot and the Ossie files with the same data view and the same `--include-*`, `--metrics-only` and `--dimensions-only` flags:
+sdr-grader assesses the pack only when the report covers every component of the snapshot and names no other component. The two files come from two runs, because `ossie` is not part of any alias. So write the SDR JSON snapshot and the Ossie files with the same data view and the same `--include-*`, `--metrics-only` and `--dimensions-only` flags, one run after the other:
 
 ```bash
 cja_auto_sdr dv_12345 --format json --include-all-inventory
 cja_auto_sdr dv_12345 --format ossie --include-all-inventory
 ```
+
+When the two files do not match, sdr-grader excludes the rules and reports them as not assessed. The run does not fail, and the grade is not a pass:
+
+| Difference | Reason that sdr-grader gives |
+|------------|------------------------------|
+| Another data view | The evidence is for another platform, report suite or data view |
+| The report names a component that the SDR JSON does not hold. A difference in `--include-derived` alone causes this, because it changes the kind of a derived field | The evidence names components this snapshot does not hold |
+| The SDR JSON holds a component that the report does not have, e.g., one that was added between the two runs | The evidence does not cover every component in this snapshot |
+
+With `--include-derived` and `--metrics-only` or `--dimensions-only`, the derived fields of the other kind are in the derived inventory and not in the model. They are reported as `DROPPED_DIAGNOSED` with `component_row_unavailable`. sdr-grader's rule PORT-004 can then fire because of the flags, and not because of the conversion.
 
 | `reason` | Meaning |
 |----------|---------|

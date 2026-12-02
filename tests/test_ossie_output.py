@@ -339,7 +339,9 @@ class TestModel:
         assert {row["kind"] for row in report["components"]} == {"calculated_metric", "segment"}
 
     def test_empty_data_view(self):
-        model, report = build_ossie_documents(data_view_id="dv_1", data_view=None, metrics=[], dimensions=[])
+        model, report = build_ossie_documents(
+            data_view_id="dv_1", data_view=None, metrics=[], dimensions=[], converter_version="1.2.3"
+        )
         assert model["datasets"][0]["fields"] == []
         assert model["datasets"][0]["metrics"] == []
         assert "description" not in model
@@ -418,6 +420,12 @@ class TestReport:
             "instance_id",
             "components",
         }
+
+    @pytest.mark.parametrize("overrides", [{"data_view_id": " "}, {"converter_version": ""}])
+    def test_empty_instance_or_version_is_never_reported(self, overrides):
+        """sdr-grader stops with an input error on an empty ``instance_id`` or ``converter_version``."""
+        with pytest.raises(ValueError):
+            _build(**overrides)
 
     def test_rows_have_exactly_the_contract_keys(self):
         _, report = _build()
@@ -734,6 +742,14 @@ class TestWriter:
         report = json.loads(Path(paths[1]).read_text(encoding="utf-8"))
         assert model["metrics"][0]["name"] == "cm_rev_per_visit"
         assert model["nonportable_extensions"][0]["data"]["segments"][0]["id"] == "s_mobile"
+        # sdr-grader checks the exact type, so 1.0, "1" and true are all wrong.
+        assert type(report["protocol_version"]) is int
+        assert report["protocol_version"] == 1
+        assert '"protocol_version": 1\n' in Path(paths[1]).read_text(encoding="utf-8")
+        for key in ("converter_name", "converter_version", "ossie_spec_version", "instance_id"):
+            assert isinstance(report[key], str)
+            assert 0 < len(report[key]) <= 200
+            assert report[key].isprintable()
         assert report["converter_name"] == "cja-auto-sdr"
         assert report["converter_version"] == __version__
         assert report["instance_id"] == "dv_abc123"

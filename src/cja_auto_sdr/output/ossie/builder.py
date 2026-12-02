@@ -303,7 +303,7 @@ def build_ossie_documents(
     segments: Sequence[Mapping[str, Any]] | None = None,
     derived_fields: Sequence[Mapping[str, Any]] | None = None,
     not_included: Mapping[str, str] | None = None,
-    converter_version: str = "",
+    converter_version: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build the Ossie model and the portability report for one data view.
 
@@ -323,9 +323,18 @@ def build_ossie_documents(
     with the kind ``derived_field`` and not as a dimension or a metric.
 
     Returns ``(model, report)``. Both are strict JSON data.
+
+    Raises ``ValueError`` when ``data_view_id`` or ``converter_version`` is
+    empty. sdr-grader stops with an input error on a report with an empty
+    ``instance_id`` or ``converter_version``, so such a report is never built.
     """
     data_view = data_view or {}
     data_view_id = _id(data_view_id)
+    converter_version = _text(converter_version)
+    if not data_view_id:
+        raise ValueError("The Ossie output needs a data view ID")
+    if not converter_version:
+        raise ValueError("The Ossie output needs a converter version")
     data_view_name = _text(data_view.get("name"))
     data_view_description = _text(data_view.get("description"))
     model_name = slugify(data_view_id)
