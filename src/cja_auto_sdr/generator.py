@@ -2116,6 +2116,13 @@ def _validate_semantic_flag_relationships(
             "--format notion is only supported in SDR generation or org-report mode "
             "(use --push-to-notion <json_file> to publish a saved artifact instead)",
         )
+    if (
+        _normalize_output_format(getattr(args, "format", None)) == "ossie"
+        and non_sdr_mode
+        # Watch mode rejects every --format with its own message below.
+        and getattr(args, "watch_data_views", None) is None
+    ):
+        _exit_error("--format ossie is only supported in SDR generation mode")
     if _normalize_output_format(getattr(args, "format", None)) == "notion":
         try:
             _workers = int(getattr(args, "workers", 1) or 1)
@@ -4196,8 +4203,9 @@ def process_single_dataview(
         # --json-typed reads metrics/dimensions before display formatting below.
         # format_json_cell replaces cells with new strings and never mutates the
         # nested objects, so a frame copy is enough to keep the native values.
+        # --format ossie reads the same native frames for the Ossie model.
         native_frames: dict[str, pd.DataFrame] = {}
-        if json_typed:
+        if json_typed or output_format == "ossie":
             native_frames = {"Metrics": metrics.copy(), "Dimensions": dimensions.copy()}
 
         try:
@@ -4507,6 +4515,28 @@ def process_single_dataview(
                         data_dict, metadata_dict, base_filename, output_dir, logger, output_path=redirect_output_path
                     )
                     output_files.append(markdown_output)
+
+                elif fmt == "ossie":
+                    from cja_auto_sdr.output.ossie import write_ossie_output
+
+                    output_files.extend(
+                        write_ossie_output(
+                            data_view_id=data_view_id,
+                            data_view=lookup_data if isinstance(lookup_data, dict) else {},
+                            # A family the run leaves out has no sheet in data_dict.
+                            metrics=native_frames.get("Metrics") if "Metrics" in data_dict else None,
+                            dimensions=native_frames.get("Dimensions") if "Dimensions" in data_dict else None,
+                            base_filename=base_filename,
+                            output_dir=output_dir,
+                            logger=logger,
+                            inventory_objects={
+                                "derived": derived_inventory_obj,
+                                "calculated": calculated_inventory_obj,
+                                "segments": segments_inventory_obj,
+                            },
+                            inventory_statuses=inventory_statuses,
+                        )
+                    )
 
                 elif fmt == "notion":
                     from cja_auto_sdr.output.writers.notion import (

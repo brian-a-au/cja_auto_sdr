@@ -215,9 +215,10 @@ def _write_direct_text_compatible(
     *,
     encoding: str,
     file_mode: int | None = None,
+    newline: str | None = None,
 ) -> None:
     """Write directly to preserve inode-backed overwrite semantics."""
-    with open(path, "w", encoding=encoding) as f:
+    with open(path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
         os.fsync(f.fileno())
@@ -271,9 +272,9 @@ def _stage_json_write(
     _stage_text_write(tmp_path, text, encoding="utf-8")
 
 
-def _stage_text_write(tmp_path: Path, content: str, *, encoding: str) -> None:
+def _stage_text_write(tmp_path: Path, content: str, *, encoding: str, newline: str | None = None) -> None:
     """Write text content to a staged temp file and fsync it."""
-    with open(tmp_path, "w", encoding=encoding) as f:
+    with open(tmp_path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
         os.fsync(f.fileno())
@@ -375,10 +376,15 @@ def write_text_atomic_compatible(
     *,
     encoding: str = "utf-8",
     file_mode: int | None = None,
+    newline: str | None = None,
 ) -> Path:
     """Write text compatibly, preserving overwrite-visible path semantics.
 
     This is the text-file counterpart of :func:`write_json_atomic_compatible`.
+
+    ``newline`` is passed to :func:`open`. The default writes the line ends of
+    the platform. Pass ``"\n"`` for a file whose bytes must be the same on
+    every platform.
     """
     target_path = Path(path)
     target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -391,6 +397,7 @@ def write_text_atomic_compatible(
             content=content,
             encoding=encoding,
             file_mode=file_mode,
+            newline=newline,
         )
 
     if _target_exists_for_compatible_write(target_path, resolved):
@@ -403,7 +410,7 @@ def write_text_atomic_compatible(
         temp_dir=temp_dir,
         file_mode=file_mode,
         direct_write=direct_write,
-        stage_write=lambda tmp_path: _stage_text_write(tmp_path, content, encoding=encoding),
+        stage_write=lambda tmp_path: _stage_text_write(tmp_path, content, encoding=encoding, newline=newline),
     )
 
 

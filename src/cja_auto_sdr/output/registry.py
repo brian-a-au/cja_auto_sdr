@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from cja_auto_sdr.output.ossie import write_ossie_output
 from cja_auto_sdr.output.writers import (
     write_csv_output,
     write_excel_output,
@@ -20,6 +21,7 @@ WRITER_REGISTRY = {
     "markdown": write_markdown_output,
     "md": write_markdown_output,
     "notion": write_notion_output,
+    "ossie": write_ossie_output,
 }
 
 

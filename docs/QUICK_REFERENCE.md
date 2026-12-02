@@ -6,7 +6,7 @@ Single-page command cheat sheet for CJA SDR Generator v3.14.1.
 
 | Mode | Purpose | Output |
 |------|---------|--------|
-| **SDR Generation** | Document a data view's dimensions, metrics, and calculated metrics | Excel (default), CSV, JSON, HTML, Markdown, Notion |
+| **SDR Generation** | Document a data view's dimensions, metrics, and calculated metrics | Excel (default), CSV, JSON, HTML, Markdown, Notion, Ossie |
 | **Diff Comparison** | Compare two data views or snapshots to identify changes | Console (default), Excel, CSV, JSON, HTML, Markdown |
 | **Org-Wide Analysis** | Analyze component usage across all data views in an organization | Console (default), Excel, CSV, JSON, HTML, Markdown |
 | **Discovery** | List data views, connections, and datasets in your CJA org | Console (default), CSV, JSON |
@@ -409,6 +409,7 @@ cja_auto_sdr --list-dataviews  # Uses client-a
 | `--no-color` | Disable ANSI color codes in console output (global) |
 | `--format-pr-comment` | Output in GitHub/GitLab PR comment format |
 | `--format notion` | Publish SDR directly to Notion (detail pages require `NOTION_TOKEN` + `NOTION_PARENT_PAGE_ID`; org-report catalog output to an existing database requires a token and database ID, but no parent page) |
+| `--format ossie` | Write an Apache Ossie semantic model (`<base>.ossie.json`) and a portability report (`<base>.ossie.portability.json`). SDR generation only. Not part of `all` or the shorthands |
 | `--push-to-notion JSON_FILE` | Push existing JSON artifact to Notion (no CJA API call) |
 | `--notion-force-new` | Force a new Notion page instead of updating existing; records the superseded page as an orphan |
 | `--notion-database-id ID` | ID of the "CJA SDR Registry" database; upserts a row after publishing. Falls back to `NOTION_DATABASE_ID` env var |

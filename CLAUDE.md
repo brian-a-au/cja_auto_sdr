@@ -135,6 +135,7 @@ src/cja_auto_sdr/
 │   ├── notion_org_publisher.py # Org-report Notion publisher
 │   ├── writers/             # Format writers (csv, excel, json, html, markdown, notion)
 │   ├── sdr/                 # SDR document generators
+│   ├── ossie/               # Apache Ossie model and portability report (--format ossie)
 │   ├── diff/                # Diff renderers (console, grouped, csv, json, html, excel, markdown, pr_comment)
 │   └── inventory/           # Inventory summary display
 │

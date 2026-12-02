@@ -552,8 +552,21 @@ Requirements:
         "--format",
         type=str,
         default=None,
-        choices=["console", "excel", "csv", "json", "html", "markdown", "notion", "all", "reports", "data", "ci"],
-        help="Output format: excel, csv, json, html, markdown, notion, all, or shorthand (reports=excel+markdown, data=csv+json, ci=json+markdown). Default: excel for SDR, console for diff",
+        choices=[
+            "console",
+            "excel",
+            "csv",
+            "json",
+            "html",
+            "markdown",
+            "notion",
+            "ossie",
+            "all",
+            "reports",
+            "data",
+            "ci",
+        ],
+        help="Output format: excel, csv, json, html, markdown, notion, ossie, all, or shorthand (reports=excel+markdown, data=csv+json, ci=json+markdown). ossie writes an Apache Ossie model and a portability report and is not part of all or the shorthands. Default: excel for SDR, console for diff",
     )
 
     parser.add_argument(

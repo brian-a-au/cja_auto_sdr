@@ -10,8 +10,8 @@
       },
       "format": {
         "type": "string",
-        "enum": ["excel", "csv", "json", "html", "markdown", "notion", "all", "reports", "data", "ci"],
-        "description": "Output format for the SDR artifact. Supports direct formats plus aliases: 'all' (all formats + console), 'reports' (excel + markdown), 'data' (csv + json), and 'ci' (json + markdown). Use 'notion' to publish directly to a Notion page (requires NOTION_TOKEN and NOTION_PARENT_PAGE_ID env vars and the 'notion' optional extra). When NOTION_DATABASE_ID or notion_database_id is set, also upserts a complete 14-property row in the CJA SDR Registry database. JSON is recommended for machine-readable downstream processing."
+        "enum": ["excel", "csv", "json", "html", "markdown", "notion", "ossie", "all", "reports", "data", "ci"],
+        "description": "Output format for the SDR artifact. Supports direct formats plus aliases: 'all' (all formats + console), 'reports' (excel + markdown), 'data' (csv + json), and 'ci' (json + markdown). Use 'notion' to publish directly to a Notion page (requires NOTION_TOKEN and NOTION_PARENT_PAGE_ID env vars and the 'notion' optional extra). When NOTION_DATABASE_ID or notion_database_id is set, also upserts a complete 14-property row in the CJA SDR Registry database. JSON is recommended for machine-readable downstream processing. Use 'ossie' to write an Apache Ossie semantic model ('<base>.ossie.json') and a portability report ('<base>.ossie.portability.json') under the output directory; it is not part of any alias and does not use the output path."
       },
       "json_typed": {
         "type": "boolean",
