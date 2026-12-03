@@ -17,7 +17,6 @@ metadata.
 from __future__ import annotations
 
 import datetime as dt
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -312,9 +311,10 @@ def ensure_database(
         )
 
     # Title resolves from NOTION_DATABASE_TITLE (which the --notion-database-title
-    # flag populates) and falls back to the default. This runs after .env is
-    # loaded by the calling writer, so a .env-configured title is honored too.
-    title_text = os.environ.get("NOTION_DATABASE_TITLE") or DATABASE_DEFAULT_TITLE
+    # flag populates), then from .env in the working folder, and falls back to the default.
+    from cja_auto_sdr.core.credential_notices import notion_setting
+
+    title_text = notion_setting("NOTION_DATABASE_TITLE") or DATABASE_DEFAULT_TITLE
     created = _call_with_rate_limit_retry(
         client.databases.create,
         parent={"type": "page_id", "page_id": parent_page_id},

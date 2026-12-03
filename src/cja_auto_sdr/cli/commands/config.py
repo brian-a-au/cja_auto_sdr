@@ -15,7 +15,6 @@ from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY, MIN_PYTHON_VERSION
 from cja_auto_sdr.core.credential_notices import (
     mask_client_id,
     note_file_keys,
-    warn_if_dotenv_readable_by_others,
     warn_if_readable_by_others,
 )
 
@@ -33,26 +32,6 @@ def _generator_module():
     from cja_auto_sdr import generator as _generator
 
     return _generator
-
-
-def _clean_config_file_values(config: dict[str, Any]) -> dict[str, Any]:
-    """Clean config.json values the way real runs do (strip, unquote, list secret, comma scopes).
-
-    Values whose JSON type cannot be cleaned (for example a number or object for a
-    required field) are kept raw so diagnostics still report the type error.
-    """
-    from cja_auto_sdr.core.credentials import filter_credentials
-
-    cleaned: dict[str, Any] = dict(filter_credentials(config))
-    for key in ("org_id", "client_id", "secret"):
-        raw = config.get(key)
-        if raw is None or isinstance(raw, str):
-            continue
-        if key == "secret" and isinstance(raw, (list, tuple)):
-            continue
-        if raw:
-            cleaned[key] = raw
-    return cleaned
 
 
 def _api_connection_hint(exc: Exception, *, context: str | None = None) -> str | None:
@@ -150,6 +129,43 @@ def _note_config_file(payload: dict[str, Any], config_file: str, logger: logging
     note_file_keys(payload, config_file, logger)
 
 
+def _look_up(profile: str | None, config_file: str | Path, logger: logging.Logger) -> tuple[Any, dict[str, Any] | None]:
+    """Run the credential lookup of every command. Returns the result and the source where it stopped.
+
+    The source is the one that gives the credential, or the partial source that
+    stops the lookup. It is None when the lookup stopped before it read a source,
+    e.g. at a profile that does not exist.
+    """
+    from cja_auto_sdr.core.credentials import lookup_credential, lookup_options
+
+    profile_flag, config_file_given = lookup_options(profile, config_file)
+    found = lookup_credential(
+        profile_flag=profile_flag,
+        config_file=config_file,
+        config_file_given=config_file_given,
+        logger=logger,
+    )
+    # A command that looks up a credential prints the notices of that lookup on stderr.
+    from cja_auto_sdr.core.credential_notices import emit_notice
+
+    for notice in found.notices:
+        emit_notice(notice["code"], notice["message"])
+    decider = found.winner or next((entry for entry in found.sources if entry.get("skipped") == "partial"), None)
+    return found, decider
+
+
+def _source_label(entry: dict[str, Any], *, profile: str | None, config_file: str | Path) -> tuple[str, str]:
+    """Return the text and the type of a source, as ``--config-status`` has always named them."""
+    kind = entry["kind"]
+    if kind in ("flag_profile", "profile_variable"):
+        return f"Profile: {profile}", "profile"
+    if kind == "environment":
+        return "Environment variables", "environment"
+    if kind == "dotenv":
+        return f".env file: {entry['path']}", "dotenv"
+    return f"Config file: {entry.get('path') or Path(config_file).resolve()}", "file"
+
+
 def show_config_status(config_file: str = "config.json", profile: str | None = None, output_json: bool = False) -> bool:
     """Show configuration status without connecting to API."""
     generator = _generator_module()
@@ -161,9 +177,6 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
         print("=" * generator.BANNER_WIDTH)
         print()
 
-    config_source = None
-    config_source_type = None
-    config_data: dict[str, Any] = {}
     logger = logging.getLogger(__name__)
 
     def _emit_config_status_error(message: str, *, include_help: bool = False) -> bool:
@@ -182,41 +195,20 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
                 print("  cja_auto_sdr --sample-config")
         return False
 
-    if profile:
-        try:
-            profile_creds = generator.load_profile_credentials(profile, logger)
-            if profile_creds:
-                config_source = f"Profile: {profile}"
-                config_source_type = "profile"
-                config_data = profile_creds
-        except (generator.ProfileNotFoundError, generator.ProfileConfigError) as e:
-            return _emit_config_status_error(f"Profile '{profile}' - {e}")
-
-    if not config_source:
-        env_credentials = generator.load_credentials_from_env()
-        if env_credentials and generator.validate_env_credentials(env_credentials, logger):
-            warn_if_dotenv_readable_by_others()
-            config_source = "Environment variables"
-            config_source_type = "environment"
-            config_data = env_credentials
-
-    if not config_source:
-        config_path = Path(config_file)
-        if os.path.exists(config_path):
-            config_payload, read_error = _read_config_status_file(config_file, logger)
-            if read_error:
-                return _emit_config_status_error(read_error)
-            config_data = _clean_config_file_values(config_payload or {})
-            config_source = f"Config file: {config_path.resolve()}"
-            config_source_type = "file"
-        else:
+    found, decider = _look_up(profile, config_file, logger)
+    if decider is None:
+        problem = found.problems[0] if found.problems else {"code": "no_credential", "message": ""}
+        if problem["code"] == "no_credential" and not found.sources:
             return _emit_config_status_error("No configuration found", include_help=True)
+        return _emit_config_status_error(problem["message"])
+    config_source, config_source_type = _source_label(decider, profile=found.profile, config_file=config_file)
+    config_data = dict(found.credential)
 
     fields = [
         ("org_id", "ORG_ID", True, False),
         ("client_id", "CLIENT_ID", True, True),
         ("secret", "SECRET", True, True),
-        ("scopes", "SCOPES", False, False),
+        ("scopes", "SCOPES", True, False),
         ("sandbox", "SANDBOX", False, False),
     ]
 
@@ -242,11 +234,13 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
         result = {
             "source": config_source,
             "source_type": config_source_type,
-            "profile": profile,
+            "profile": found.profile,
             "config_file": str(Path(config_file).resolve()) if config_source_type == "file" else None,
             "credentials": credentials_info,
             "valid": all_required_set,
         }
+        if found.problems:
+            result["error"] = found.problems[0]["message"]
         print(json.dumps(result, indent=2))
     else:
         print(f"Source: {config_source}")
@@ -271,6 +265,8 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
             print("  cja_auto_sdr --validate-config")
         else:
             print(generator.ConsoleColors.error("Configuration is incomplete."))
+            if found.problems:
+                print(found.problems[0]["message"])
             print()
             print("See documentation:")
             print("  https://github.com/brian-a-au/cja_auto_sdr/blob/main/docs/CONFIGURATION.md")
@@ -329,12 +325,11 @@ def validate_config_only(
 
     all_passed = True
     active_credentials = None
-    credential_source = None
     logger = logging.getLogger(__name__)
 
     def display_credentials(creds: dict[str, str], source_name: str) -> bool:
-        required_fields = ["org_id", "client_id", "secret"]
-        optional_fields = ["scopes", "sandbox"]
+        required_fields = ["org_id", "client_id", "secret", "scopes"]
+        optional_fields = ["sandbox"]
         missing = []
 
         print()
@@ -426,85 +421,25 @@ def validate_config_only(
     print()
     print("[3/5] Checking credentials...")
 
-    if profile:
-        print(f"  Checking profile '{profile}'...")
-        try:
-            profile_creds = generator.load_profile_credentials(profile, logger)
-            if profile_creds:
-                print(generator.ConsoleColors.success(f"  \u2713 Profile '{profile}' found"))
-                if display_credentials(profile_creds, f"Profile: {profile}"):
-                    active_credentials = profile_creds
-                    credential_source = "profile"
-                else:
-                    all_passed = False
-        except generator.ProfileNotFoundError:
-            print(generator.ConsoleColors.error(f"  \u2717 Profile '{profile}' not found"))
-            print()
-            print("  Create the profile with:")
-            print(f"    cja_auto_sdr --profile-add {profile}")
-            all_passed = False
-        except generator.ProfileConfigError as e:
-            print(generator.ConsoleColors.error(f"  \u2717 Profile '{profile}' has invalid configuration: {e}"))
-            all_passed = False
-
-    if not active_credentials and all_passed:
-        env_credentials = generator.load_credentials_from_env()
-        if env_credentials:
-            print(generator.ConsoleColors.success("  \u2713 Environment variables detected"))
-            if generator.validate_env_credentials(env_credentials, logger):
-                warn_if_dotenv_readable_by_others()
-                if display_credentials(env_credentials, "Environment variables"):
-                    active_credentials = env_credentials
-                    credential_source = "env"
-            else:
-                print(
-                    generator.ConsoleColors.warning(
-                        "  \u26a0 Environment credentials incomplete, checking config file..."
-                    )
-                )
-        elif not profile:
-            print("  - No environment variables set")
-
-    if not active_credentials and all_passed:
-        print()
-        print("[3/5] Checking configuration file...")
-        config_path = Path(config_file)
-        if os.path.exists(config_path):
-            abs_path = config_path.resolve()
-            print(generator.ConsoleColors.success(f"  \u2713 Config file found: {abs_path}"))
-            try:
-                with open(config_file, encoding="utf-8") as f:
-                    config = json.load(f)
-                print(generator.ConsoleColors.success("  \u2713 Config file is valid JSON"))
-                if isinstance(config, dict):
-                    _note_config_file(config, config_file, logger)
-                if not isinstance(config, dict):
-                    print(generator.ConsoleColors.error("  \u2717 Config file must contain a JSON object"))
-                    all_passed = False
-                elif display_credentials(_clean_config_file_values(config), f"Config file ({config_file})"):
-                    active_credentials = config
-                else:
-                    all_passed = False
-            except json.JSONDecodeError as e:
-                print(generator.ConsoleColors.error(f"  \u2717 Invalid JSON: {e!s}"))
-                all_passed = False
+    found, decider = _look_up(profile, config_file, logger)
+    if decider is None:
+        for problem in found.problems:
+            print(generator.ConsoleColors.error(f"  \u2717 {problem['message']}"))
+        all_passed = False
+    else:
+        source_name, _source_type = _source_label(decider, profile=found.profile, config_file=config_file)
+        print(generator.ConsoleColors.success(f"  \u2713 Credential found in: {source_name}"))
+        complete = display_credentials(found.credential, source_name)
+        for name in found.wrong_types:
+            print(generator.ConsoleColors.error(f"    \u2717 {name}: must be a string"))
+        for problem in found.problems:
+            print(generator.ConsoleColors.error(f"  \u2717 {problem['message']}"))
+        if complete and found.ok and not found.wrong_types:
+            active_credentials = dict(found.credential)
         else:
-            print(generator.ConsoleColors.error(f"  \u2717 Config file not found: {config_file}"))
-            print()
-            print("  To create a sample config file:")
-            print("    cja_auto_sdr --sample-config")
-            print()
-            print("  Or set environment variables:")
-            print("    export ORG_ID=your_org_id@AdobeOrg")
-            print("    export CLIENT_ID=your_client_id")
-            print("    export SECRET=your_client_secret")
-            print()
-            print("  Or create a profile:")
-            print("    cja_auto_sdr --profile-add <name>")
             all_passed = False
-    elif active_credentials and credential_source in ("profile", "env"):
-        print()
-        print(f"[3/5] Skipping config file check (using {credential_source} credentials)")
+    print()
+    print("  To see every source that the lookup reads, run: cja_auto_sdr --show-config")
 
     if not all_passed:
         print()

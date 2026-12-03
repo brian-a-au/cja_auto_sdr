@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import logging
+import os
 import sys
 import types
 from unittest.mock import MagicMock, patch
@@ -1512,46 +1513,41 @@ def test_push_to_notion_from_typed_json_with_lists(tmp_path):
     assert "m1, m2" in _all_text(captured["blocks"])
 
 
-def _recording_dotenv(monkeypatch):
-    """Install a fake ``dotenv`` that records find_dotenv/load_dotenv calls."""
-    fake = types.ModuleType("dotenv")
-    fake.find_calls = []
-    fake.load_calls = []
-
-    def find_dotenv(*args, **kwargs):
-        fake.find_calls.append(kwargs)
-        return "/work/proj/.env"
-
-    def load_dotenv(*args, **kwargs):
-        fake.load_calls.append(args)
-        return True
-
-    fake.find_dotenv = find_dotenv
-    fake.load_dotenv = load_dotenv
-    monkeypatch.setitem(sys.modules, "dotenv", fake)
-    return fake
+def _notion_dotenv(tmp_path, monkeypatch, lines: str):
+    """Write *lines* to .env in a new working folder, with a parent folder whose .env sets other values."""
+    pytest.importorskip("dotenv")
+    work = tmp_path / "proj"
+    work.mkdir()
+    (tmp_path / ".env").write_text("NOTION_TOKEN=from-parent\nNOTION_DATABASE_ID=db-parent\n")
+    (work / ".env").write_text(lines)
+    monkeypatch.chdir(work)
+    for name in ("NOTION_TOKEN", "NOTION_PARENT_PAGE_ID", "NOTION_DATABASE_ID", "NOTION_DATABASE_TITLE"):
+        # Record the absent state so monkeypatch removes the variable at teardown.
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    for name in ("ORG_ID", "SECRET"):
+        monkeypatch.delenv(name, raising=False)
 
 
-def test_notion_dotenv_searches_from_cwd_resolve_credentials(monkeypatch):
-    fake = _recording_dotenv(monkeypatch)
-    monkeypatch.setenv("NOTION_TOKEN", "tok")
-    monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "pid")
+def test_notion_settings_come_from_the_working_folder_dotenv_resolve_credentials(tmp_path, monkeypatch):
+    _notion_dotenv(tmp_path, monkeypatch, "NOTION_TOKEN=tok\nNOTION_PARENT_PAGE_ID=pid\nORG_ID=o@AdobeOrg\nSECRET=s\n")
     from cja_auto_sdr.output.writers.notion import resolve_notion_credentials
 
-    resolve_notion_credentials()
-    assert fake.find_calls == [{"usecwd": True}]
-    assert fake.load_calls == [("/work/proj/.env",)]
+    assert resolve_notion_credentials() == ("tok", "pid")
+
+    # No name of the file reaches the environment, the Notion names included.
+    for name in ("NOTION_TOKEN", "NOTION_PARENT_PAGE_ID", "ORG_ID", "SECRET"):
+        assert name not in os.environ, name
 
 
-def test_notion_dotenv_searches_from_cwd_repair_database(monkeypatch):
-    fake = _recording_dotenv(monkeypatch)
-    monkeypatch.delenv("NOTION_DATABASE_ID", raising=False)
+def test_notion_settings_come_from_the_working_folder_dotenv_repair_database(tmp_path, monkeypatch):
+    _notion_dotenv(tmp_path, monkeypatch, "NOTION_TOKEN=tok\n")
     from cja_auto_sdr.output.writers.notion import NotionConfigurationError, repair_notion_database
 
-    with pytest.raises(NotionConfigurationError):
+    # The .env file of the parent folder is not read, so no database id is found.
+    with pytest.raises(NotionConfigurationError, match="requires a database id"):
         repair_notion_database(None, logging.getLogger("t"))
-    assert fake.find_calls == [{"usecwd": True}]
-    assert fake.load_calls == [("/work/proj/.env",)]
+    assert "NOTION_TOKEN" not in os.environ
 
 
 def test_notion_dotenv_loading_tolerates_undecodable_env_file(tmp_path, monkeypatch):

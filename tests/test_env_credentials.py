@@ -217,33 +217,36 @@ class TestEnvVarMapping:
             assert env_var == config_key.upper()
 
 
-class TestBootstrapDotenvCwd:
-    """CFG-1: .env discovery must start at the cwd, not at the installed package."""
+class TestDotenvInTheWorkingFolderOnly:
+    """.env is read in the working folder, as written, and never loaded into the environment."""
 
-    def test_bootstrap_dotenv_searches_from_cwd(self):
-        from cja_auto_sdr.api.client import _bootstrap_dotenv
+    def test_dotenv_is_read_from_the_working_folder(self, tmp_path, monkeypatch):
+        from cja_auto_sdr.core.credentials import working_folder_dotenv_path
 
-        mock_find = MagicMock(return_value="/work/proj/.env")
-        mock_load = MagicMock(return_value=True)
-        fake = MagicMock(find_dotenv=mock_find, load_dotenv=mock_load)
-        with patch.dict("sys.modules", {"dotenv": fake}):
-            _bootstrap_dotenv(logging.getLogger("test"))
+        (tmp_path / "sub").mkdir()
+        (tmp_path / ".env").write_text("ORG_ID=parent@AdobeOrg\n")
+        monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
+        monkeypatch.chdir(tmp_path / "sub")
 
-        mock_find.assert_called_once_with(usecwd=True)
-        mock_load.assert_called_once_with("/work/proj/.env")
+        assert working_folder_dotenv_path() is None
 
-    def test_bootstrap_dotenv_does_not_override_existing_env(self, tmp_path, monkeypatch):
+        (tmp_path / "sub" / ".env").write_text("ORG_ID=here@AdobeOrg\n")
+
+        assert working_folder_dotenv_path() == os.path.join(os.getcwd(), ".env")
+
+    def test_notion_settings_do_not_override_or_enter_the_environment(self, tmp_path, monkeypatch):
         pytest.importorskip("dotenv")
-        from cja_auto_sdr.api.client import _bootstrap_dotenv
+        from cja_auto_sdr.core.credential_notices import notion_setting
 
-        (tmp_path / ".env").write_text("ORG_ID=fromfile@AdobeOrg\nCJA_CFG1_ONLY=fromfile\n")
+        (tmp_path / ".env").write_text(
+            "ORG_ID=fromfile@AdobeOrg\nNOTION_TOKEN=fromfile\nNOTION_DATABASE_ID=db-fromfile\n"
+        )
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("ORG_ID", "fromshell@AdobeOrg")
-        # Record the absent state so monkeypatch removes the var at teardown.
-        monkeypatch.setenv("CJA_CFG1_ONLY", "x")
-        monkeypatch.delenv("CJA_CFG1_ONLY")
+        monkeypatch.delenv("ORG_ID", raising=False)
+        monkeypatch.delenv("NOTION_DATABASE_ID", raising=False)
+        monkeypatch.setenv("NOTION_TOKEN", "fromshell")
 
-        _bootstrap_dotenv(logging.getLogger("test"))
-
-        assert os.environ["ORG_ID"] == "fromshell@AdobeOrg"
-        assert os.environ["CJA_CFG1_ONLY"] == "fromfile"
+        assert notion_setting("NOTION_TOKEN") == "fromshell"
+        assert notion_setting("NOTION_DATABASE_ID") == "db-fromfile"
+        assert "NOTION_DATABASE_ID" not in os.environ
+        assert "ORG_ID" not in os.environ

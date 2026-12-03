@@ -1397,7 +1397,9 @@ class TestConfigJsonFlag:
 
         # Create a minimal config file
         config_file = tmp_path / "config.json"
-        config_file.write_text('{"org_id": "test@org", "client_id": "abc123", "secret": "secretvalue"}')
+        config_file.write_text(
+            '{"org_id": "test@org", "client_id": "abc123", "secret": "secretvalue", "scopes": "openid"}'
+        )
 
         show_config_status(str(config_file), output_json=True)
 
