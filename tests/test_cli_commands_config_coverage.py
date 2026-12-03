@@ -340,6 +340,7 @@ class TestValidateConfigDisplayCredentialsMissingRequired:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("credential_in_environment")
 class TestValidateConfigPlatformNonDarwin:
     """Lines 315-316: non-Darwin, non-empty platform_system uses generic label."""
 
@@ -353,13 +354,6 @@ class TestValidateConfigPlatformNonDarwin:
             python_version_info=(3, 14, 0),
         )
         # Make credentials available so we skip further checks
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
 
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = []
@@ -385,13 +379,6 @@ class TestValidateConfigPlatformNonDarwin:
             sys_platform="win32",
             python_version_info=(3, 14, 0),
         )
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
 
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = []
@@ -413,6 +400,7 @@ class TestValidateConfigPlatformNonDarwin:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("credential_in_environment")
 class TestValidateConfigOptionalPackageFound:
     """Line 339: optional package metadata found — printed as available."""
 
@@ -421,14 +409,6 @@ class TestValidateConfigOptionalPackageFound:
 
         gen = _make_generator_mock(python_version_info=(3, 14, 0))
         gen._CORE_DEPENDENCIES = []
-
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
 
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = []
@@ -514,19 +494,12 @@ class TestValidateConfigFileCredentialDisplayFails:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("credential_in_environment")
 class TestValidateConfigKeyboardInterruptRaised:
     """Lines 456-458: KeyboardInterrupt and SystemExit inside the API block are re-raised."""
 
     def _setup_gen_with_env_creds(self):
-        gen = _make_generator_mock(python_version_info=(3, 14, 0))
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
-        return gen
+        return _make_generator_mock(python_version_info=(3, 14, 0))
 
     def test_keyboard_interrupt_is_re_raised(self, capsys):
         from cja_auto_sdr.cli.commands.config import validate_config_only
@@ -564,13 +537,6 @@ def _run_validate_with_output_dir_result(gen, access_result, capsys):
     """Helper: run validate_config_only with mocked output dir result."""
     from cja_auto_sdr.cli.commands.config import validate_config_only
 
-    gen.load_credentials_from_env.return_value = {
-        "org_id": "org@AdobeOrg",
-        "client_id": "cid12345678",
-        "secret": "sec12345678",
-        "scopes": "openid",
-    }
-    gen.validate_env_credentials.return_value = True
     mock_cja = MagicMock()
     mock_cja.getDataViews.return_value = []
     gen.cjapy.CJA.return_value = mock_cja
@@ -585,6 +551,7 @@ def _run_validate_with_output_dir_result(gen, access_result, capsys):
     return result, capsys.readouterr()
 
 
+@pytest.mark.usefixtures("credential_in_environment")
 class TestValidateConfigOutputDirErrorMessages:
     """Lines 483, 490, 496: parent_not_directory, parent_not_writable, no_existing_parent messages."""
 
@@ -777,6 +744,7 @@ class TestApiConnectionErrorSummary:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("credential_in_environment")
 class TestValidateConfigHintOutput:
     """Verify that API connection failure in validate_config_only prints hints."""
 
@@ -787,13 +755,6 @@ class TestValidateConfigHintOutput:
             python_version_info=(3, 14, 0),
             recoverable_exceptions=(KeyError,),
         )
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
         gen.cjapy.CJA.return_value.getDataViews.side_effect = KeyError("content")
 
         with patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen):
@@ -812,13 +773,6 @@ class TestValidateConfigHintOutput:
             python_version_info=(3, 14, 0),
             recoverable_exceptions=(KeyError,),
         )
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
         gen.cjapy.CJA.return_value.getDataViews.side_effect = RuntimeError("HTTP 403 Forbidden")
 
         with patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen):
@@ -839,13 +793,6 @@ class TestValidateConfigHintOutput:
             python_version_info=(3, 14, 0),
             recoverable_exceptions=(KeyError,),
         )
-        gen.load_credentials_from_env.return_value = {
-            "org_id": "org@AdobeOrg",
-            "client_id": "cid12345678",
-            "secret": "sec12345678",
-            "scopes": "openid",
-        }
-        gen.validate_env_credentials.return_value = True
         gen.cjapy.CJA.return_value.getDataViews.side_effect = KeyError("content")
 
         with patch("cja_auto_sdr.cli.commands.config._generator_module", return_value=gen):

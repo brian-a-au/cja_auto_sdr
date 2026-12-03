@@ -475,22 +475,15 @@ class TestValidateConfigOnly:
         assert result is False
         assert "API connection failed (unexpected)" in capsys.readouterr().out
 
+    @pytest.mark.usefixtures("credential_in_environment")
     @patch("cja_auto_sdr.generator._config_from_env")
     @patch("cja_auto_sdr.generator.cjapy")
-    @patch("cja_auto_sdr.generator.load_credentials_from_env")
-    @patch("cja_auto_sdr.generator.validate_env_credentials", return_value=True)
     def test_env_credentials_api_returns_none(
-        self, _mock_validate, mock_load_env, mock_cjapy, _mock_config_env, capsys: pytest.CaptureFixture
+        self, mock_cjapy, _mock_config_env, capsys: pytest.CaptureFixture
     ) -> None:
-        """Line 10201: API returns None response."""
+        """The API returns None for the data view listing."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_load_env.return_value = {
-            "org_id": "org@Adobe",
-            "client_id": "abcd1234efgh",
-            "secret": "secret12345678",
-            "scopes": "openid",
-        }
         mock_cja = MagicMock()
         mock_cja.getDataViews.return_value = None
         mock_cjapy.CJA.return_value = mock_cja

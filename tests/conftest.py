@@ -669,6 +669,20 @@ def mock_env_credentials():
 
 
 @pytest.fixture
+def credential_in_environment(monkeypatch):
+    """Put one complete credential in the environment variables, so the lookup uses it.
+
+    The environment comes before ``.env`` and the default config file, so a test that
+    uses this fixture does not depend on the files in the working folder.
+    """
+    values = {"ORG_ID": "org@AdobeOrg", "CLIENT_ID": "cid12345678", "SECRET": "sec12345678", "SCOPES": "openid"}
+    monkeypatch.delenv("CJA_PROFILE", raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    return values
+
+
+@pytest.fixture
 def clean_env():
     """Fixture to temporarily clear credential environment variables"""
     # Save current env vars
