@@ -93,7 +93,8 @@ def resolve_data_view_names(
         success, source, credentials = generator.configure_cjapy(profile, config_file, logger)
         if not success:
             error_message = f"Failed to configure credentials: {source}"
-            logger.error(error_message)
+            # The caller prints this message, so it is only a debug record here.
+            logger.debug(error_message)
             resolution_diagnostics = generator.NameResolutionDiagnostics(
                 error_type="configuration_error",
                 error_message=error_message,

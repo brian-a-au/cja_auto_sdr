@@ -35,6 +35,7 @@ __all__ = [
     "STANDARD_FIELDS",
     "TOOL_NAME",
     "dotenv_disabled",
+    "emit_error",
     "emit_notice",
     "emit_warning",
     "forget_shown_messages",
@@ -205,6 +206,8 @@ def _emit_once(
     message: str,
     dedupe_key: str | None,
     missing: list[str] | None = None,
+    *,
+    level: int = logging.WARNING,
 ) -> bool:
     token = _message_token(code, dedupe_key if dedupe_key is not None else message)
     shown = [item for item in os.environ.get(SHOWN_MESSAGES_VARIABLE, "").split(",") if item]
@@ -216,7 +219,7 @@ def _emit_once(
         extra: dict[str, Any] = {"code": code, "kind": label.lower()}
         if missing:
             extra["missing"] = list(missing)
-        _notice_logger().warning("%s", message, extra=extra)
+        _notice_logger().log(level, "%s", message, extra=extra)
     else:
         sys.stderr.write(f"{label} [{code}]: {message}\n")
     return True
@@ -247,6 +250,18 @@ def emit_warning(code: str, message: str, *, dedupe_key: str | None = None) -> b
     list the codes of this tool.
     """
     return _emit_once("Warning", code, message, dedupe_key)
+
+
+def emit_error(code: str, message: str, *, missing: list[str] | None = None) -> bool:
+    """Print one error line on stderr, once per run: ``Error [code]: message``. Returns True when printed.
+
+    The line is for an error that stops a credential lookup. *code* is an error code of
+    the standard, e.g. ``partial_source``. A tool that runs this one as a child process
+    can pass the line through by its fixed start. With JSON log lines it is a JSON log
+    record at the level ``ERROR``, with ``code``, ``kind`` set to ``error``, and
+    ``missing`` for a partial source. The message never holds any part of a secret.
+    """
+    return _emit_once("Error", code, message, None, missing, level=logging.ERROR)
 
 
 def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> None:

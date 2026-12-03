@@ -442,7 +442,9 @@ class TestConfigureCjapyProfileErrors:
 
         assert success is False
         assert creds is None
-        mock_logger.error.assert_called()
+        # The resolver prints "Error [code]: ..." and the caller reports the text, so this is a debug record.
+        mock_logger.debug.assert_called()
+        mock_logger.error.assert_not_called()
 
 
 # ==================== initialize_cja CredentialSourceError with details (line 194) ====================

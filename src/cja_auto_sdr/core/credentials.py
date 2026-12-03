@@ -20,6 +20,7 @@ from cja_auto_sdr.core.constants import (
 from cja_auto_sdr.core.credential_notices import (
     STANDARD_FIELDS,
     dotenv_disabled,
+    emit_error,
     emit_notice,
     emit_warning,
     lookup_flags,
@@ -924,7 +925,12 @@ class CredentialResolver:
             logger=self.logger,
         )
         if found.error is not None or found.winner is None:
-            raise found.error or CredentialSourceError("No valid credentials found", source="all")
+            error = found.error or CredentialSourceError("No valid credentials found", source="all")
+            # One line with the code of the standard, so that a tool that runs this one as a
+            # child process and hides its stderr can still show why the lookup stopped.
+            problem = found.problems[0] if found.problems else {"code": error.code or "no_credential"}
+            emit_error(problem["code"], problem.get("message") or error.message, missing=problem.get("missing"))
+            raise error
         for notice in found.notices:
             emit_notice(notice["code"], notice["message"])
         credentials = found.credential

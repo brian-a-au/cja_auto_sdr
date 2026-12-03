@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A `.env` file beside `config.json` is not read, and the tool prints the warning `profile_dotenv_not_read`.
   - A profile folder with a `.env` file and no `config.json` stops the run. The error gives the command that writes the file as `config.json`: `cja_auto_sdr --profile-import <name> <profile folder>/.env --profile-overwrite`.
   - A profile whose `config.json` is not valid JSON, or does not hold one JSON object, stops the run with `file_unreadable`, also when a `.env` file is beside it.
+- **A lookup that stops prints one line `Error [code]: message` on stderr.** The code is an error code of the standard, e.g., `partial_source`. A program that runs the tool and hides its stderr, e.g., sdr-grader, can pass the line through by its fixed start. With `--log-format json` the line is a JSON log record at the level `ERROR`. The same error message is no longer printed three times. It is printed once, after this line.
 - **`--show-config`, `--config-status`, `--validate-config` and every run use the same lookup.** Before, each of the four had its own copy. `--show-config` still lists the sources below the one that decides, and it marks a partial source as incomplete. `--config-status` can report the source type `dotenv`.
 - `known-differences.json` lists one difference from the credentials standard, which the tool keeps on purpose: the JSON shape of `--config-status --config-json`. The nine shared cases of the standard that were listed there now run and pass.
 

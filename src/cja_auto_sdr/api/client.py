@@ -176,7 +176,9 @@ def configure_cjapy(
         return True, display_source, credentials
 
     except CredentialSourceError as e:
-        logger.error("Credential error: %s", e)
+        # The resolver already printed the line "Error [code]: message" on stderr, and the
+        # caller reports the returned text. A debug record keeps the detail for the log file.
+        logger.debug("Credential error: %s", e)
         return False, str(e), None
     except (ProfileNotFoundError, ProfileConfigError) as e:
         logger.error("Profile error: %s", e)

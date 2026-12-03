@@ -27,6 +27,7 @@ from cja_auto_sdr.api import sign_in
 from cja_auto_sdr.cli.commands import show_config as show_config_module
 from cja_auto_sdr.cli.commands.show_config import build_config_check, render_config_check
 from cja_auto_sdr.core import credential_notices, profiles
+from cja_auto_sdr.core import credentials as credentials_module
 from cja_auto_sdr.core.credential_notices import (
     emit_notice,
     emit_warning,
@@ -1034,6 +1035,81 @@ class TestLookupOrder:
         assert caught.value.missing == ["secret", "scopes"]
         assert caught.value.source == "environment"
         assert CRED_A["secret"] not in str(caught.value)
+
+
+@pytest.mark.usefixtures("clean_root_logging")
+class TestErrorLine:
+    """A lookup that stops prints one line "Error [code]: message" on stderr, once per run."""
+
+    @staticmethod
+    def _error_lines(err: str) -> list[str]:
+        return [line for line in err.splitlines() if line.startswith("Error [")]
+
+    def test_a_partial_source_prints_its_code_and_the_missing_fields_once(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "secret", "scopes"))
+        resolver = CredentialResolver(logging.getLogger("test"))
+
+        for _ in range(2):
+            with pytest.raises(credentials_module.CredentialSourceError):
+                resolver.resolve()
+
+        err = capsys.readouterr().err
+        lines = self._error_lines(err)
+        assert len(lines) == 1
+        assert lines[0].startswith(
+            "Error [partial_source]: The credential in the environment variables is missing: SECRET, SCOPES."
+        )
+        assert_no_secret_in(err, [CRED_A["secret"]])
+
+    def test_no_credential_names_the_ways_to_give_one(self, workdir, capsys):
+        with pytest.raises(credentials_module.CredentialSourceError):
+            CredentialResolver(logging.getLogger("test")).resolve()
+
+        lines = self._error_lines(capsys.readouterr().err)
+        assert len(lines) == 1
+        assert lines[0].startswith("Error [no_credential]: No source gave a credential.")
+        assert "--profile-add" in lines[0]
+
+    def test_a_used_credential_prints_no_error_line(self, workdir, capsys):
+        _write_config(workdir / "config.json", CRED_A)
+
+        CredentialResolver(logging.getLogger("test")).resolve()
+
+        assert self._error_lines(capsys.readouterr().err) == []
+
+    def test_with_json_logs_the_line_is_an_error_record(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "scopes"))
+        credential_notices.set_json_log_lines(True)
+
+        with pytest.raises(credentials_module.CredentialSourceError):
+            CredentialResolver(logging.getLogger("test")).resolve()
+
+        records = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+        errors = [record for record in records if record.get("kind") == "error"]
+        assert len(errors) == 1
+        assert errors[0]["level"] == "ERROR"
+        assert errors[0]["code"] == "partial_source"
+        assert errors[0]["missing"] == ["scopes"]
+
+    def test_a_discovery_command_with_json_output_keeps_stderr_json(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "secret"))
+
+        code, _out, err = run_cli(["--list-dataviews", "--format", "json"], capsys)
+
+        assert code == 1
+        lines = [line for line in err.splitlines() if line.strip()]
+        assert all(json.loads(line) for line in lines)
+        assert any(json.loads(line).get("code") == "partial_source" for line in lines)
+        assert not self._error_lines(err)
+
+    def test_a_run_prints_one_error_line_and_one_error_message(self, workdir, monkeypatch, capsys):
+        _set_env(monkeypatch, _without(CRED_A, "secret"))
+
+        code, _out, err = run_cli(["dv_test"], capsys)
+
+        assert code == 1
+        assert len(self._error_lines(err)) == 1
+        assert err.count("The credential in the environment variables is missing: SECRET.") == 2
 
 
 class TestLookupOptions:
