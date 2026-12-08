@@ -292,7 +292,7 @@ A coding agent may push the release tag only when the maintainer asks for that r
 The release steps are:
 
 1. Open a PR with the version bump and the `CHANGELOG.md` section.
-2. Merge it with `gh pr merge <number> --merge`. `main` is protected.
+2. Merge it with `gh pr merge <number> --squash`. `main` is protected.
 3. Optionally, do a dry run with "Run workflow" on the `release` workflow. It checks and builds but uploads nothing.
 4. After the maintainer's go, tag the merged commit with `git tag -s vX.Y.Z <merge commit> -m "Release vX.Y.Z" && git push origin vX.Y.Z`. This publishes the release.
 5. Watch the run to its end.

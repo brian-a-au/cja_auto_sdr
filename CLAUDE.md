@@ -253,7 +253,7 @@ All of these files must be updated (validated by `scripts/check_version_sync.py`
 > **Full runbook (source of truth):** [`RELEASING.md`](RELEASING.md).
 
 1. Open a PR with the version bump and the `CHANGELOG.md` section.
-2. Merge it with `gh pr merge <number> --merge`. `main` is protected.
+2. Merge it with `gh pr merge <number> --squash`. `main` is protected.
 3. Optionally, do a dry run: "Run workflow" on the `release` workflow, or `gh workflow run release.yml --ref main`. It uploads nothing.
 4. Get the maintainer's go for the exact merge commit. Then tag it with a signed, annotated tag: `git tag -s v<version> <merge commit> -m "Release v<version>"`, check it with `git tag -v v<version>`, and run `git push origin v<version>`. The tag push starts `release.yml` and publishes to PyPI with no further approval. A plain or unsigned tag stops the run.
 5. Watch the run to its end.
