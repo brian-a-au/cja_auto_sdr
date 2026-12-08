@@ -371,7 +371,8 @@ def test_verify_release_fails_when_the_github_release_assets_differ(jobs) -> Non
     run = _step(jobs["verify-release"], RELEASE_ASSETS)["run"]
 
     assert _fails_when(run, "! diff -u built.sums release.sums")
-    assert _fails_when(run, "! assets '.assets[].name' | grep -qx SHA256SUMS")
+    assert "names=\"$(assets '.assets[].name')\"" in run
+    assert _fails_when(run, '! grep -qx SHA256SUMS <<<"$names"')
 
 
 def _shell_function(run: str, name: str) -> str:
