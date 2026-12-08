@@ -45,8 +45,10 @@ uv run python scripts/check_pypi_readme_links.py dist/*
 `main` is protected, so merge through the PR once all required checks pass:
 
 ```bash
-gh pr merge <number> --merge
+gh pr merge <number> --squash
 ```
+
+The repository allows only squash merges. The merge makes one commit on `main`, and that commit is the merge commit that the next steps tag.
 
 ### 3. Optional dry run
 
