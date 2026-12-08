@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-08
+
 **This release can change which credential the tool uses.** It applies Level 3 of the [Adobe credentials standard](https://github.com/brian-a-au/bau-claude-skills/blob/main/standards/adobe-credentials-v1.md), which gives the credential lookup one strict order. A setup that worked before can now stop with an error, or use another source. Releases 3.14.0 and 3.14.1 printed a notice in most of these setups, and those notices named this release. Run `cja_auto_sdr --show-config` to see what the lookup finds. [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) has a section for people who upgrade.
 
 ### Changed
