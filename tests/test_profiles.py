@@ -268,8 +268,8 @@ class TestLoadProfileCredentials:
         assert result["org_id"] == "test@AdobeOrg"
         assert result["client_id"] == "test_client_id"
 
-    def test_env_overrides_json(self, tmp_path):
-        """Test that .env values override config.json"""
+    def test_dotenv_beside_config_json_is_not_read(self, tmp_path):
+        """A profile is its config.json. A .env file beside it is not read."""
         # Create profile directory
         profile_dir = tmp_path / "orgs" / "test-profile"
         profile_dir.mkdir(parents=True)
@@ -285,9 +285,7 @@ class TestLoadProfileCredentials:
         with patch("cja_auto_sdr.generator.get_profile_path", return_value=profile_dir):
             result = load_profile_credentials("test-profile", logger)
 
-        # .env should override config.json
-        assert result["org_id"] == "env@AdobeOrg"
-        # client_id from config.json should still be present
+        assert result["org_id"] == "json@AdobeOrg"
         assert result["client_id"] == "json_client"
 
     def test_profile_not_found_raises_error(self, tmp_path):
@@ -656,39 +654,28 @@ class TestProfileExceptions:
 
 
 class TestReadProfileOrgId:
-    """Test _read_profile_org_id() helper — reads org_id from config.json or .env."""
+    """Test _read_profile_org_id() helper. It reads org_id from config.json only, as the lookup does."""
 
     def test_org_id_from_config_json(self, tmp_path):
         """org_id is read from config.json when present"""
         (tmp_path / "config.json").write_text('{"org_id": "ABC123@AdobeOrg"}')
         assert _read_profile_org_id(tmp_path) == "ABC123@AdobeOrg"
 
-    def test_org_id_from_dotenv(self, tmp_path):
-        """org_id is read from .env when config.json has no org_id"""
+    def test_org_id_in_a_dotenv_alone_is_not_read(self, tmp_path):
+        """A .env file in a profile folder is not read, so it gives no org_id."""
         (tmp_path / ".env").write_text("ORG_ID=DEF456@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "DEF456@AdobeOrg"
+        assert _read_profile_org_id(tmp_path) is None
 
-    def test_org_id_from_dotenv_lowercase_key(self, tmp_path):
-        """Lowercase .env org_id key should be parsed like profile credential loading."""
-        (tmp_path / ".env").write_text("org_id=lower@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "lower@AdobeOrg"
-
-    def test_org_id_from_dotenv_with_key_whitespace(self, tmp_path):
-        """Whitespace around .env keys should be normalized like profile credential loading."""
-        (tmp_path / ".env").write_text("  org_id = spaced@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "spaced@AdobeOrg"
-
-    def test_dotenv_overrides_config_json(self, tmp_path):
-        """.env ORG_ID takes precedence over config.json, matching load_profile_credentials"""
+    def test_config_json_wins_over_a_dotenv_beside_it(self, tmp_path):
+        """The org_id comes from config.json, the file that the lookup reads."""
         (tmp_path / "config.json").write_text('{"org_id": "FROM_JSON@AdobeOrg"}')
         (tmp_path / ".env").write_text("ORG_ID=FROM_ENV@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "FROM_ENV@AdobeOrg"
+        assert _read_profile_org_id(tmp_path) == "FROM_JSON@AdobeOrg"
 
-    def test_falls_back_to_env_when_json_missing_org_id(self, tmp_path):
-        """Falls back to .env when config.json exists but has no org_id key"""
+    def test_no_fall_back_to_dotenv_when_json_has_no_org_id(self, tmp_path):
         (tmp_path / "config.json").write_text('{"client_id": "x"}')
         (tmp_path / ".env").write_text("ORG_ID=FALLBACK@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "FALLBACK@AdobeOrg"
+        assert _read_profile_org_id(tmp_path) is None
 
     def test_returns_none_when_no_org_id_anywhere(self, tmp_path):
         """Returns None when neither config.json nor .env has org_id"""
@@ -705,11 +692,11 @@ class TestReadProfileOrgId:
         (tmp_path / "config.json").write_text("{not valid json!!!")
         assert _read_profile_org_id(tmp_path) is None
 
-    def test_handles_corrupt_json_falls_back_to_env(self, tmp_path):
-        """Falls back to .env when config.json is corrupt"""
+    def test_handles_corrupt_json_with_no_fall_back_to_dotenv(self, tmp_path):
+        """A corrupt config.json gives no org_id, even with a .env file beside it."""
         (tmp_path / "config.json").write_text("{bad json")
         (tmp_path / ".env").write_text("ORG_ID=RESCUE@AdobeOrg\n")
-        assert _read_profile_org_id(tmp_path) == "RESCUE@AdobeOrg"
+        assert _read_profile_org_id(tmp_path) is None
 
     def test_handles_unreadable_config_json(self, tmp_path):
         """Returns None gracefully when config.json is unreadable"""
@@ -745,11 +732,6 @@ class TestReadProfileOrgId:
         """Whitespace is stripped from org_id values"""
         (tmp_path / "config.json").write_text('{"org_id": "  ABC@AdobeOrg  "}')
         assert _read_profile_org_id(tmp_path) == "ABC@AdobeOrg"
-
-    def test_env_strips_quotes(self, tmp_path):
-        """Quotes are stripped from .env ORG_ID values"""
-        (tmp_path / ".env").write_text('ORG_ID="QUOTED@AdobeOrg"\n')
-        assert _read_profile_org_id(tmp_path) == "QUOTED@AdobeOrg"
 
     def test_ignores_non_string_org_id(self, tmp_path):
         """Returns None when org_id is not a string (e.g. integer)"""
@@ -872,8 +854,8 @@ class TestListProfilesOrgId:
             data = json.loads(captured.out)
             assert data["profiles"][0]["org_id"] == long_org
 
-    def test_org_id_from_env_in_listing(self, tmp_path, capsys):
-        """org_id sourced from .env appears in JSON listing"""
+    def test_a_dotenv_only_profile_lists_no_org_id(self, tmp_path, capsys):
+        """A profile with only a .env file lists no org_id, because the lookup does not read that file."""
         profiles_dir = tmp_path / "profiles"
         profiles_dir.mkdir()
         profile = profiles_dir / "env-only"
@@ -884,7 +866,7 @@ class TestListProfilesOrgId:
             list_profiles(output_format="json")
             captured = capsys.readouterr()
             data = json.loads(captured.out)
-            assert data["profiles"][0]["org_id"] == "ENV_ORG@AdobeOrg"
+            assert data["profiles"][0]["org_id"] is None
 
     def test_listing_continues_when_org_id_read_fails_for_one_profile(self, tmp_path, capsys):
         """A single unreadable/malformed profile should not abort --profile-list."""

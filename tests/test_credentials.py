@@ -479,389 +479,219 @@ class TestEnvironmentCredentialLoader:
 # ==================== CredentialResolver ====================
 
 
+VALID = {
+    "org_id": "config@AdobeOrg",
+    "client_id": "a" * 32,
+    "secret": "b" * 32,
+    "scopes": "openid",
+}
+
+
+@pytest.fixture
+def lookup_home(tmp_path, monkeypatch, clean_env):
+    """A temporary home and working folder, so the lookup reads no real file."""
+    home = tmp_path / "home"
+    work = tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(work)
+    return work
+
+
 class TestCredentialResolver:
-    """Test the CredentialResolver class."""
+    """CredentialResolver.resolve runs the one lookup of rule L3.1 and raises on any problem."""
 
     def _make_resolver(self):
-        """Create a resolver with a mock logger."""
-        logger = logging.getLogger("test_credential_resolver")
-        return CredentialResolver(logger)
+        return CredentialResolver(logging.getLogger("test_credential_resolver"))
 
-    def test_resolve_from_profile(self, clean_env):
-        """Profile credentials should take highest priority (lines 214-217)."""
-        resolver = self._make_resolver()
-        fake_creds = {
-            "org_id": "profile@AdobeOrg",
-            "client_id": "a" * 32,
-            "secret": "b" * 32,
-            "scopes": "openid",
-        }
-
-        with patch(
-            "cja_auto_sdr.core.credentials.CredentialResolver._try_profile",
-            return_value=(fake_creds, "profile:test"),
-        ):
-            creds, source = resolver.resolve(profile="test")
+    def test_resolve_from_profile(self, lookup_home):
+        with patch("cja_auto_sdr.generator.load_profile_credentials", return_value={**VALID, "org_id": "p@AdobeOrg"}):
+            creds, source = self._make_resolver().resolve(profile="test")
 
         assert source == "profile:test"
-        assert creds["org_id"] == "profile@AdobeOrg"
+        assert creds["org_id"] == "p@AdobeOrg"
 
-    def test_resolve_from_env_warns_about_config_file(self, tmp_path, clean_env):
-        """When env creds are valid and config file exists, warn (lines 223-226)."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "config.json"
-        config_path.write_text(json.dumps({"org_id": "x@AdobeOrg"}))
+    def test_resolve_from_env_beats_the_default_config_file(self, lookup_home, monkeypatch):
+        (lookup_home / "config.json").write_text(json.dumps(VALID))
+        for key, value in {**VALID, "org_id": "env@AdobeOrg"}.items():
+            monkeypatch.setenv(key.upper(), value)
 
-        valid_creds = {
-            "org_id": "env@AdobeOrg",
-            "client_id": "a" * 32,
-            "secret": "b" * 32,
-            "scopes": "openid",
-        }
-
-        with (
-            patch.object(resolver, "_try_environment", return_value=(valid_creds, "environment")),
-            patch.object(resolver, "_warn_multiple_sources") as mock_warn,
-        ):
-            _creds, source = resolver.resolve(config_file=config_path)
+        creds, source = self._make_resolver().resolve()
 
         assert source == "environment"
-        mock_warn.assert_called_once_with(config_path)
+        assert creds["org_id"] == "env@AdobeOrg"
 
-    def test_resolve_from_env_no_warn_without_config_file(self, tmp_path, clean_env):
-        """When env creds are valid but config file does NOT exist, no warn."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "nonexistent.json"
+    def test_resolve_from_dotenv(self, lookup_home):
+        (lookup_home / ".env").write_text("".join(f"{key.upper()}={value}\n" for key, value in VALID.items()))
 
-        valid_creds = {
-            "org_id": "env@AdobeOrg",
-            "client_id": "a" * 32,
-            "secret": "b" * 32,
-            "scopes": "openid",
-        }
+        creds, source = self._make_resolver().resolve()
 
-        with (
-            patch.object(resolver, "_try_environment", return_value=(valid_creds, "environment")),
-            patch.object(resolver, "_warn_multiple_sources") as mock_warn,
-        ):
-            _creds, source = resolver.resolve(config_file=config_path)
+        assert source == "dotenv"
+        assert creds == VALID
 
-        assert source == "environment"
-        mock_warn.assert_not_called()
-
-    def test_resolve_no_credentials_raises(self, tmp_path, clean_env):
-        """When no source has credentials, raise CredentialSourceError."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "nonexistent.json"
-
+    def test_resolve_no_credentials_raises(self, lookup_home):
         with pytest.raises(CredentialSourceError) as exc_info:
-            resolver.resolve(config_file=config_path)
+            self._make_resolver().resolve()
 
-        assert "No valid credentials found" in str(exc_info.value)
+        assert exc_info.value.code == "no_credential"
+        assert "No source gave a credential" in str(exc_info.value)
 
-    def test_resolve_missing_explicit_config_file_is_named(self, tmp_path, clean_env):
-        """CRED-30: an explicit config path that does not exist is named in the error."""
-        resolver = self._make_resolver()
+    def test_resolve_missing_explicit_config_file_is_named(self, lookup_home, tmp_path):
         missing = tmp_path / "nope.json"
 
         with pytest.raises(CredentialSourceError) as exc_info:
-            resolver.resolve(config_file=missing)
+            self._make_resolver().resolve(config_file=missing)
 
-        assert f"Config file not found: {missing}" in str(exc_info.value)
+        assert exc_info.value.code == "file_unreadable"
+        assert f"{missing} does not exist" in str(exc_info.value)
 
-    def test_resolve_missing_default_config_file_not_named(self, clean_env, monkeypatch, tmp_path):
-        monkeypatch.chdir(tmp_path)
+    def test_resolve_missing_default_config_file_not_named(self, lookup_home):
         with pytest.raises(CredentialSourceError) as exc_info:
             self._make_resolver().resolve(config_file="config.json")
 
-        assert "Config file not found" not in str(exc_info.value)
+        assert "does not exist" not in str(exc_info.value)
 
-    def test_resolve_falls_back_to_config_file(self, tmp_path, clean_env):
-        """When env has no creds, falls back to config file."""
-        resolver = self._make_resolver()
+    def test_resolve_falls_back_to_config_file(self, lookup_home, tmp_path):
         config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {
-                    "org_id": "config@AdobeOrg",
-                    "client_id": "a" * 32,
-                    "secret": "b" * 32,
-                    "scopes": "openid",
-                },
-            ),
-        )
+        config_path.write_text(json.dumps(VALID))
 
-        creds, source = resolver.resolve(config_file=config_path)
+        creds, source = self._make_resolver().resolve(config_file=config_path)
 
         assert source == "config:config.json"
         assert creds["org_id"] == "config@AdobeOrg"
 
 
-class TestCredentialResolverTryProfile:
-    """Test CredentialResolver._try_profile method."""
+class TestCredentialResolverProfile:
+    """The profile step. It still calls generator.load_profile_credentials, so tests can patch it."""
 
     def _make_resolver(self):
-        logger = logging.getLogger("test_try_profile")
-        return CredentialResolver(logger)
+        return CredentialResolver(logging.getLogger("test_resolver_profile"))
 
-    def test_profile_valid_credentials(self, clean_env):
-        """Valid profile credentials should be returned (lines 254-265)."""
-        resolver = self._make_resolver()
-        valid_creds = {
-            "org_id": "profile@AdobeOrg",
-            "client_id": "a" * 32,
-            "secret": "b" * 32,
-            "scopes": "openid",
-        }
+    def test_profile_valid_credentials(self, lookup_home):
+        with patch("cja_auto_sdr.generator.load_profile_credentials", return_value=VALID):
+            creds, source = self._make_resolver().resolve(profile="my-profile")
 
-        with patch(
-            "cja_auto_sdr.generator.load_profile_credentials",
-            return_value=valid_creds,
-        ):
-            creds, source = resolver._try_profile("my-profile")
-
-        assert creds is not None
+        assert creds == VALID
         assert source == "profile:my-profile"
 
-    def test_profile_invalid_credentials_raises(self, clean_env):
-        """Profile with invalid credentials is a hard error, not a fallback."""
-        resolver = self._make_resolver()
-        # Missing required fields triggers is_valid=False in non-strict mode
-        invalid_creds = {
-            "org_id": "bad_org",
-        }
-
-        with patch(
-            "cja_auto_sdr.generator.load_profile_credentials",
-            return_value=invalid_creds,
-        ):
+    def test_profile_with_missing_fields_is_a_partial_source(self, lookup_home):
+        with patch("cja_auto_sdr.generator.load_profile_credentials", return_value={"org_id": "bad_org"}):
             with pytest.raises(CredentialSourceError) as exc_info:
-                resolver._try_profile("my-profile")
+                self._make_resolver().resolve(profile="my-profile")
 
+        assert exc_info.value.code == "partial_source"
+        assert exc_info.value.missing == ["client_id", "secret", "scopes"]
         assert exc_info.value.source == "profile:my-profile"
-        assert "incomplete" in str(exc_info.value)
-        assert "unset CJA_PROFILE" in (exc_info.value.details or "")
 
-    def test_incomplete_explicit_profile_raises(self, tmp_path, monkeypatch, clean_env):
-        """CFG-3: an incomplete explicit profile must not fall back to another org's config.json."""
-        home = tmp_path / "home"
-        profile_dir = home / ".cja" / "orgs" / "client-a"
+    def test_incomplete_explicit_profile_raises(self, tmp_path, monkeypatch, lookup_home):
+        """An incomplete profile must not fall back to another org's config.json."""
+        profile_dir = tmp_path / "home" / ".cja" / "orgs" / "client-a"
         profile_dir.mkdir(parents=True)
         (profile_dir / "config.json").write_text(
             json.dumps({"org_id": "PROFILEORG@AdobeOrg", "secret": "b" * 32, "scopes": "openid"}),
         )
-        cwd_config = tmp_path / "config.json"
-        cwd_config.write_text(
-            json.dumps(
-                {"org_id": "OTHER@AdobeOrg", "client_id": "a" * 32, "secret": "c" * 32, "scopes": "openid"},
-            ),
-        )
-        monkeypatch.setenv("HOME", str(home))
-        monkeypatch.setenv("USERPROFILE", str(home))
-        monkeypatch.delenv("CJA_HOME", raising=False)
+        cwd_config = lookup_home / "config.json"
+        cwd_config.write_text(json.dumps({**VALID, "org_id": "OTHER@AdobeOrg"}))
 
         with pytest.raises(CredentialSourceError) as exc_info:
-            self._make_resolver().resolve(profile="client-a", config_file=cwd_config)
+            self._make_resolver().resolve(profile="client-a")
 
         assert exc_info.value.source == "profile:client-a"
-        assert "client_id" in (exc_info.value.reason or "")
+        assert exc_info.value.missing == ["client_id"]
 
-    def test_complete_profile_with_extra_keys_resolves(self, clean_env):
-        """Unknown extra keys in an otherwise complete profile must not cause an error."""
-        creds_in = {
-            "org_id": "profile@AdobeOrg",
-            "client_id": "a" * 32,
-            "secret": "b" * 32,
-            "scopes": "openid",
-            "unknown_key": "whatever",
-            "note": "extra",
-        }
+    def test_complete_profile_with_extra_keys_resolves(self, lookup_home):
+        creds_in = {**VALID, "unknown_key": "whatever", "note": "extra"}
         with patch("cja_auto_sdr.generator.load_profile_credentials", return_value=creds_in):
-            creds, source = self._make_resolver().resolve(profile="p", config_file="nonexistent.json")
+            creds, source = self._make_resolver().resolve(profile="p")
 
         assert source == "profile:p"
-        assert creds["org_id"] == "profile@AdobeOrg"
+        assert creds["org_id"] == VALID["org_id"]
 
-    def test_profile_not_found_raises_credential_source_error(self, clean_env):
-        """ProfileNotFoundError should be wrapped in CredentialSourceError (lines 267-270)."""
-        resolver = self._make_resolver()
-
+    def test_profile_not_found_raises_credential_source_error(self, lookup_home):
         with patch(
             "cja_auto_sdr.generator.load_profile_credentials",
             side_effect=ProfileNotFoundError("not found", profile_name="missing", details="check path"),
         ):
             with pytest.raises(CredentialSourceError) as exc_info:
-                resolver._try_profile("missing")
+                self._make_resolver().resolve(profile="missing")
 
         assert "missing" in str(exc_info.value)
+        assert exc_info.value.code == "profile_not_found"
 
-    def test_profile_config_error_raises_credential_source_error(self, clean_env):
-        """ProfileConfigError should be wrapped in CredentialSourceError (lines 271-274)."""
-        resolver = self._make_resolver()
-
+    def test_profile_config_error_raises_credential_source_error(self, lookup_home):
         with patch(
             "cja_auto_sdr.generator.load_profile_credentials",
             side_effect=ProfileConfigError("bad config", profile_name="broken", details="invalid JSON"),
         ):
             with pytest.raises(CredentialSourceError) as exc_info:
-                resolver._try_profile("broken")
+                self._make_resolver().resolve(profile="broken")
 
         assert "broken" in str(exc_info.value)
 
-    def test_profile_raises_when_load_returns_none(self, clean_env):
-        """A profile with no credential fields is a hard error."""
-        resolver = self._make_resolver()
-
-        with patch(
-            "cja_auto_sdr.generator.load_profile_credentials",
-            return_value=None,
-        ):
+    def test_profile_raises_when_load_returns_none(self, lookup_home):
+        with patch("cja_auto_sdr.generator.load_profile_credentials", return_value=None):
             with pytest.raises(CredentialSourceError) as exc_info:
-                resolver._try_profile("empty")
+                self._make_resolver().resolve(profile="empty")
 
         assert exc_info.value.source == "profile:empty"
 
 
-class TestCredentialResolverTryEnvironment:
-    """Test CredentialResolver._try_environment method."""
-
+class TestCredentialResolverEnvironment:
     def _make_resolver(self):
-        logger = logging.getLogger("test_try_env")
-        return CredentialResolver(logger)
+        return CredentialResolver(logging.getLogger("test_resolver_env"))
 
-    def test_valid_env_credentials(self, clean_env):
-        """Valid environment credentials should be returned (lines 290-291)."""
-        resolver = self._make_resolver()
-        env = {
-            "ORG_ID": "env@AdobeOrg",
-            "CLIENT_ID": "a" * 32,
-            "SECRET": "b" * 32,
-            "SCOPES": "openid",
-        }
-        with patch.dict(os.environ, env, clear=False):
-            creds, source = resolver._try_environment()
+    def test_valid_env_credentials(self, lookup_home, monkeypatch):
+        for key, value in VALID.items():
+            monkeypatch.setenv(key.upper(), value)
 
-        assert creds is not None
+        creds, source = self._make_resolver().resolve()
+
+        assert creds == VALID
         assert source == "environment"
 
-    def test_invalid_env_credentials_returns_none(self, clean_env):
-        """Invalid env credentials should fall through and return (None, '')."""
-        resolver = self._make_resolver()
-        env = {
-            "ORG_ID": "bad_org",  # Missing @AdobeOrg
-            "CLIENT_ID": "short",
-            "SECRET": "tiny",
-            "SCOPES": "openid",
-        }
-        with patch.dict(os.environ, env, clear=False):
-            creds, source = resolver._try_environment()
+    def test_env_values_of_the_wrong_form_are_still_used(self, lookup_home, monkeypatch):
+        """Validation only logs. The source that holds all four fields gives the credential."""
+        env = {"ORG_ID": "bad_org", "CLIENT_ID": "short", "SECRET": "tiny", "SCOPES": "openid"}
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        (lookup_home / "config.json").write_text(json.dumps(VALID))
 
-        assert creds is None
-        assert source == ""
+        creds, source = self._make_resolver().resolve()
 
-    def test_no_env_vars_returns_none(self, clean_env):
-        """No env vars should return (None, '')."""
-        resolver = self._make_resolver()
-        creds, source = resolver._try_environment()
+        assert source == "environment"
+        assert creds["client_id"] == "short"
 
-        assert creds is None
-        assert source == ""
+    def test_no_env_vars_goes_on_to_the_config_file(self, lookup_home):
+        (lookup_home / "config.json").write_text(json.dumps(VALID))
 
+        _creds, source = self._make_resolver().resolve()
 
-class TestCredentialResolverTryConfigFile:
-    """Test CredentialResolver._try_config_file method."""
-
-    def _make_resolver(self):
-        logger = logging.getLogger("test_try_config")
-        return CredentialResolver(logger)
-
-    def test_valid_config_file(self, tmp_path):
-        """Valid config.json should be loaded and returned."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "config.json"
-        config_path.write_text(
-            json.dumps(
-                {
-                    "org_id": "config@AdobeOrg",
-                    "client_id": "a" * 32,
-                    "secret": "b" * 32,
-                    "scopes": "openid",
-                },
-            ),
-        )
-
-        creds, source = resolver._try_config_file(config_path)
-        assert creds is not None
         assert source == "config:config.json"
 
-    def test_nonexistent_config_file(self, tmp_path):
-        """Missing config file should return (None, '') (lines 310-312)."""
-        resolver = self._make_resolver()
-        creds, source = resolver._try_config_file(tmp_path / "missing.json")
-        assert creds is None
-        assert source == ""
 
-    def test_invalid_config_file_raises(self, tmp_path):
-        """Config file with missing required fields should raise CredentialSourceError (lines 325-330)."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "config.json"
-        # Missing 'secret' - a required field -> non-strict validation fails
-        config_path.write_text(
-            json.dumps(
-                {
-                    "org_id": "test@AdobeOrg",
-                    "client_id": "a" * 32,
-                    # secret is missing
-                    "scopes": "openid",
-                },
-            ),
-        )
+class TestCredentialResolverConfigFile:
+    def _make_resolver(self):
+        return CredentialResolver(logging.getLogger("test_resolver_config"))
+
+    def test_config_file_without_a_required_field_is_a_partial_source(self, lookup_home):
+        (lookup_home / "config.json").write_text(json.dumps({k: v for k, v in VALID.items() if k != "secret"}))
 
         with pytest.raises(CredentialSourceError) as exc_info:
-            resolver._try_config_file(config_path)
+            self._make_resolver().resolve()
 
-        assert "validation errors" in str(exc_info.value)
+        assert exc_info.value.code == "partial_source"
+        assert exc_info.value.missing == ["secret"]
 
-    def test_config_file_empty_json_object(self, tmp_path):
-        """Config file with empty JSON object returns (None, '') (line 332)."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "config.json"
-        config_path.write_text("{}")
+    @pytest.mark.parametrize("content", ["{}", json.dumps({"unknown_field": "value"})], ids=["empty", "unknown"])
+    def test_config_file_without_a_credential_field_gives_no_credential(self, lookup_home, content):
+        (lookup_home / "config.json").write_text(content)
 
-        creds, source = resolver._try_config_file(config_path)
-        assert creds is None
-        assert source == ""
+        with pytest.raises(CredentialSourceError) as exc_info:
+            self._make_resolver().resolve()
 
-    def test_config_file_only_unknown_fields(self, tmp_path):
-        """Config file with only unknown fields returns (None, '') after filtering."""
-        resolver = self._make_resolver()
-        config_path = tmp_path / "config.json"
-        config_path.write_text(json.dumps({"unknown_field": "value"}))
-
-        creds, source = resolver._try_config_file(config_path)
-        assert creds is None
-        assert source == ""
-
-
-class TestCredentialResolverWarnMultipleSources:
-    """Test CredentialResolver._warn_multiple_sources method."""
-
-    def test_warn_logs_banner(self, tmp_path):
-        """Multiple source warning should log a banner (lines 336-345)."""
-        logger = MagicMock()
-        resolver = CredentialResolver(logger)
-        config_path = tmp_path / "config.json"
-
-        resolver._warn_multiple_sources(config_path)
-
-        # Should have multiple warning calls
-        assert logger.warning.call_count >= 8
-        # Check key messages are present
-        warning_messages = [str(call) for call in logger.warning.call_args_list]
-        combined = " ".join(warning_messages)
-        assert "NOTICE" in combined
-        assert "Environment variables" in combined or "ENVIRONMENT VARIABLES" in combined
-        assert str(config_path) in combined
+        assert exc_info.value.code == "no_credential"
 
 
 # ==================== Legacy standalone functions ====================
@@ -967,11 +797,13 @@ class TestCredentialLoadersUnsearchableParent:
         loader = DotenvCredentialLoader(unsearchable_dir / ".env")
         assert loader._load_impl(logging.getLogger("test")) is None
 
-    def test_try_config_file_returns_no_credentials(self, unsearchable_dir):
+    def test_a_given_config_file_under_it_stops_the_lookup(self, unsearchable_dir, clean_env):
         from cja_auto_sdr.core.credentials import CredentialResolver
 
         resolver = CredentialResolver(logging.getLogger("test"))
-        assert resolver._try_config_file(unsearchable_dir / "config.json") == (None, "")
+        with pytest.raises(CredentialSourceError) as exc_info:
+            resolver.resolve(config_file=unsearchable_dir / "config.json")
+        assert exc_info.value.code == "file_unreadable"
 
 
 class TestSecretListNormalization:

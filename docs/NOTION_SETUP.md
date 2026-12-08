@@ -52,7 +52,7 @@ export NOTION_TOKEN=ntn_...
 
 Keep this token private. It has access to every page and database that the integration is invited to.
 
-You can also put the token in a `.env` file in your working directory. The tool reads `.env` on startup if `python-dotenv` is installed. A `.env` line looks like `NOTION_TOKEN=ntn_...`. Do not commit `.env` to git.
+You can also put the token in a `.env` file in your working directory. The tool reads `.env` in the working folder only, and a variable that is already set in the environment keeps its value. A `.env` line looks like `NOTION_TOKEN=ntn_...`. Do not commit `.env` to git.
 
 ## 3. Share a parent page with the integration
 

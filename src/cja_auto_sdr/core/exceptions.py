@@ -117,8 +117,17 @@ class ProfileError(CJASDRError):
     Used when operations involving credential profiles fail.
     """
 
-    def __init__(self, message: str, profile_name: str | None = None, details: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        profile_name: str | None = None,
+        details: str | None = None,
+        *,
+        code: str | None = None,
+    ):
         self.profile_name = profile_name
+        # The error code of the Adobe credentials standard, e.g. ``file_unreadable``, when one applies.
+        self.code = code
         super().__init__(message, details)
 
 
@@ -152,9 +161,22 @@ class CredentialSourceError(CJASDRError):
         reason: Why the credential loading failed
     """
 
-    def __init__(self, message: str, source: str, reason: str | None = None, details: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        source: str,
+        reason: str | None = None,
+        details: str | None = None,
+        *,
+        code: str | None = None,
+        missing: list[str] | None = None,
+    ):
         self.source = source
         self.reason = reason
+        # The error code of the Adobe credentials standard, e.g. ``partial_source``, when one applies.
+        self.code = code
+        # The fields that a partial source lacks.
+        self.missing = list(missing or [])
         super().__init__(message, details)
 
     def __str__(self) -> str:

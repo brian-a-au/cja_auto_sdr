@@ -145,9 +145,9 @@ def test_show_config_status_non_object_config_returns_controlled_error(
     if output_json:
         payload = json.loads(output)
         assert payload["valid"] is False
-        assert "must contain a JSON object" in payload["error"]
+        assert "does not hold one JSON object" in payload["error"]
     else:
-        assert "must contain a JSON object" in output
+        assert "does not hold one JSON object" in output
 
 
 def test_stats_row_fallback_returns_error_row_for_unexpected_runtime_error() -> None:

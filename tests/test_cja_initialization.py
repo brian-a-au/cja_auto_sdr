@@ -182,49 +182,25 @@ class TestInitializeCjaSuccess:
         calls = [str(c) for c in mock_logger.info.call_args_list]
         assert any("success" in c.lower() for c in calls)
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
-    @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client.cjapy")
     @patch("cja_auto_sdr.api.client.make_api_call_with_retry")
-    def test_init_bootstraps_dotenv_before_resolve(
-        self,
-        mock_api_call,
-        mock_cjapy,
-        mock_resolver_class,
-        mock_bootstrap_dotenv,
-        mock_logger,
-        mock_config_file,
-    ):
-        """Ensure initialize_cja loads dotenv before credential resolution."""
-        call_order = []
-
-        def bootstrap_side_effect(logger):
-            call_order.append("dotenv")
-
-        def resolve_side_effect(*args, **kwargs):
-            call_order.append("resolve")
-            return (
-                {
-                    "org_id": "test_org@AdobeOrg",
-                    "client_id": "test_client",
-                    "secret": "test_secret",
-                    "scopes": "openid",
-                },
-                f"config:{Path(mock_config_file).name}",
-            )
-
-        mock_bootstrap_dotenv.side_effect = bootstrap_side_effect
-        mock_resolver = Mock()
-        mock_resolver.resolve.side_effect = resolve_side_effect
-        mock_resolver_class.return_value = mock_resolver
-
+    def test_init_reads_dotenv_without_loading_it(self, mock_api_call, mock_cjapy, mock_logger, tmp_path, monkeypatch):
+        """initialize_cja reads .env in the working folder as a source and leaves the environment as it was."""
+        for key in ("ORG_ID", "CLIENT_ID", "SECRET", "SCOPES", "SANDBOX", "CJA_PROFILE"):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".env").write_text(
+            "ORG_ID=test_org@AdobeOrg\nCLIENT_ID=test_client\nSECRET=test_secret\nSCOPES=openid\n"
+        )
         mock_cjapy.CJA.return_value = Mock()
         mock_api_call.return_value = []
 
-        result = initialize_cja(mock_config_file, mock_logger)
+        result = initialize_cja("config.json", mock_logger)
 
         assert result is not None
-        assert call_order[:2] == ["dotenv", "resolve"]
+        assert "ORG_ID" not in os.environ
+        assert "SECRET" not in os.environ
 
 
 class TestInitializeCjaFailures:
@@ -324,79 +300,54 @@ class TestInitializeCjaFailures:
 class TestConfigureCjapy:
     """Tests for configure_cjapy helper behavior."""
 
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
     @patch("cja_auto_sdr.api.client.CredentialResolver")
     @patch("cja_auto_sdr.api.client._config_from_env")
-    def test_configure_bootstraps_dotenv_before_resolve(
+    def test_configure_passes_no_profile_when_none_is_set(
         self,
         mock_config_from_env,
         mock_resolver_class,
-        mock_bootstrap_dotenv,
         mock_logger,
     ):
-        """Ensure dotenv bootstrap runs before credential resolution."""
-        call_order = []
-
-        def bootstrap_side_effect(logger):
-            call_order.append("dotenv")
-
-        def resolve_side_effect(*args, **kwargs):
-            call_order.append("resolve")
-            return (
-                {
-                    "org_id": "test_org@AdobeOrg",
-                    "client_id": "test_client",
-                    "secret": "test_secret",
-                    "scopes": "openid",
-                },
-                "environment",
-            )
-
-        mock_bootstrap_dotenv.side_effect = bootstrap_side_effect
-        mock_resolver = Mock()
-        mock_resolver.resolve.side_effect = resolve_side_effect
-        mock_resolver_class.return_value = mock_resolver
-
-        success, source, credentials = configure_cjapy(logger=mock_logger)
-
-        assert success is True
-        assert source == "Environment variables"
-        assert credentials is not None
-        assert call_order[:2] == ["dotenv", "resolve"]
-        mock_config_from_env.assert_called_once()
-
-    @patch("cja_auto_sdr.api.client._bootstrap_dotenv")
-    @patch("cja_auto_sdr.api.client.CredentialResolver")
-    @patch("cja_auto_sdr.api.client._config_from_env")
-    def test_configure_uses_profile_from_env_after_dotenv(
-        self,
-        mock_config_from_env,
-        mock_resolver_class,
-        mock_bootstrap_dotenv,
-        mock_logger,
-    ):
-        """CJA_PROFILE from dotenv should be used when profile arg is omitted."""
+        """Without --profile and CJA_PROFILE the resolver gets no profile."""
         mock_resolver = Mock()
         mock_resolver.resolve.return_value = (
-            {
-                "org_id": "test_org@AdobeOrg",
-                "client_id": "test_client",
-                "secret": "test_secret",
-                "scopes": "openid",
-            },
-            "profile:dotenv-profile",
+            {"org_id": "test_org@AdobeOrg", "client_id": "test_client", "secret": "test_secret", "scopes": "openid"},
+            "environment",
         )
         mock_resolver_class.return_value = mock_resolver
 
         with patch.dict(os.environ, {}, clear=True):
-            mock_bootstrap_dotenv.side_effect = lambda logger: os.environ.__setitem__("CJA_PROFILE", "dotenv-profile")
+            success, source, credentials = configure_cjapy(logger=mock_logger)
 
+        assert success is True
+        assert source == "Environment variables"
+        assert credentials is not None
+        mock_resolver.resolve.assert_called_once_with(profile=None, config_file="config.json")
+        mock_config_from_env.assert_called_once()
+
+    @patch("cja_auto_sdr.api.client.CredentialResolver")
+    @patch("cja_auto_sdr.api.client._config_from_env")
+    def test_configure_uses_the_profile_variable(
+        self,
+        mock_config_from_env,
+        mock_resolver_class,
+        mock_logger,
+    ):
+        """CJA_PROFILE in the environment is used when the profile argument is omitted."""
+        mock_resolver = Mock()
+        mock_resolver.resolve.return_value = (
+            {"org_id": "test_org@AdobeOrg", "client_id": "test_client", "secret": "test_secret", "scopes": "openid"},
+            "profile:env-profile",
+        )
+        mock_resolver_class.return_value = mock_resolver
+
+        with patch.dict(os.environ, {"CJA_PROFILE": "env-profile"}, clear=True):
             success, source, credentials = configure_cjapy(profile=None, logger=mock_logger)
 
         assert success is True
-        assert source == "Profile: dotenv-profile"
+        assert source == "Profile: env-profile"
         assert credentials is not None
-        mock_resolver.resolve.assert_called_once_with(profile="dotenv-profile", config_file="config.json")
+        mock_resolver.resolve.assert_called_once_with(profile="env-profile", config_file="config.json")
         mock_config_from_env.assert_called_once()
 
 
@@ -1061,7 +1012,14 @@ class TestConfigCommandsProfileResolution:
         pdir = tmp_path / "cjahome" / "orgs" / "pa"
         pdir.mkdir(parents=True)
         (pdir / "config.json").write_text(
-            json.dumps({"org_id": "ORG@AdobeOrg", "client_id": "client_id_value", "secret": "s-1234567890abcdef"}),
+            json.dumps(
+                {
+                    "org_id": "ORG@AdobeOrg",
+                    "client_id": "client_id_value",
+                    "secret": "s-1234567890abcdef",
+                    "scopes": "openid",
+                }
+            ),
         )
 
     @staticmethod
@@ -1108,7 +1066,7 @@ class TestConfigCommandsProfileResolution:
             _dispatch_post_validation_report_modes(args, output_to_stdout=False)
 
         out = capsys.readouterr().out
-        assert "Profile 'pa' found" in out
+        assert "Credential found in: Profile: pa" in out
         assert exc.value.code == 0
 
 
@@ -1127,6 +1085,7 @@ class TestConfigFileListSecret:
                     "org_id": "ORG@AdobeOrg",
                     "client_id": "client_id_value",
                     "secret": ["s-first-1234567890", "s-second"],
+                    "scopes": "openid",
                 },
             ),
         )

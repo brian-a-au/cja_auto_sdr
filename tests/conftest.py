@@ -59,8 +59,8 @@ CREDENTIAL_VARIABLES = ("ORG_ID", "CLIENT_ID", "SECRET", "SCOPES", "SANDBOX", "C
 def isolate_credential_environment(monkeypatch):
     """Clear the credential variables for every test, so no test sees the developer's own.
 
-    monkeypatch records each variable here, so a value that a test or the .env
-    bootstrap sets later is removed again when the test ends. The record of the
+    monkeypatch records each variable here, so a value that a test sets later
+    is removed again when the test ends. The record of the
     notice and warning lines already shown is cleared as well.
     """
     from cja_auto_sdr.core import credential_notices
@@ -69,9 +69,7 @@ def isolate_credential_environment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv(credential_notices.SHOWN_MESSAGES_VARIABLE, raising=False)
     monkeypatch.delenv(credential_notices.LINE_FORMAT_VARIABLE, raising=False)
-    monkeypatch.delenv(credential_notices.DOTENV_RECORD_VARIABLE, raising=False)
     monkeypatch.delenv(credential_notices.LOOKUP_FLAGS_VARIABLE, raising=False)
-    monkeypatch.setattr(credential_notices, "_dotenv_record", None)
 
 
 @pytest.fixture(autouse=True)
@@ -668,6 +666,20 @@ def mock_env_credentials():
         "SECRET": "test_secret",
         "SCOPES": "openid, AdobeID, additional_info.projectedProductContext",
     }
+
+
+@pytest.fixture
+def credential_in_environment(monkeypatch):
+    """Put one complete credential in the environment variables, so the lookup uses it.
+
+    The environment comes before ``.env`` and the default config file, so a test that
+    uses this fixture does not depend on the files in the working folder.
+    """
+    values = {"ORG_ID": "org@AdobeOrg", "CLIENT_ID": "cid12345678", "SECRET": "sec12345678", "SCOPES": "openid"}
+    monkeypatch.delenv("CJA_PROFILE", raising=False)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    return values
 
 
 @pytest.fixture

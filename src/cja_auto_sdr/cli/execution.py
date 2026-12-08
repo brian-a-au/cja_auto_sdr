@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
+from cja_auto_sdr.core.credential_notices import notion_setting
 
 __all__ = [
     "dispatch_inventory_summary_mode",
@@ -505,7 +506,7 @@ def _run_quality_report_mode(
             allow_partial=getattr(args, "allow_partial", False),
             production_mode=args.production,
             notion_force_new=getattr(args, "notion_force_new", False),
-            notion_database_id=getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID"),
+            notion_database_id=getattr(args, "notion_database_id", None) or notion_setting("NOTION_DATABASE_ID"),
             notion_create_database=getattr(args, "notion_create_database", False),
             log_to_stderr=bool(getattr(args, "agent_mode", False)),
         )
@@ -614,7 +615,7 @@ def _run_batch_mode(
         allow_partial=getattr(args, "allow_partial", False),
         production_mode=args.production,
         notion_force_new=getattr(args, "notion_force_new", False),
-        notion_database_id=getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID"),
+        notion_database_id=getattr(args, "notion_database_id", None) or notion_setting("NOTION_DATABASE_ID"),
         notion_create_database=getattr(args, "notion_create_database", False),
         json_typed=getattr(args, "json_typed", False),
         fail_on_quality=getattr(args, "fail_on_quality", None),
@@ -865,7 +866,7 @@ def _run_single_mode(
         allow_partial=getattr(args, "allow_partial", False),
         production_mode=args.production,
         notion_force_new=getattr(args, "notion_force_new", False),
-        notion_database_id=getattr(args, "notion_database_id", None) or os.environ.get("NOTION_DATABASE_ID"),
+        notion_database_id=getattr(args, "notion_database_id", None) or notion_setting("NOTION_DATABASE_ID"),
         notion_create_database=getattr(args, "notion_create_database", False),
         json_typed=getattr(args, "json_typed", False),
         fail_on_quality=getattr(args, "fail_on_quality", None),
