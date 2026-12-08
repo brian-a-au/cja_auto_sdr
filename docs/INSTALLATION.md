@@ -271,13 +271,13 @@ You have two options for configuring credentials:
 
 ### Option 1: Environment Variables (Recommended for Production)
 
-Environment variables take precedence over configuration files. This is the recommended approach for:
+The environment variables come before `.env` and `config.json` in the lookup. This is the recommended approach for:
 - CI/CD pipelines
 - Docker containers
 - Production deployments
 - Shared development environments
 
-Create a `.env` file in the project root (or set environment variables directly):
+Create a `.env` file in the folder where you run the tool (or set environment variables directly):
 
 ```bash
 # OAuth Server-to-Server Authentication (Required)
@@ -290,7 +290,7 @@ SCOPES=your_scopes_from_developer_console
 # SANDBOX=your_sandbox_name
 ```
 
-The tool reads `.env` files on every install. `python-dotenv` is a required dependency since v3.14.0, so there is nothing more to install.
+The tool reads `.env` on every install, because `python-dotenv` is a required dependency. It reads the file in the working folder only, as a source of its own, and does not put its values into the environment. See [.env File Format](CONFIGURATION.md#env-file-format).
 
 See `.env.example` for a complete template.
 
@@ -421,7 +421,7 @@ dev = [
 | `pandas` | Data manipulation |
 | `xlsxwriter` | Excel generation |
 | `tqdm` | Progress bars |
-| `python-dotenv` | Load credentials and settings from `.env` files |
+| `python-dotenv` | Read the credential and the Notion settings from `.env` in the working folder |
 | `requests` | Sign-in request of `--profile-test`. `cjapy` already requires it, so it adds no package to an install |
 
 ### Optional Dependencies

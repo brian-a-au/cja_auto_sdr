@@ -28,7 +28,7 @@ uv run cja_auto_sdr --profile <name> ...   # use profile
 export CJA_PROFILE=<name>                  # set default
 ```
 
-Profiles stored in `~/.cja/orgs/<name>/`. Profile overrides env vars. A `.env` file in the working folder or a parent folder is loaded into the environment on every install, and a variable that is already set keeps its value.
+Profiles are stored in `~/.cja/orgs/<name>/config.json`. The credential lookup order is `--profile` or `--config-file` (both together is an error), then `CJA_PROFILE`, then the environment variables, then `.env` in the working folder, then `config.json`. One source gives all four fields, and a partial source stops the run with `partial_source`. The tool reads `.env` as a source of its own and does not load it into the environment. A `.env` file in a profile folder is not read. `cja_auto_sdr --show-config --format json` reports the lookup.
 
 ---
 

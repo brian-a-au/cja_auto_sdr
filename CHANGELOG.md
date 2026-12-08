@@ -9,6 +9,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The error for a profile folder whose name breaks the name rule now gives the command that renames it.** An older release could make such a folder, and the tool does not read it. The error `invalid_profile_name` now names a new name that keeps the rule and gives the `mv` command (`Move-Item` on Windows) with the full paths. It does this only when the folder exists, and never for a name with a path separator. aa_auto_sdr gives the same hint.
+
+## [3.15.0] - 2026-12-08
+
+**This release can change which credential the tool uses.** It applies Level 3 of the [Adobe credentials standard](https://github.com/brian-a-au/bau-claude-skills/blob/main/standards/adobe-credentials-v1.md), which gives the credential lookup one strict order. A setup that worked before can now stop with an error, or use another source. Releases 3.14.0 and 3.14.1 printed a notice in most of these setups, and those notices named this release. Run `cja_auto_sdr --show-config` to see what the lookup finds. [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) has a section for people who upgrade.
+
+### Changed
+
+- **The lookup order is now the one of the standard.** The tool looks for the credential in this order and uses the first source that it finds:
+  1. `--profile` or `--config-file`.
+  2. The `CJA_PROFILE` variable.
+  3. The environment variables `ORG_ID`, `CLIENT_ID`, `SECRET` and `SCOPES`.
+  4. `.env` in the working folder.
+  5. The default `config.json`.
+
+  Before, the order was the profile, then the environment variables, then the config file.
+- **`--config-file` now comes before `CJA_PROFILE` and the environment variables.** Before, a profile from `CJA_PROFILE` and the environment variables both won over a file given with `--config-file` or `--config`. A file that is given and does not exist stops the run with `file_unreadable`.
+- **`--profile` with `--config-file` is an error.** The run stops with exit 1 and the code `profile_and_config_both_given`. Before, the tool used the profile and printed a notice. Give one of the two.
+- **The four credential fields come from one source.** The lookup uses the first source that holds any of `org_id`, `client_id`, `secret` and `scopes`. When that source lacks one of them, the run stops with the code `partial_source`, and the error names the missing fields. The lookup does not go on to a lower source. Before, the tool skipped a partial set of environment variables and read the config file. To fix it, set the missing fields in that source, or remove the fields that it sets.
+- **`scopes` is required.** A source with `org_id`, `client_id` and `secret` and no `scopes` is a partial source. Before, the tool used such a source, and sign-in then failed. `--config-status` and `--validate-config` now report `scopes` as required too.
+- **`.env` is a source of its own, and the tool no longer loads it into the environment.**
+  - The tool reads `.env` in the working folder only. It does not search parent folders.
+  - The environment variables and `.env` are not mixed. When the environment variables hold any of the four fields, `.env` is not used.
+  - `.env` cannot set `CJA_PROFILE`.
+  - A value is read as written. The tool no longer fills in `${NAME}` from the environment or from another line of the file. When a credential field in `.env` holds `${`, the tool prints the warning `dotenv_value_read_as_written`, which names the field and never a value.
+  - Only the upper-case names are read. A name in another case, e.g., `secret`, is not read, and the tool prints the warning `dotenv_name_not_read`.
+  - A `.env` file that cannot be read, e.g., because it is not valid UTF-8, is skipped with the warning `dotenv_unreadable`.
+  - `.env` no longer sets other options, e.g., `LOG_LEVEL`, `LOG_FORMAT`, `OUTPUT_DIR` or the retry settings. Set those as environment variables or flags. The Notion variables `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`, `NOTION_DATABASE_ID` and `NOTION_DATABASE_TITLE` are still read from `.env` in the working folder. The tool reads them when it needs them and does not put them into the environment either.
+- **A profile is read from its `config.json` only.** Before, a profile folder could also hold a `.env` file, and its values replaced those of `config.json` one by one. Releases 3.14.0 and 3.14.1 printed no notice for a profile that has only a `.env` file, so check your profiles with `cja_auto_sdr --profile-list`.
+  - A `.env` file beside `config.json` is not read, and the tool prints the warning `profile_dotenv_not_read`.
+  - A profile folder with a `.env` file and no `config.json` stops the run. The error gives the command that writes the file as `config.json`: `cja_auto_sdr --profile-import <name> <profile folder>/.env --profile-overwrite`.
+  - A profile whose `config.json` is not valid JSON, or does not hold one JSON object, stops the run with `file_unreadable`, also when a `.env` file is beside it.
+- **A lookup that stops prints one line `Error [code]: message` on stderr.** The code is an error code of the standard, e.g., `partial_source`. A program that runs the tool and hides its stderr, e.g., sdr-grader, can pass the line through by its fixed start. With `--log-format json` the line is a JSON log record at the level `ERROR`. The same error message is no longer printed three times. It is printed once, after this line.
+- **`--show-config`, `--config-status`, `--validate-config` and every run use the same lookup.** Before, each of the four had its own copy. `--show-config` still lists the sources below the one that decides, and it marks a partial source as incomplete. `--config-status` can report the source type `dotenv`.
+- `known-differences.json` lists one difference from the credentials standard, which the tool keeps on purpose: the JSON shape of `--config-status --config-json`. The nine shared cases of the standard that were listed there now run and pass.
+
+### Removed
+
+- The notices `partial_source_skipped`, `mixed_sources`, `dotenv_value_replaced`, `variable_name_case`, `config_file_not_read`, `dotenv_in_parent_folder`, `dotenv_sets_profile_variable` and `profile_and_config_both_given`, and the warning `profile_config_not_read`. The setups that they announced are now handled as described above. The notice `dotenv_and_config_differ` stays: the tool prints it when `.env` gives the credential and the default `config.json` holds another complete one.
+- The warning banner "Both environment variables AND config file detected". The order is fixed, and `--show-config` lists every source.
+
 ### Added
 
 - `--format ossie` writes a data view as an [Apache Ossie](https://github.com/apache/ossie) semantic model, plus a portability report. Apache Ossie is a vendor-neutral specification for semantic models. The tool follows one pinned commit of it, at version `0.3.0.dev0`. This first version is description only: the model holds Adobe IDs and Adobe definitions for AI agents and other tools, and no SQL.

@@ -459,11 +459,11 @@ class TestCombinedFeatures:
 class TestVersionUpdated:
     """Test that version is correct"""
 
-    def test_version_is_3_14_1(self):
-        """Test that version is 3.14.1"""
+    def test_version_is_3_15_0(self):
+        """Test that version is 3.15.0"""
         from cja_auto_sdr.generator import __version__
 
-        assert __version__ == "3.14.1"
+        assert __version__ == "3.15.0"
 
 
 class TestFormatAutoDetection:
@@ -1397,7 +1397,9 @@ class TestConfigJsonFlag:
 
         # Create a minimal config file
         config_file = tmp_path / "config.json"
-        config_file.write_text('{"org_id": "test@org", "client_id": "abc123", "secret": "secretvalue"}')
+        config_file.write_text(
+            '{"org_id": "test@org", "client_id": "abc123", "secret": "secretvalue", "scopes": "openid"}'
+        )
 
         show_config_status(str(config_file), output_json=True)
 

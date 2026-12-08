@@ -1,6 +1,6 @@
 # Quick Reference Card
 
-Single-page command cheat sheet for CJA SDR Generator v3.14.1.
+Single-page command cheat sheet for CJA SDR Generator v3.15.0.
 
 ## Main Modes
 
@@ -340,7 +340,7 @@ cja_auto_sdr --list-dataviews  # Uses client-a
 | `--open` | Open generated file(s) in default application | SDR only |
 | `--stats` | Quick statistics only (no full report) | SDR only |
 | `--interactive`, `-i` | Interactively select data views from a numbered list | SDR only |
-| `--config-file PATH`, `--config PATH` | Use custom config file (default: config.json) | All modes |
+| `--config-file PATH`, `--config PATH` | Use custom config file (default: config.json). It comes before `CJA_PROFILE` and the environment variables, and cannot be given with `--profile` | All modes |
 | `--show-config` | Show every credential source, the path of each file, and any notices, without an API call. Add `--format json` for JSON | Config |
 | `--log-level LEVEL` | Set logging: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | All modes |
 | `--log-format FORMAT` | Log output: `text` (default) or `json` (structured) | All modes |

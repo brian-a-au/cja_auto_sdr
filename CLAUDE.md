@@ -19,11 +19,11 @@ CJA SDR Generator — a CLI tool for generating Solution Design Reference (SDR) 
 - Package manager: **uv**
 - Build system: **hatchling** (dynamic version from `src/cja_auto_sdr/core/version.py`)
 - Entry points: `cja_auto_sdr` and `cja-auto-sdr` (both via `__main__:main`)
-- Current version: v3.14.1
+- Current version: v3.15.0
 - Tests: a **95% coverage gate**. The current test count is in `tests/README.md`, which `scripts/update_test_counts.py` keeps up to date
 - Dependencies: cjapy, numpy, pandas, xlsxwriter, tqdm, python-dotenv, requests
 - Optional deps: scipy (clustering), argcomplete (completion), notion-client (notion). The `env` extra still lists python-dotenv so that `cja-auto-sdr[env]` installs
-- Credentials standard: the tool meets Levels 1 and 2 of the Adobe credentials standard v1. `known-differences.json` lists the Level 3 rules it does not apply yet, and `tests/standard_cases/` holds the shared cases (copied with `sync_cases.py`, do not edit by hand)
+- Credentials standard: the tool meets Levels 1, 2 and 3 of the Adobe credentials standard v1. `known-differences.json` lists the one difference it keeps on purpose (L1.1, the `--config-json` shape), and `tests/standard_cases/` holds the shared cases (copied with `sync_cases.py`, do not edit by hand)
 
 ---
 
@@ -71,8 +71,8 @@ src/cja_auto_sdr/
 │   ├── config.py            # SDR generation config dataclass
 │   ├── config_validation.py # Config validation helpers
 │   ├── colors.py            # Console color formatting
-│   ├── credentials.py       # API credential resolution
-│   ├── credential_notices.py # Client ID mask, notice/warning lines, file modes, .env bootstrap and its record
+│   ├── credentials.py       # The credential lookup of rule L3.1 (lookup_credential, CredentialResolver)
+│   ├── credential_notices.py # Client ID mask, notice/warning lines, file modes, the Notion settings from .env
 │   ├── exit_codes.py        # Exit code definitions + explainer
 │   ├── exceptions.py        # Custom exception hierarchy
 │   ├── advisories.py        # Advisory system for actionable warnings

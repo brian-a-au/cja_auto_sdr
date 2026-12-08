@@ -162,18 +162,9 @@ def parse_arguments(
         return_parser: When True, return the configured parser without parsing.
         enable_autocomplete: Enable argcomplete integration when available.
     """
-    # Load .env before reading any os.environ-backed defaults so options like
-    # --output-dir, --log-level, --max-retries, and --profile honor .env values.
-    # Skip this in return_parser mode because callers typically need parser
-    # metadata only (option discovery/introspection) and should remain
-    # lightweight without importing API/bootstrap dependencies.
-    if not return_parser:
-        # logging is imported here so parser-only callers (the fast path) skip it.
-        import logging
-
-        from cja_auto_sdr.api.client import _bootstrap_dotenv
-
-        _bootstrap_dotenv(logging.getLogger(__name__))
+    # The defaults of options such as --output-dir, --log-level, --max-retries and
+    # --profile come from the environment. The .env file is not loaded into the
+    # environment (rule L3.1 of the credentials standard), so it does not set them.
 
     # Python 3.14's argparse reports "python -m cja_auto_sdr" for module runs;
     # older versions print "__main__.py". Resolve it ourselves, as the fast path does.
@@ -409,7 +400,9 @@ Requirements:
         dest="config_file",
         type=str,
         default="config.json",
-        help="Path to CJA configuration file (default: config.json). --config is a second name for this option",
+        help="Path to CJA configuration file (default: config.json). --config is a second name for this option. "
+        "A file given here is used before CJA_PROFILE and the environment variables, and it cannot be given "
+        "together with --profile",
     )
 
     parser.add_argument(
@@ -1021,7 +1014,8 @@ Requirements:
         type=str,
         metavar="NAME",
         default=os.environ.get("CJA_PROFILE"),
-        help="Use named profile from ~/.cja/orgs/<NAME>/. Can also be set via CJA_PROFILE environment variable",
+        help="Use named profile from ~/.cja/orgs/<NAME>/. Can also be set via CJA_PROFILE environment variable. "
+        "Cannot be given together with --config-file",
     )
 
     profile_group.add_argument("--profile-list", action="store_true", help="List all available profiles and exit")

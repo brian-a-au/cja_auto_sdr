@@ -2103,38 +2103,41 @@ class TestRetryArguments:
                 args = parse_arguments()
                 assert args.log_format == "text"
 
-    def test_dotenv_bootstrap_applies_env_backed_defaults(self):
-        """Parser defaults should honor values loaded from dotenv bootstrap."""
+    def test_dotenv_does_not_set_parser_defaults(self, tmp_path, monkeypatch):
+        """.env in the working folder does not set LOG_LEVEL, OUTPUT_DIR, retry settings or CJA_PROFILE."""
+        (tmp_path / ".env").write_text(
+            "OUTPUT_DIR=./dotenv-output\nLOG_LEVEL=WARNING\nLOG_FORMAT=json\nMAX_RETRIES=9\nCJA_PROFILE=dotenv-profile\n"
+        )
+        monkeypatch.chdir(tmp_path)
         test_args = ["cja_sdr_generator.py", "dv_12345"]
 
-        def _bootstrap_side_effect(_logger):
-            os.environ["OUTPUT_DIR"] = "./dotenv-output"
-            os.environ["LOG_LEVEL"] = "WARNING"
-            os.environ["LOG_FORMAT"] = "json"
-            os.environ["MAX_RETRIES"] = "9"
-            os.environ["CJA_PROFILE"] = "dotenv-profile"
+        with patch.dict(os.environ, {}, clear=True), patch.object(sys, "argv", test_args):
+            args = parse_arguments()
+            assert "LOG_LEVEL" not in os.environ
+            assert "CJA_PROFILE" not in os.environ
 
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch("cja_auto_sdr.api.client._bootstrap_dotenv", side_effect=_bootstrap_side_effect) as mock_bootstrap,
-            patch.object(sys, "argv", test_args),
-        ):
+        assert args.output_dir != "./dotenv-output"
+        assert args.log_level != "WARNING"
+        assert args.log_format == "text"
+        assert args.max_retries != 9
+        assert args.profile is None
+
+    def test_environment_variables_still_set_parser_defaults(self):
+        test_args = ["cja_sdr_generator.py", "dv_12345"]
+        env = {"OUTPUT_DIR": "./env-output", "LOG_LEVEL": "WARNING", "MAX_RETRIES": "9", "CJA_PROFILE": "env-profile"}
+
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", test_args):
             args = parse_arguments()
 
-        assert args.output_dir == "./dotenv-output"
+        assert args.output_dir == "./env-output"
         assert args.log_level == "WARNING"
-        assert args.log_format == "json"
         assert args.max_retries == 9
-        assert args.profile == "dotenv-profile"
-        mock_bootstrap.assert_called_once()
+        assert args.profile == "env-profile"
 
-    def test_return_parser_mode_skips_dotenv_bootstrap(self):
-        """Parser-metadata mode should not trigger dotenv/bootstrap side effects."""
-        with patch("cja_auto_sdr.api.client._bootstrap_dotenv") as mock_bootstrap:
-            parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    def test_return_parser_mode_returns_a_parser(self):
+        parser = parse_arguments(return_parser=True, enable_autocomplete=False)
 
         assert isinstance(parser, argparse.ArgumentParser)
-        mock_bootstrap.assert_not_called()
 
     def test_invalid_retry_env_max_retries_falls_back_to_default(self):
         """Invalid MAX_RETRIES env values should not crash argument parsing."""

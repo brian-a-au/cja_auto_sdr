@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import sys
 import threading
 from collections.abc import Iterator, Mapping
@@ -34,9 +35,7 @@ from cja_auto_sdr.core.credential_notices import (
     LIVE_TEST_SCHEMA,
     PRODUCT,
     STANDARD_FIELDS,
-    STRICT_LOOKUP_RELEASE,
     TOOL_NAME,
-    emit_notice,
     emit_warning,
     make_private_dirs,
     mask_client_id,
@@ -122,6 +121,69 @@ def validate_profile_name(name: str) -> tuple[bool, str | None]:
         return False, f"Profile name '{name}' is too long (max 64 characters)"
 
     return True, None
+
+
+_PROFILE_NAME_MAX = 64
+
+
+def _is_one_folder_name(name: str) -> bool:
+    """True when *name* is one plain folder name, so a path built from it stays in the profiles folder."""
+    if name in ("", ".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        return False
+    built = Path("orgs") / name
+    return built.parent == Path("orgs") and built.name == name
+
+
+def suggest_profile_name(name: str, profiles_dir: Path) -> str:
+    """Return a name that keeps the name rule, made from *name*, with no folder of that name yet.
+
+    Each run of characters that a name cannot hold becomes one hyphen. The characters
+    before the first letter or digit are dropped, and the name is cut to 64 characters.
+    When a folder of that name exists, ``-2``, ``-3`` and so on is added.
+    """
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+    stem = re.sub(r"^[^A-Za-z0-9]+", "", stem)
+    stem = re.sub(r"-+\Z", "", stem[:_PROFILE_NAME_MAX]) or "profile"
+    candidate, number = stem, 1
+    while os.path.lexists(profiles_dir / candidate):
+        number += 1
+        suffix = f"-{number}"
+        candidate = stem[: _PROFILE_NAME_MAX - len(suffix)] + suffix
+    return candidate
+
+
+def profile_rename_hint(name: str) -> str | None:
+    """Return the sentences that tell how to rename a profile folder whose name breaks the rule.
+
+    An older release could make a profile folder with such a name. The tool does not
+    read it, and this hint gives the command that renames it. It returns None when the
+    name keeps the rule, when no such folder exists, or when the name is not one plain
+    folder name, e.g., a name with a path separator, so that no path is built from it.
+    """
+    if validate_profile_name(name)[0] or not _is_one_folder_name(name):
+        return None
+    profiles_dir = _generator_module().get_profiles_dir()
+    old_path = profiles_dir / name
+    if not os.path.isdir(old_path):
+        return None
+    new = suggest_profile_name(name, profiles_dir)
+    old_text, new_text = str(old_path), str(profiles_dir / new)
+    if os.name == "nt":
+
+        def quote(text: str) -> str:
+            return "'" + text.replace("'", "''") + "'"
+
+        command = f"Move-Item -LiteralPath {quote(old_text)} -Destination {quote(new_text)}"
+    elif any(char in old_text + new_text for char in '"$`\\!'):
+        # A character that the shell reads inside double quotes gets shell quoting.
+        command = f"mv {shlex.quote(old_text)} {shlex.quote(new_text)}"
+    else:
+        command = f'mv "{old_text}" "{new_text}"'
+    return (
+        "A profile folder with this name exists, and the tool does not read it. "
+        f"Renaming the folder keeps the credential, and you then use the profile name '{new}'. "
+        f"To rename it, run: {command}"
+    )
 
 
 def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
@@ -241,8 +303,8 @@ def _profile_dotenv_assignments(env_file: Path) -> list[tuple[str, str]] | None:
 
 
 def _profile_dotenv_credentials(assignments: list[tuple[str, str]], *, upper_case_only: bool = False) -> dict[str, str]:
-    # This release reads a name in any case, e.g. org_id. With upper_case_only, only the
-    # names of rule L2.2 count, e.g. ORG_ID, as release 3.15 will read them.
+    # A .env file is read here only as the source of --profile-import. The lookup reads no
+    # .env file of a profile. With upper_case_only, only the names of rule L2.2 count, e.g. ORG_ID.
     credentials = {key.lower(): value for key, value in assignments if not upper_case_only or key == key.upper()}
     return filter_credentials(credentials)
 
@@ -255,43 +317,6 @@ def _read_profile_dotenv_file(env_file: Path) -> dict[str, str] | None:
     return _profile_dotenv_credentials(assignments) or None
 
 
-def variable_name_case_message(profile_path: Path) -> str | None:
-    """Return the notice text when a name that is not in upper case in a profile ``.env`` changes the credential.
-
-    This release reads ``org_id`` in a profile ``.env`` as ``ORG_ID``. Release 3.15 will
-    read only the upper-case names. The text is None when reading only those names
-    would give the same credential. The text names the names as written and never a value.
-    """
-    env_file = profile_path / ".env"
-    if not os.path.exists(env_file):
-        return None
-    assignments = _profile_dotenv_assignments(env_file) or []
-    if all(key == key.upper() for key, _value in assignments):
-        return None
-    from_json = (
-        {} if profile_config_problem(profile_path) else read_config_credentials_quietly(profile_path / "config.json")
-    )
-    today = {**from_json, **_profile_dotenv_credentials(assignments)}
-    later = {**from_json, **_profile_dotenv_credentials(assignments, upper_case_only=True)}
-    changed = {name for name in CREDENTIAL_FIELDS["all"] if today.get(name) != later.get(name)}
-    names = list(dict.fromkeys(key for key, _value in assignments if key != key.upper() and key.lower() in changed))
-    if not names:
-        return None
-    return (
-        f"{env_file} sets {', '.join(names)} in a case other than upper case, and this run reads "
-        f"{'it' if len(names) == 1 else 'them'}. Release {STRICT_LOOKUP_RELEASE} will read only the names in upper case, "
-        "e.g., ORG_ID, so it will use another credential."
-    )
-
-
-def notice_variable_name_case(profile_path: Path) -> bool:
-    """Print the ``variable_name_case`` notice for a profile, once per run. Returns True when it was printed."""
-    message = variable_name_case_message(profile_path)
-    if message is None:
-        return False
-    return emit_notice("variable_name_case", message, dedupe_key=str(profile_path / ".env"))
-
-
 def profile_config_problem(profile_path: Path) -> str | None:
     """Say why the profile's ``config.json`` cannot be used, or None when it is absent or usable."""
     config_file = profile_path / "config.json"
@@ -300,44 +325,80 @@ def profile_config_problem(profile_path: Path) -> str | None:
     return credential_file_problem(config_file)
 
 
-def profile_config_not_read_message(profile_path: Path, problem: str) -> str:
-    """Return the warning text for a ``config.json`` that cannot be used beside a ``.env`` that is used."""
+def profile_dotenv_fields(profile_path: Path) -> list[str]:
+    """Return the credential names that a ``.env`` file in a profile folder sets, as written.
+
+    The tool does not read that file. A profile is its ``config.json``. The names
+    are for the warning and the error that say so, and they are never values.
+    """
+    env_file = profile_path / ".env"
+    if not os.path.isfile(env_file):
+        return []
+    return [key for key, _value in _profile_dotenv_assignments(env_file) or []]
+
+
+def profile_import_command(profile_name: str, profile_path: Path) -> str:
+    """Return the command that writes the ``.env`` file of a profile folder as its ``config.json``."""
+    return f"cja_auto_sdr --profile-import {profile_name} {profile_path / '.env'} --profile-overwrite"
+
+
+def profile_dotenv_only_message(profile_name: str, profile_path: Path) -> str:
+    """Return the fix for a profile folder that holds ``.env`` and no ``config.json``."""
     return (
-        f"{profile_path / 'config.json'} {problem}, so this run does not read it. "
-        f"It uses the .env file in the same profile folder ({profile_path / '.env'}). "
-        "Fix config.json or remove it. "
-        f"Release {STRICT_LOOKUP_RELEASE} will stop with an error instead."
+        f"The profile folder {profile_path} holds .env and no config.json. A profile is read from config.json only, "
+        f"so the .env file is not read. To write it as config.json, run: "
+        f"{profile_import_command(profile_name, profile_path)}"
     )
+
+
+def profile_dotenv_not_read_message(profile_path: Path, names: list[str]) -> str:
+    """Return the warning text for a ``.env`` file beside the ``config.json`` of a profile. It names no value."""
+    return (
+        f"{profile_path / '.env'} sets {', '.join(names)}, and the tool does not read it. "
+        f"A profile is read from config.json only ({profile_path / 'config.json'}). "
+        "Keep the credential in config.json and remove the .env file."
+    )
+
+
+def warn_profile_dotenv_not_read(profile_path: Path) -> str | None:
+    """Warn once per run about a ``.env`` file beside a profile's ``config.json``. Returns the message."""
+    names = profile_dotenv_fields(profile_path)
+    if not names:
+        return None
+    message = profile_dotenv_not_read_message(profile_path, names)
+    emit_warning("profile_dotenv_not_read", message, dedupe_key=str(profile_path / ".env"))
+    return message
 
 
 def read_profile_credentials_quietly(profile_name: str) -> dict[str, str] | None:
     """Return the credential that the lookup reads from a profile, with no warning and no log line.
 
-    The result is None when the lookup would stop at the profile, e.g. when the
-    profile does not exist or its ``config.json`` cannot be used and it has no
-    ``.env`` file with a credential.
+    The result is None when the lookup would stop at the profile with an error, e.g.
+    when the profile does not exist or its ``config.json`` cannot be used.
     """
     is_valid, _error = validate_profile_name(profile_name)
     if not is_valid:
         return None
     folder = get_profile_path(profile_name)
-    if not os.path.isdir(folder):
+    if not os.path.isdir(folder) or profile_config_problem(folder):
         return None
-    env_file = folder / ".env"
-    from_dotenv = _read_profile_dotenv_file(env_file) if os.path.exists(env_file) else None
-    if profile_config_problem(folder) and not from_dotenv:
-        return None
-    from_json = read_config_credentials_quietly(folder / "config.json")
-    return {**from_json, **(from_dotenv or {})} or None
+    return read_config_credentials_quietly(folder / "config.json") or None
 
 
 def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[str, str] | None:
-    """Load and merge credentials from ``config.json`` and ``.env``."""
+    """Load the credential of a profile from its ``config.json``.
+
+    A profile is one source, so it is one file. A ``.env`` file in the profile
+    folder is not read: beside ``config.json`` it gives a warning, and alone it
+    is an error that gives the command that writes it as ``config.json``.
+    """
     generator = _generator_module()
 
     is_valid, error_msg = generator.validate_profile_name(profile_name)
     if not is_valid:
-        raise ProfileConfigError(error_msg, profile_name=profile_name)
+        hint = profile_rename_hint(profile_name)
+        message = f"{error_msg} {hint}" if hint else error_msg
+        raise ProfileConfigError(message, profile_name=profile_name, code="invalid_profile_name")
 
     profile_path = generator.get_profile_path(profile_name)
 
@@ -346,6 +407,7 @@ def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[
             f"Profile '{profile_name}' not found",
             profile_name=profile_name,
             details=f"Expected directory: {profile_path}",
+            code="profile_not_found",
         )
 
     if not os.path.isdir(profile_path):
@@ -353,55 +415,45 @@ def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[
             "Profile path is not a directory",
             profile_name=profile_name,
             details=str(profile_path),
+            code="profile_not_found",
         )
 
-    credentials = generator.load_profile_config_json(profile_path) or {}
-    json_source = bool(credentials)
-
-    env_credentials = generator.load_profile_dotenv(profile_path)
-    if env_credentials:
-        credentials.update({key: value for key, value in env_credentials.items() if value})
+    config_file = profile_path / "config.json"
+    if not os.path.lexists(config_file):
+        if os.path.exists(profile_path / ".env"):
+            raise ProfileConfigError(
+                f"Profile '{profile_name}' has no config.json",
+                profile_name=profile_name,
+                details=profile_dotenv_only_message(profile_name, profile_path),
+                code="no_credential",
+            )
+        raise ProfileConfigError(
+            f"Profile '{profile_name}' has no configuration",
+            profile_name=profile_name,
+            details=f"Expected config.json in {profile_path}",
+            code="no_credential",
+        )
 
     config_problem = profile_config_problem(profile_path)
-    if config_problem and not env_credentials:
+    if config_problem:
         raise ProfileConfigError(
             f"Profile '{profile_name}' cannot be used",
             profile_name=profile_name,
-            details=file_unreadable_message(profile_path / "config.json", config_problem),
-        )
-    if config_problem:
-        # This release keeps using the profile's .env file, as before, and says so.
-        emit_warning(
-            "profile_config_not_read",
-            profile_config_not_read_message(profile_path, config_problem),
-            dedupe_key=str(profile_path / "config.json"),
+            details=file_unreadable_message(config_file, config_problem),
+            code="file_unreadable",
         )
 
+    credentials = generator.load_profile_config_json(profile_path) or {}
+    warn_profile_dotenv_not_read(profile_path)
     if not credentials:
         raise ProfileConfigError(
             f"Profile '{profile_name}' has no configuration",
             profile_name=profile_name,
-            details=f"Expected config.json or .env in {profile_path}",
+            details=f"{config_file} holds no credential field that the tool can read",
+            code="no_credential",
         )
 
-    if json_source and env_credentials:
-        logger.debug("Profile '%s': merged config.json with .env overrides", profile_name)
-        from_dotenv = [name for name in STANDARD_FIELDS if env_credentials.get(name)]
-        from_json = [name for name in STANDARD_FIELDS if credentials.get(name) and name not in from_dotenv]
-        if from_dotenv and from_json:
-            emit_notice(
-                "mixed_sources",
-                f"The profile {profile_name} mixes config.json ({', '.join(from_json)}) with .env "
-                f"({', '.join(from_dotenv)}) in {profile_path}. This run uses them together. "
-                f"Release {STRICT_LOOKUP_RELEASE} will take all four fields from one file.",
-            )
-    elif json_source:
-        logger.debug("Profile '%s': loaded from config.json", profile_name)
-    else:
-        logger.debug("Profile '%s': loaded from .env", profile_name)
-
-    if env_credentials:
-        notice_variable_name_case(profile_path)
+    logger.debug("Profile '%s': loaded from config.json", profile_name)
     return credentials
 
 
@@ -416,34 +468,20 @@ def resolve_active_profile(cli_profile: str | None = None) -> str | None:
 
 
 def _read_profile_org_id(profile_path: Path) -> str | None:
-    """Read ``org_id`` from a profile directory using profile precedence rules."""
-    generator = _generator_module()
-    org_id: str | None = None
-
+    """Read ``org_id`` from the ``config.json`` of a profile folder."""
     config_file = profile_path / "config.json"
-    if os.path.exists(config_file):
-        try:
-            with open(config_file, encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                value = data.get("org_id")
-                if value and isinstance(value, str) and value.strip():
-                    org_id = value.strip()
-        except (OSError, ValueError):
-            # json.JSONDecodeError is a ValueError. A config.json that cannot be
-            # read or parsed gives no org_id, and the .env file below can still
-            # give one.
-            pass
-
-    env_credentials = generator.load_profile_dotenv(profile_path)
-    if env_credentials:
-        env_org_id = env_credentials.get("org_id")
-        if isinstance(env_org_id, str):
-            normalized_org_id = env_org_id.strip()
-            if normalized_org_id:
-                org_id = normalized_org_id
-
-    return org_id
+    if not os.path.exists(config_file):
+        return None
+    try:
+        with open(config_file, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        # json.JSONDecodeError is a ValueError. A config.json that cannot be read gives no org_id.
+        return None
+    value = data.get("org_id") if isinstance(data, dict) else None
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
 
 
 def list_profiles(output_format: str = "table") -> bool:
@@ -481,6 +519,7 @@ def list_profiles(output_format: str = "table") -> bool:
             if has_config_json:
                 config_source.append("config.json")
             if has_env:
+                # The file is listed so that a person can see it. The lookup does not read it.
                 config_source.append(".env")
 
             try:
@@ -781,7 +820,7 @@ def import_profile_non_interactive(profile_name: str, source_file: str | Path, o
 
     if profile_exists and os.path.exists(profile_path / ".env"):
         print(
-            "Warning: Existing .env file was kept and may override imported config.json values when this profile is used.",
+            "Note: The .env file in the profile folder was kept. The tool reads config.json only, so you can remove it.",
         )
 
     print()
@@ -840,7 +879,7 @@ def show_profile(profile_name: str) -> bool:
     if os.path.exists(profile_path / "config.json"):
         sources.append("config.json")
     if os.path.exists(profile_path / ".env"):
-        sources.append(".env")
+        sources.append(".env (not read)")
     print(f"Sources: {', '.join(sources)}")
     print()
 
@@ -1066,6 +1105,9 @@ def _without_credential_values(text: str, credentials: Mapping[str, Any]) -> str
 
 def _profile_load_problem_code(profile_name: str, exc: Exception) -> str:
     """Return the standard's error code for a profile that could not be loaded."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code:
+        return code
     if isinstance(exc, ProfileNotFoundError):
         return "profile_not_found"
     if not validate_profile_name(profile_name)[0]:

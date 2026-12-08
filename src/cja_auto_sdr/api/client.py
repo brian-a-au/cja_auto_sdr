@@ -13,7 +13,6 @@ import cjapy
 
 from cja_auto_sdr.api.resilience import _extract_http_status_code_from_result, make_api_call_with_retry
 from cja_auto_sdr.core.constants import BANNER_WIDTH
-from cja_auto_sdr.core.credential_notices import bootstrap_dotenv as _bootstrap_dotenv
 from cja_auto_sdr.core.credentials import (
     CredentialResolver,
     normalize_credential_value,
@@ -119,7 +118,10 @@ def configure_cjapy(
     logger: logging.Logger | None = None,
 ) -> tuple[bool, str, dict[str, str] | None]:
     """
-    Configure cjapy with credentials using priority: profile > env > config file.
+    Configure cjapy with the credential that the lookup finds.
+
+    The order is --profile or --config-file, then CJA_PROFILE, then the environment
+    variables, then .env in the working folder, then the default config file.
 
     This is a lightweight configuration function that sets up cjapy credentials
     without creating a CJA instance. Use this for commands that need credential
@@ -144,11 +146,6 @@ def configure_cjapy(
         logger.setLevel(logging.WARNING)
 
     try:
-        # Ensure direct api.client consumers get .env loading parity with generator path.
-        _bootstrap_dotenv(logger)
-
-        # Resolve active profile after dotenv bootstrap so CJA_PROFILE values coming
-        # from .env are available to all callers, including those passing profile=None.
         # Imported lazily: core.profiles imports this module at load time.
         from cja_auto_sdr.core.profiles import resolve_active_profile
 
@@ -159,8 +156,8 @@ def configure_cjapy(
         credentials, source = resolver.resolve(profile=active_profile, config_file=config_file)
 
         # Configure cjapy with the resolved credentials
-        # Source format from resolver: "profile:name", "environment", "config:filename"
-        # Every source (profile, environment, config file) goes through the direct
+        # Source format from resolver: "profile:name", "environment", "dotenv", "config:filename"
+        # Every source goes through the direct
         # in-memory path so cjapy receives the same normalized values the resolver validated.
         _config_from_env(credentials, logger)
 
@@ -169,6 +166,8 @@ def configure_cjapy(
             display_source = f"Profile: {source.split(':', 1)[1]}"
         elif source == "environment":
             display_source = "Environment variables"
+        elif source == "dotenv":
+            display_source = f".env file: {Path('.env').resolve()}"
         elif source.startswith("config:"):
             display_source = f"Config file: {Path(config_file).resolve()}"
         else:
@@ -177,7 +176,9 @@ def configure_cjapy(
         return True, display_source, credentials
 
     except CredentialSourceError as e:
-        logger.error("Credential error: %s", e)
+        # The resolver already printed the line "Error [code]: message" on stderr, and the
+        # caller reports the returned text. A debug record keeps the detail for the log file.
+        logger.debug("Credential error: %s", e)
         return False, str(e), None
     except (ProfileNotFoundError, ProfileConfigError) as e:
         logger.error("Profile error: %s", e)
@@ -271,10 +272,12 @@ def initialize_cja(
 ) -> cjapy.CJA | None:
     """Initialize CJA connection with comprehensive error handling.
 
-    Uses CredentialResolver for unified credential loading with priority:
-        1. Profile credentials (if --profile or CJA_PROFILE specified)
-        2. Environment variables (ORG_ID, CLIENT_ID, SECRET, etc.)
-        3. Configuration file (config.json)
+    Uses CredentialResolver for the credential lookup, in this order:
+        1. --profile or --config-file (both together are an error)
+        2. The CJA_PROFILE variable
+        3. Environment variables (ORG_ID, CLIENT_ID, SECRET, SCOPES)
+        4. .env in the working folder
+        5. The default configuration file (config.json)
 
     Args:
         config_file: Path to CJA configuration file
@@ -298,9 +301,6 @@ def initialize_cja(
         logger.info("INITIALIZING CJA CONNECTION")
         logger.info("=" * BANNER_WIDTH)
 
-        # Ensure initialize_cja() path loads .env before credential resolution.
-        _bootstrap_dotenv(logger)
-
         # Resolve active profile (--profile > CJA_PROFILE > None)
         active_profile = resolve_active_profile(profile)
 
@@ -322,7 +322,9 @@ def initialize_cja(
             logger.critical("Options to provide credentials:")
             logger.critical("  1. Profile:   cja_auto_sdr --profile <name> ...")
             logger.critical("  2. Env vars:  export ORG_ID=... CLIENT_ID=... SECRET=... SCOPES=...")
-            logger.critical("  3. Config:    Create config.json with credentials")
+            logger.critical("  3. .env:      Create .env in the working folder with the same four names")
+            logger.critical("  4. Config:    Create config.json with credentials")
+            logger.critical("See what the lookup finds with: cja_auto_sdr --show-config")
             return None
 
         # Configure cjapy with resolved credentials

@@ -252,12 +252,13 @@ class TestProcessInventorySummaryExceptionNarrowing:
 class TestValidateConfigOnlyExceptionNarrowing:
     """Verify validate_config_only fallback catches third-party Exception failures."""
 
+    @pytest.fixture(autouse=True)
+    def _credential(self, credential_in_environment):
+        """The lookup finds a complete credential in the environment variables."""
+
     def _run_with_cja_side_effect(self, exc):
-        """Mock credential resolution + cjapy.CJA() raising *exc*."""
-        fake_creds = {"org_id": "X@AdobeOrg", "client_id": "cid", "secret": "sec"}
+        """Use the credential in the environment, and make cjapy.CJA() raise *exc*."""
         with (
-            patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=fake_creds),
-            patch("cja_auto_sdr.generator.validate_env_credentials", return_value=True),
             patch("cja_auto_sdr.generator._config_from_env"),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator._check_output_dir_access", return_value=(True, ".", None, None)),

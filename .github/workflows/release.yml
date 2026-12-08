@@ -44,7 +44,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -276,7 +276,7 @@ jobs:
         run: cd dist/packages && sha256sum -c ../SHA256SUMS
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           name: ${{ github.ref_name }}
           body_path: dist/RELEASE_NOTES.md
@@ -384,7 +384,10 @@ jobs:
             echo "::error::the GitHub release assets differ from the built files" >&2
             exit 1
           fi
-          if ! assets '.assets[].name' | grep -qx SHA256SUMS; then
+          # The names are read first: in a pipe, grep -q can stop reading early, and
+          # with pipefail the broken pipe of the reader would fail the check.
+          names="$(assets '.assets[].name')"
+          if ! grep -qx SHA256SUMS <<<"$names"; then
             echo "::error::the GitHub release has no SHA256SUMS asset" >&2
             exit 1
           fi

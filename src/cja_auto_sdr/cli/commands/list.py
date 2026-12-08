@@ -150,6 +150,11 @@ def _run_list_command(
             validate_inputs()
 
         if is_machine_readable:
+            # stderr holds only JSON here, so the credential lines, e.g. "Error [code]: ...",
+            # are JSON log records too.
+            from cja_auto_sdr.core.credential_notices import set_json_log_lines
+
+            set_json_log_lines(True)
             # No handler would let logging's lastResort print plain text on stderr
             # ahead of the JSON error envelope, so swallow log records in machine modes.
             logger = logging.getLogger(f"{command_name}.machine")

@@ -193,7 +193,7 @@ An exception inside a validation check or worker fails the run with `DQ_VALIDATI
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--config-file PATH`, `--config PATH` | Path to configuration file. `--config` is a second name for the same option | config.json |
+| `--config-file PATH`, `--config PATH` | Path to configuration file. `--config` is a second name for the same option. A file given here comes before `CJA_PROFILE` and the environment variables. It cannot be given together with `--profile` | config.json |
 | `--show-config` | Show where the credential comes from, without an API call. It lists every source that holds a value, the path of each file, the masked client ID, whether the secret is set, the scopes, any problems, and any notices. Use `--format json` for JSON output. Exits 0 when the credential is ready to use and 1 when it is not | - |
 | `--config-status` | Show configuration status (source, fields, masked credentials) without API call. The secret is shown as `****` and the client ID as its first 4 and last 4 characters. Faster than `--validate-config` for quick troubleshooting | - |
 | `--log-level LEVEL` | DEBUG, INFO, WARNING, ERROR, CRITICAL | INFO |
@@ -220,7 +220,7 @@ Manage credentials for multiple Adobe Organizations. Profiles are stored in `~/.
 
 | Variable | Description |
 |----------|-------------|
-| `CJA_PROFILE` | Default profile (overridden by `--profile`) |
+| `CJA_PROFILE` | Default profile. `--profile` and `--config-file` come before it. A `.env` file cannot set it |
 | `CJA_HOME` | Override default `~/.cja` directory |
 
 **Examples:**
@@ -746,7 +746,7 @@ Preset flag for running CJA SDR Generator from AI agents, scripts, and automatio
 
 ### Environment Variables
 
-**Credentials (take precedence over config.json):**
+**Credentials (after `--profile`, `--config-file` and `CJA_PROFILE`, before `.env` and `config.json`):**
 
 | Variable | Description |
 |----------|-------------|
@@ -765,6 +765,8 @@ Preset flag for running CJA SDR Generator from AI agents, scripts, and automatio
 | `MAX_RETRIES` | Maximum API retry attempts (overridden by --max-retries) |
 | `RETRY_BASE_DELAY` | Initial retry delay in seconds (overridden by --retry-base-delay) |
 | `RETRY_MAX_DELAY` | Maximum retry delay in seconds (overridden by --retry-max-delay) |
+
+Set these variables in the environment. A `.env` file does not set them.
 
 **Notion Integration:**
 
