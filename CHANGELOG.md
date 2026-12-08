@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The error for a profile folder whose name breaks the name rule now gives the command that renames it.** An older release could make such a folder, and the tool does not read it. The error `invalid_profile_name` now names a new name that keeps the rule and gives the `mv` command (`Move-Item` on Windows) with the full paths. It does this only when the folder exists, and never for a name with a path separator. aa_auto_sdr gives the same hint.
+
 ## [3.15.0] - 2026-12-08
 
 **This release can change which credential the tool uses.** It applies Level 3 of the [Adobe credentials standard](https://github.com/brian-a-au/bau-claude-skills/blob/main/standards/adobe-credentials-v1.md), which gives the credential lookup one strict order. A setup that worked before can now stop with an error, or use another source. Releases 3.14.0 and 3.14.1 printed a notice in most of these setups, and those notices named this release. Run `cja_auto_sdr --show-config` to see what the lookup finds. [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) has a section for people who upgrade.

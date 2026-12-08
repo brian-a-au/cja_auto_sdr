@@ -315,6 +315,85 @@ class TestLoadProfileCredentials:
             load_profile_credentials("invalid name", logger)
 
 
+class TestProfileRenameHint:
+    """A folder made by an older release can break the name rule, and the error gives the rename command."""
+
+    @pytest.fixture
+    def orgs(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CJA_HOME", str(tmp_path))
+        folder = tmp_path / "orgs"
+        folder.mkdir()
+        return folder
+
+    def test_an_old_folder_gets_the_rename_command(self, orgs):
+        (orgs / "old name").mkdir()
+
+        with pytest.raises(ProfileConfigError) as error:
+            load_profile_credentials("old name", MagicMock())
+
+        message = str(error.value)
+        assert error.value.code == "invalid_profile_name"
+        assert "Profile name 'old name' is invalid." in message
+        assert "you then use the profile name 'old-name'" in message
+        if os.name == "nt":
+            assert f"Move-Item -LiteralPath '{orgs / 'old name'}' -Destination '{orgs / 'old-name'}'" in message
+        else:
+            assert f'To rename it, run: mv "{orgs / "old name"}" "{orgs / "old-name"}"' in message
+
+    def test_no_folder_means_no_hint(self, orgs):
+        from cja_auto_sdr.core.profiles import profile_rename_hint
+
+        assert profile_rename_hint("old name") is None
+
+    def test_a_valid_name_gets_no_hint(self, orgs):
+        from cja_auto_sdr.core.profiles import profile_rename_hint
+
+        (orgs / "good-name").mkdir()
+
+        assert profile_rename_hint("good-name") is None
+
+    @pytest.mark.parametrize("name", ["..", "a/b", "../x", "a\\b"])
+    def test_a_name_that_is_not_one_folder_gets_no_hint(self, orgs, name):
+        from cja_auto_sdr.core.profiles import profile_rename_hint
+
+        (orgs / "a").mkdir()
+        (orgs / "a" / "b").mkdir()
+
+        assert profile_rename_hint(name) is None
+
+    def test_the_new_name_does_not_take_an_existing_folder(self, orgs):
+        from cja_auto_sdr.core.profiles import suggest_profile_name
+
+        (orgs / "old-name").mkdir()
+        (orgs / "old-name-2").mkdir()
+
+        assert suggest_profile_name("old name", orgs) == "old-name-3"
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [("_lead", "lead"), ("a!!b", "a-b"), ("!!!", "profile"), ("x" * 70 + " y", "x" * 64)],
+    )
+    def test_the_new_name_keeps_the_rule(self, orgs, name, expected):
+        from cja_auto_sdr.core.profiles import suggest_profile_name, validate_profile_name
+
+        suggested = suggest_profile_name(name, orgs)
+
+        assert suggested == expected
+        assert validate_profile_name(suggested)[0]
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX shell quoting")
+    def test_a_path_with_a_shell_character_gets_shell_quoting(self, orgs):
+        from cja_auto_sdr.core.profiles import profile_rename_hint
+
+        (orgs / "it's $x").mkdir()
+
+        hint = profile_rename_hint("it's $x")
+
+        assert hint is not None
+        assert "To rename it, run: mv '" in hint
+        assert "'\"'\"'s $x'" in hint
+
+
 class TestResolveActiveProfile:
     """Test profile resolution priority"""
 
