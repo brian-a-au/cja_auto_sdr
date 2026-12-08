@@ -768,6 +768,8 @@ Profile names must:
 **Valid names:** `client-a`, `prod_org`, `acme2024`, `my_client`, `client-a.eu_west`
 **Invalid names:** `-invalid`, `.hidden`, `has spaces`, `special@chars`
 
+An older release could make a profile folder whose name breaks these rules. The tool does not read such a folder. When you name it with `--profile`, `CJA_PROFILE` or a profile command, the error `invalid_profile_name` gives a new name that keeps the rules and the command that renames the folder, e.g., `mv "~/.cja/orgs/has spaces" "~/.cja/orgs/has-spaces"` with the full paths. Renaming the folder keeps the credential.
+
 The tool creates a new profile folder with mode 0700 and writes `config.json` with mode 0600, so only your user account can read them. A folder that already exists keeps its mode.
 
 ### Changes in Release 3.15.0

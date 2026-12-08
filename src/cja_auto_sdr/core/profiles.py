@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import sys
 import threading
 from collections.abc import Iterator, Mapping
@@ -120,6 +121,69 @@ def validate_profile_name(name: str) -> tuple[bool, str | None]:
         return False, f"Profile name '{name}' is too long (max 64 characters)"
 
     return True, None
+
+
+_PROFILE_NAME_MAX = 64
+
+
+def _is_one_folder_name(name: str) -> bool:
+    """True when *name* is one plain folder name, so a path built from it stays in the profiles folder."""
+    if name in ("", ".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        return False
+    built = Path("orgs") / name
+    return built.parent == Path("orgs") and built.name == name
+
+
+def suggest_profile_name(name: str, profiles_dir: Path) -> str:
+    """Return a name that keeps the name rule, made from *name*, with no folder of that name yet.
+
+    Each run of characters that a name cannot hold becomes one hyphen. The characters
+    before the first letter or digit are dropped, and the name is cut to 64 characters.
+    When a folder of that name exists, ``-2``, ``-3`` and so on is added.
+    """
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+    stem = re.sub(r"^[^A-Za-z0-9]+", "", stem)
+    stem = re.sub(r"-+\Z", "", stem[:_PROFILE_NAME_MAX]) or "profile"
+    candidate, number = stem, 1
+    while os.path.lexists(profiles_dir / candidate):
+        number += 1
+        suffix = f"-{number}"
+        candidate = stem[: _PROFILE_NAME_MAX - len(suffix)] + suffix
+    return candidate
+
+
+def profile_rename_hint(name: str) -> str | None:
+    """Return the sentences that tell how to rename a profile folder whose name breaks the rule.
+
+    An older release could make a profile folder with such a name. The tool does not
+    read it, and this hint gives the command that renames it. It returns None when the
+    name keeps the rule, when no such folder exists, or when the name is not one plain
+    folder name, e.g., a name with a path separator, so that no path is built from it.
+    """
+    if validate_profile_name(name)[0] or not _is_one_folder_name(name):
+        return None
+    profiles_dir = _generator_module().get_profiles_dir()
+    old_path = profiles_dir / name
+    if not os.path.isdir(old_path):
+        return None
+    new = suggest_profile_name(name, profiles_dir)
+    old_text, new_text = str(old_path), str(profiles_dir / new)
+    if os.name == "nt":
+
+        def quote(text: str) -> str:
+            return "'" + text.replace("'", "''") + "'"
+
+        command = f"Move-Item -LiteralPath {quote(old_text)} -Destination {quote(new_text)}"
+    elif any(char in old_text + new_text for char in '"$`\\!'):
+        # A character that the shell reads inside double quotes gets shell quoting.
+        command = f"mv {shlex.quote(old_text)} {shlex.quote(new_text)}"
+    else:
+        command = f'mv "{old_text}" "{new_text}"'
+    return (
+        "A profile folder with this name exists, and the tool does not read it. "
+        f"Renaming the folder keeps the credential, and you then use the profile name '{new}'. "
+        f"To rename it, run: {command}"
+    )
 
 
 def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
@@ -332,7 +396,9 @@ def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[
 
     is_valid, error_msg = generator.validate_profile_name(profile_name)
     if not is_valid:
-        raise ProfileConfigError(error_msg, profile_name=profile_name, code="invalid_profile_name")
+        hint = profile_rename_hint(profile_name)
+        message = f"{error_msg} {hint}" if hint else error_msg
+        raise ProfileConfigError(message, profile_name=profile_name, code="invalid_profile_name")
 
     profile_path = generator.get_profile_path(profile_name)
 
