@@ -384,7 +384,10 @@ jobs:
             echo "::error::the GitHub release assets differ from the built files" >&2
             exit 1
           fi
-          if ! assets '.assets[].name' | grep -qx SHA256SUMS; then
+          # The names are read first: in a pipe, grep -q can stop reading early, and
+          # with pipefail the broken pipe of the reader would fail the check.
+          names="$(assets '.assets[].name')"
+          if ! grep -qx SHA256SUMS <<<"$names"; then
             echo "::error::the GitHub release has no SHA256SUMS asset" >&2
             exit 1
           fi
