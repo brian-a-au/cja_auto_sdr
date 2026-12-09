@@ -19,7 +19,7 @@ runtime dependencies, GitHub Actions, major updates and every update to `require
 |---|---|---|---|---|
 | `uv` | Monday | 4 days | `dev-minor-and-patch` (the trusted tools), then `runtime-minor-and-patch` | `build` |
 | `github-actions` | Wednesday | 7 days | `actions-minor-and-patch` | `ci` |
-| `pip`, folder `/requirements` | Monday | 4 days | `release-tools-minor-and-patch` | `build` |
+| `pip`, folder `/requirements` | Friday | 4 days | `release-tools-minor-and-patch` | `build` |
 
 A major update is in no group, so it gets its own pull request. The `pip` entry keeps the hashed
 `twine` pin in `requirements/release-check.txt` current. A release tool is never a trusted tool,

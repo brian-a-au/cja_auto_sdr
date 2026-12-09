@@ -60,7 +60,7 @@ updates:
     directory: /requirements
     schedule:
       interval: weekly
-      day: monday
+      day: friday
     cooldown:
       default-days: 4
     groups:

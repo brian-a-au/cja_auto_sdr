@@ -65,7 +65,7 @@ def test_review_script_is_excluded_from_ruff():
 
 @pytest.mark.parametrize(
     ("ecosystem", "day", "days", "prefix"),
-    [("uv", "monday", 4, "build"), ("github-actions", "wednesday", 7, "ci"), ("pip", "monday", 4, "build")],
+    [("uv", "monday", 4, "build"), ("github-actions", "wednesday", 7, "ci"), ("pip", "friday", 4, "build")],
 )
 def test_schedule_cooldown_and_prefix(ecosystem, day, days, prefix):
     block = _ecosystem(ecosystem)
