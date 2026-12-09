@@ -549,6 +549,33 @@ def test_build_job_installs_no_development_package(jobs) -> None:
     assert "astral-sh/setup-uv@" in uses
 
 
+BUILD_UV_COMMANDS = [
+    'uv python install "$UV_PYTHON"',
+    "uv sync --locked --only-group build --no-install-project",
+    'uv run --no-project python scripts/release_notes.py "$PKG_VERSION" --output dist/RELEASE_NOTES.md',
+    "uv build --no-build-isolation --out-dir dist/packages",
+]
+
+
+def test_build_job_runs_only_the_listed_uv_commands(jobs) -> None:
+    """No other uv or uvx command, and no extra option, can add a package to the build job."""
+    run = "\n".join(step.get("run", "") for step in _steps(jobs["build"]))
+    commands = [line.strip() for line in run.splitlines() if re.search(r"(^|[\s;&|($`])uvx?(\s|$)", line.strip())]
+
+    assert commands == BUILD_UV_COMMANDS
+    for forbidden in ("pip install", "--all-groups", "--with"):
+        assert forbidden not in run, forbidden
+
+
+@pytest.mark.parametrize("workflow", sorted(WORKFLOWS.glob("*.yml")), ids=lambda path: path.name)
+def test_every_setup_uv_step_pins_uv(workflow: Path) -> None:
+    text = workflow.read_text(encoding="utf-8")
+    steps = re.split(r"^\s*- (?=uses:|name:)", text, flags=re.MULTILINE)
+    for step in steps:
+        if "astral-sh/setup-uv@" in step:
+            assert re.search(r"^\s+version: 0\.13\.6$", step, re.MULTILINE), workflow.name
+
+
 def test_build_job_does_not_use_the_uv_cache_and_pins_uv(jobs) -> None:
     install = _step(jobs["build"], "Install uv")["with"]
 
