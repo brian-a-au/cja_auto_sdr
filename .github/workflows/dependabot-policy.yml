@@ -1,3 +1,4 @@
+# Version 1 of the Dependabot standard. See docs/DEPENDABOT_AUTOMATION.md.
 name: dependabot-policy
 
 on:
@@ -12,9 +13,12 @@ permissions:
 jobs:
   dependabot-policy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 5
     steps:
-      # Review code comes from the trusted base, never the PR branch.
+      # The review code comes from the base of the pull request, never from its branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -23,22 +27,41 @@ jobs:
         with:
           version: 0.13.6
           enable-cache: false
-      - name: Review identity and actual lockfile changes
+      - name: Review the identity and the lockfile changes
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        # stdlib only: no PR dependencies or build hooks are installed.
+        # The script uses only the standard library. It installs nothing from the pull request.
         shell: bash
         run: |
-          # The initial installation PR's base predates the policy script.
-          # Only a human bootstrap PR may pass without it; bots fail closed.
+          # The pull request that adds the script has a base without it.
+          # Only a person may pass that way. Dependabot fails.
           if [[ ! -f scripts/dependabot_review.py ]]; then
             if [[ "$PR_AUTHOR" == 'dependabot[bot]' ]]; then
-              echo 'Policy script missing on base; automatic review unavailable'
+              echo 'The review script is missing on the base. No automatic review is possible.'
               exit 1
             fi
-            echo 'Manual bootstrap PR: policy script is not on main yet'
+            echo 'Bootstrap pull request: the review script is not on main yet.'
             exit 0
           fi
-          uv run --no-project --python 3.14 python scripts/dependabot_review.py --repo "$REPO"
+          # The names of the trusted tools match .github/dependabot.yml.
+          args=(
+            --repo "${{ github.repository }}"
+            --package "cja-auto-sdr"
+            --trusted "ruff"
+            --trusted "pytest"
+            --trusted "pytest-cov"
+            --trusted "pytest-xdist"
+            --required-check "build"
+            --required-check "ruff"
+            --required-check "actionlint"
+            --required-check "shellcheck"
+            --required-check "lockfile"
+            --required-check "version-sync"
+            --required-check "ci-gate"
+            --required-check "dependency-review"
+            --required-check "dependabot-policy"
+            --required-check "analyze (python, none)"
+            --required-check "analyze (actions, none)"
+          )
+          uv run --no-project --python 3.14 python scripts/dependabot_review.py "${args[@]}"

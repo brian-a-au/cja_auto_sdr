@@ -1,50 +1,58 @@
 #!/usr/bin/env python3
-"""Review lockfile updates without installing or executing PR dependencies.
+"""Decide whether a Dependabot pull request may merge with no person.
 
-The write-capable caller must run this file from the default branch. Normal
-PR checks run the base-branch copy. Only --apply submits a review and merges
-after required checks pass; branch protection remains the final authority.
+Version 1 of the Dependabot standard. Each repository copies this file
+unchanged and passes its own values as arguments. The script reads lockfiles
+as data and never installs or runs code from the pull request. Run it from
+the default branch. Only --apply merges, and only after the required checks
+pass. Uses the Python standard library only.
+
+Exit 0: eligible, or manual merge required. Exit 1: integrity error, or a
+GitHub, PyPI or parse error. Exit 2: bad arguments.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import tomllib
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-ALLOWED_PACKAGES = frozenset({"ruff", "pytest", "pytest-cov", "pytest-xdist"})
-REQUIRED_CHECKS = frozenset(
-    {
-        "dependabot-policy",
-        "build",
-        "ruff",
-        "actionlint",
-        "shellcheck",
-        "lockfile",
-        "version-sync",
-        "ci-gate",
-        "dependency-review",
-    }
-)
-REPOSITORY = "brian-a-au/cja_auto_sdr"
+# A release this new could still be yanked or found compromised, so it
+# waits for a manual merge.
+MIN_RELEASE_AGE = timedelta(days=3)
+DEPENDABOT_ID = 49699333
+DEPENDABOT_LOGIN = "dependabot[bot]"
+COMMITTER_LOGIN = "web-flow"
 
 
-def gh_json(endpoint: str, payload: dict[str, Any] | None = None) -> Any:
-    command = ["gh", "api", endpoint]
-    if payload is not None:
-        command.extend(["--method", "POST", "--input", "-"])
+@dataclass(frozen=True)
+class Policy:
+    package: str
+    trusted: frozenset[str]
+    required_checks: frozenset[str]
+
+
+def normalize(name: str) -> str:
+    """Return the PEP 503 form of a package name."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def gh_json(endpoint: str) -> Any:
+    """Read-only GitHub API call. The script never writes through the API."""
     result = subprocess.run(
-        command,
-        input=json.dumps(payload) if payload is not None else None,
+        ["gh", "api", endpoint],
         capture_output=True,
         text=True,
         check=True,
@@ -54,10 +62,11 @@ def gh_json(endpoint: str, payload: dict[str, Any] | None = None) -> Any:
 
 
 def pr_identity(pr: dict[str, Any], repo: str) -> bool:
+    user = pr["user"] or {}
     return (
-        repo == REPOSITORY
-        and pr["user"]["login"] == "dependabot[bot]"
-        and pr["user"]["type"] == "Bot"
+        user.get("id") == DEPENDABOT_ID
+        and user.get("login") == DEPENDABOT_LOGIN
+        and user.get("type") == "Bot"
         and pr["state"] == "open"
         and not pr["draft"]
         and pr["base"]["ref"] == "main"
@@ -68,26 +77,63 @@ def pr_identity(pr: dict[str, Any], repo: str) -> bool:
     )
 
 
+def commits_by_dependabot(commits: list[dict[str, Any]], expected_count: int) -> bool:
+    """True only when Dependabot made every commit and none is missing."""
+    return len(commits) == expected_count > 0 and all(
+        (commit.get("author") or {}).get("id") == DEPENDABOT_ID
+        and (commit.get("author") or {}).get("login") == DEPENDABOT_LOGIN
+        and (commit.get("committer") or {}).get("login") == COMMITTER_LOGIN
+        and ((commit.get("commit") or {}).get("verification") or {}).get("verified") is True
+        and len(commit.get("parents") or []) == 1
+        for commit in commits
+    )
+
+
+def read_commits(repo: str, number: int) -> list[dict[str, Any]]:
+    result = subprocess.run(
+        ["gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/commits?per_page=100"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    # With --paginate, gh prints one JSON array for each page, one after another.
+    decoder = json.JSONDecoder()
+    text, position, commits = result.stdout, 0, []
+    while position < len(text):
+        if text[position].isspace():
+            position += 1
+            continue
+        page, position = decoder.raw_decode(text, position)
+        commits.extend(page)
+    return commits
+
+
 def _packages(lock: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     packages: dict[str, list[dict[str, Any]]] = {}
     for package in lock["package"]:
-        packages.setdefault(package["name"], []).append(package)
+        packages.setdefault(normalize(package["name"]), []).append(package)
     for resolutions in packages.values():
         resolutions.sort(key=lambda package: json.dumps(package, sort_keys=True))
-        if len({json.dumps(package, sort_keys=True) for package in resolutions}) != len(resolutions):
+        if len({json.dumps(package, sort_keys=True) for package in resolutions}) != len(
+            resolutions
+        ):
             raise ValueError("Duplicate package resolution")
     return packages
 
 
-def _runtime_packages(packages: dict[str, list[dict[str, Any]]]) -> set[str]:
-    roots = packages["cja-auto-sdr"]
+def _root(packages: dict[str, list[dict[str, Any]]], policy: Policy) -> dict[str, Any]:
+    roots = packages.get(normalize(policy.package), [])
     if len(roots) != 1:
-        raise ValueError("Project has multiple resolutions")
-    root = roots[0]
+        raise ValueError("Project is missing or has multiple resolutions")
+    return roots[0]
+
+
+def _runtime_packages(root: dict[str, Any], packages: dict[str, list[dict[str, Any]]]) -> set[str]:
     dependencies = list(root.get("dependencies", []))
     for optional in root.get("optional-dependencies", {}).values():
         dependencies.extend(optional)
-    pending = [dependency["name"] for dependency in dependencies]
+    pending = [normalize(dependency["name"]) for dependency in dependencies]
     visited: set[str] = set()
     while pending:
         name = pending.pop()
@@ -95,9 +141,11 @@ def _runtime_packages(packages: dict[str, list[dict[str, Any]]]) -> set[str]:
             visited.add(name)
             # Conservatively consider every platform/Python resolution.
             for package in packages[name]:
-                pending.extend(dependency["name"] for dependency in package.get("dependencies", []))
+                pending.extend(
+                    normalize(dependency["name"]) for dependency in package.get("dependencies", [])
+                )
                 for optional in package.get("optional-dependencies", {}).values():
-                    pending.extend(dependency["name"] for dependency in optional)
+                    pending.extend(normalize(dependency["name"]) for dependency in optional)
     return visited
 
 
@@ -117,33 +165,27 @@ def _valid_artifact(artifact: dict[str, Any], name: str, version: str, *, wheel:
         and not url.fragment
         and valid_filename
         and re.fullmatch(r"sha256:[a-f0-9]{64}", artifact["hash"]) is not None
-        and isinstance(artifact["size"], int)
+        and type(artifact["size"]) is int
         and artifact["size"] > 0
     )
 
 
-def review_locks(before: dict[str, Any], after: dict[str, Any]) -> tuple[bool, str]:
-    """Conservatively approve only direct dev patches with no other changes."""
-    # A newer uv on Dependabot's side bumps the format revision and rewrites
-    # unrelated entries (e.g. dependency markers), so it stays manual. Name it
-    # so the one-time manual merge is obvious.
-    if before.get("revision") != after.get("revision"):
-        return False, (
-            f"uv lockfile format revision changed ({before.get('revision')} → {after.get('revision')}); "
-            "merge once manually and later updates will qualify again"
-        )
+def review_locks(before: dict[str, Any], after: dict[str, Any], policy: Policy) -> tuple[bool, str]:
+    """Approve only trusted direct dev tools with a forward minor or patch update."""
+    old, new = _packages(before), _packages(after)
+    root = _root(old, policy)  # a wrong --package must fail, not give "manual"
     if {key: value for key, value in before.items() if key != "package"} != {
         key: value for key, value in after.items() if key != "package"
     }:
         return False, "Lockfile settings changed"
-    old, new = _packages(before), _packages(after)
     if old.keys() != new.keys():
         return False, "Packages were added or removed"
+    trusted = {normalize(name) for name in policy.trusted}
     changed = sorted(name for name in old if old[name] != new[name])
-    if not changed or not set(changed) <= ALLOWED_PACKAGES:
-        return False, "Changes are outside the development-tool allowlist"
-    dev = {item["name"] for item in old["cja-auto-sdr"][0]["dev-dependencies"]["dev"]}
-    runtime = _runtime_packages(old)
+    if not changed or not set(changed) <= trusted:
+        return False, "Changes are outside the list of trusted tools"
+    dev = {normalize(item["name"]) for item in root.get("dev-dependencies", {}).get("dev", [])}
+    runtime = _runtime_packages(root, old)
     updates = []
     for name in changed:
         if len(old[name]) != 1 or len(new[name]) != 1:
@@ -151,46 +193,64 @@ def review_locks(before: dict[str, Any], after: dict[str, Any]) -> tuple[bool, s
         previous, updated = old[name][0], new[name][0]
         if name not in dev or name in runtime:
             return False, f"{name} is not exclusively a direct development dependency"
-        versions = [re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", package["version"]) for package in (previous, updated)]
+        versions = [
+            re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", package["version"], re.ASCII)
+            for package in (previous, updated)
+        ]
         if any(match is None for match in versions):
             return False, f"{name} has a prerelease, postrelease, or nonstandard version"
-        old_version, new_version = [tuple(map(int, match.groups())) for match in versions if match is not None]
-        if old_version[:2] != new_version[:2] or new_version[2] <= old_version[2]:
-            return False, f"{name} is not a forward patch update"
+        old_version, new_version = [
+            tuple(map(int, match.groups())) for match in versions if match is not None
+        ]
+        if old_version[0] != new_version[0] or new_version <= old_version:
+            return False, f"{name} is not a forward minor or patch update"
+        # A trusted tool that does not look like PyPI data is an integrity
+        # error, not a manual merge.
+        if updated.get("source") != {"registry": "https://pypi.org/simple"}:
+            raise ValueError(f"{name} is not from PyPI")
         allowed_fields = {"version", "sdist", "wheels"}
         if {key: value for key, value in previous.items() if key not in allowed_fields} != {
             key: value for key, value in updated.items() if key not in allowed_fields
         }:
             return False, f"{name} dependency metadata changed"
-        if updated["source"] != {"registry": "https://pypi.org/simple"}:
-            return False, f"{name} is not from PyPI"
         if "sdist" not in updated or not updated.get("wheels"):
             return False, f"{name} is missing distribution artifacts"
         if not _valid_artifact(updated["sdist"], name, updated["version"], wheel=False) or not all(
-            _valid_artifact(artifact, name, updated["version"], wheel=True) for artifact in updated["wheels"]
+            _valid_artifact(artifact, name, updated["version"], wheel=True)
+            for artifact in updated["wheels"]
         ):
-            return False, f"{name} has unexpected artifact URLs or hashes"
-        updates.append(f"{name} {previous['version']} → {updated['version']}")
+            raise ValueError(f"{name} has unexpected artifact URLs or hashes")
+        updates.append(f"{name} {previous['version']} -> {updated['version']}")
     return True, "; ".join(updates)
 
 
 def read_lock(repo: str, sha: str) -> dict[str, Any]:
     content = gh_json(f"repos/{repo}/contents/uv.lock?ref={sha}")
-    if content["encoding"] != "base64" or content["size"] > 1_000_000:
+    if content["type"] != "file" or content["encoding"] != "base64" or content["size"] > 1_000_000:
         raise ValueError("Unsupported lockfile size or encoding")
     return tomllib.loads(base64.b64decode(content["content"]).decode("utf-8"))
 
 
-def verify_pypi_artifacts(before: dict[str, Any], after: dict[str, Any]) -> None:
-    """Compare every changed artifact with the registry's published metadata."""
+def verify_pypi_artifacts(
+    before: dict[str, Any], after: dict[str, Any], *, now: datetime | None = None
+) -> str | None:
+    """Compare every changed artifact with the registry's published metadata.
+
+    Mismatched or yanked artifacts raise. A release younger than
+    MIN_RELEASE_AGE returns the reason it must wait for a manual merge.
+    """
+    now = now or datetime.now(UTC)
+    too_new = []
     old, new = _packages(before), _packages(after)
     for name, resolutions in new.items():
         if resolutions == old[name]:
             continue
         package = resolutions[0]
-        # Called only after review_locks: name is allowlisted and version is
-        # numeric, so PR data cannot select another host or endpoint.
-        with urlopen(f"https://pypi.org/pypi/{name}/{package['version']}/json", timeout=30) as response:
+        # Called only after review_locks: the name is trusted and the version
+        # is numeric, so PR data cannot select another host or endpoint.
+        with urlopen(
+            f"https://pypi.org/pypi/{name}/{package['version']}/json", timeout=30
+        ) as response:
             published = json.load(response)
         artifacts = {item["url"]: item for item in published["urls"]}
         for artifact in [package["sdist"], *package["wheels"]]:
@@ -202,11 +262,25 @@ def verify_pypi_artifacts(before: dict[str, Any], after: dict[str, Any]) -> None
                 or artifact["size"] != match["size"]
             ):
                 raise ValueError("Artifact differs from PyPI metadata or has been yanked")
+            uploaded = datetime.fromisoformat(match["upload_time_iso_8601"])
+            if uploaded.tzinfo is None:
+                raise ValueError("PyPI upload time has no timezone")
+            if now - uploaded < MIN_RELEASE_AGE:
+                too_new.append(name)
+    if too_new:
+        days = MIN_RELEASE_AGE.days
+        return f"{', '.join(sorted(set(too_new)))} was released less than {days} days ago"
+    return None
 
 
-def evaluate_pr(repo: str, pr: dict[str, Any]) -> tuple[bool, str]:
+def evaluate_pr(repo: str, pr: dict[str, Any], policy: Policy) -> tuple[bool, str]:
     if not pr_identity(pr, repo):
         return False, "PR identity or branch is outside the automated policy"
+    commits = read_commits(repo, pr["number"])
+    if not commits_by_dependabot(commits, pr["commits"]) or (
+        commits[-1]["sha"] != pr["head"]["sha"]
+    ):
+        return False, "Not every commit on the branch is a verified Dependabot commit"
     # A single-file response cannot be truncated by GitHub's file-list limit.
     if pr["changed_files"] != 1:
         return False, "Only uv.lock may change"
@@ -214,34 +288,13 @@ def evaluate_pr(repo: str, pr: dict[str, Any]) -> tuple[bool, str]:
     if len(files) != 1 or files[0]["filename"] != "uv.lock" or files[0]["status"] != "modified":
         return False, "Only an existing uv.lock may be modified"
     before, after = read_lock(repo, pr["base"]["sha"]), read_lock(repo, pr["head"]["sha"])
-    eligible, reason = review_locks(before, after)
-    if eligible:
-        verify_pypi_artifacts(before, after)
+    eligible, reason = review_locks(before, after, policy)
+    if eligible and (wait := verify_pypi_artifacts(before, after)):
+        return False, wait
     return eligible, reason
 
 
-def verify_merge_gates(repo: str) -> None:
-    # Detailed protection settings (REST and GraphQL) need Administration
-    # permission, which GITHUB_TOKEN cannot request. The branch endpoint
-    # exposes check contexts, app bindings, and administrator enforcement
-    # using Contents: read. Check ancestry separately before any write.
-    metadata = gh_json(f"repos/{repo}")
-    branch = gh_json(f"repos/{repo}/branches/main")
-    protection = branch["protection"]
-    checks = protection["required_status_checks"]
-    if (
-        not metadata["allow_auto_merge"]
-        or metadata["default_branch"] != "main"
-        or not branch["protected"]
-        or not protection["enabled"]
-        or not set(checks["contexts"]) >= REQUIRED_CHECKS
-        or checks["enforcement_level"] != "everyone"
-        or not {check["context"] for check in checks["checks"] if check["app_id"] == 15368} >= REQUIRED_CHECKS
-    ):
-        raise ValueError("Required auto-merge protections are not configured")
-
-
-def checks_ready(repo: str, number: int) -> bool:
+def checks_ready(repo: str, number: int, required: frozenset[str]) -> bool:
     result = subprocess.run(
         ["gh", "pr", "checks", str(number), "--repo", repo, "--required", "--json", "name,state"],
         capture_output=True,
@@ -251,41 +304,36 @@ def checks_ready(repo: str, number: int) -> bool:
     )
     # gh returns 1 for failing checks and 8 for pending checks. Invalid API
     # responses still raise; missing required check names never count as ready.
+    if not result.stdout.strip():
+        if result.returncode == 1 and "no required checks reported" in result.stderr:
+            return False  # nothing has reported yet; a later completion retries
+        raise subprocess.CalledProcessError(
+            result.returncode, result.args, result.stdout, result.stderr
+        )
     checks = json.loads(result.stdout)
     return (
         result.returncode == 0
-        and {check["name"] for check in checks} >= REQUIRED_CHECKS
+        and {check["name"] for check in checks} >= required
         and all(check["state"] == "SUCCESS" for check in checks)
     )
 
 
-def apply_review(repo: str, pr: dict[str, Any], reason: str) -> None:
-    verify_merge_gates(repo)
-    if not checks_ready(repo, pr["number"]):
-        print("Required CI checks are not all successful; a later completion will retry")
-        return
+def merge(repo: str, pr: dict[str, Any]) -> None:
+    """Squash-merge the reviewed commit. Never approves the PR."""
     current = gh_json(f"repos/{repo}/pulls/{pr['number']}")
     if current["head"]["sha"] != pr["head"]["sha"] or current["base"]["sha"] != pr["base"]["sha"]:
         raise ValueError("PR changed during review; wait for a fresh policy run")
     if not pr_identity(current, repo):
         raise ValueError("PR identity changed during review")
-    comparison = gh_json(f"repos/{repo}/compare/{pr['base']['sha']}...{pr['head']['sha']}")
-    if comparison["behind_by"] != 0 or comparison["status"] != "ahead":
+    # Compare with the current main, not the base commit the PR recorded.
+    comparison = gh_json(f"repos/{repo}/compare/main...{pr['head']['sha']}")
+    if (
+        comparison["behind_by"] != 0
+        or comparison["status"] != "ahead"
+        or comparison["merge_base_commit"]["sha"] != pr["base"]["sha"]
+    ):
         print("PR does not contain current main; wait for a branch update and fresh CI")
         return
-    gh_json(
-        f"repos/{repo}/pulls/{pr['number']}/reviews",
-        {
-            "commit_id": pr["head"]["sha"],
-            "event": "APPROVE",
-            "body": (
-                f"Automatic policy review: {reason}.\n\n"
-                "Verified a lockfile-only update of exclusively direct development dependencies, "
-                "unchanged dependency metadata, forward patch versions, and PyPI artifact URLs and hashes. "
-                "All required CI checks passed. GitHub must also enforce an up-to-date branch at merge time."
-            ),
-        },
-    )
     subprocess.run(
         [
             "gh",
@@ -309,14 +357,17 @@ def resolve_pr(repo: str, event: dict[str, Any]) -> tuple[int | None, str | None
         if (
             run["event"] != "pull_request"
             or run["conclusion"] != "success"
-            or run["head_repository"]["full_name"] != repo
+            or (run["head_repository"] or {}).get("full_name") != repo
         ):
             return None, None
         sha = run["head_sha"]
         matches = [
             pr
-            for pr in gh_json(f"repos/{repo}/commits/{sha}/pulls")
-            if pr["state"] == "open" and pr["head"]["sha"] == sha and pr["base"]["ref"] == "main"
+            for pr in gh_json(f"repos/{repo}/commits/{sha}/pulls?per_page=100")
+            if pr["state"] == "open"
+            and pr["head"]["sha"] == sha
+            and pr["base"]["ref"] == "main"
+            and (pr["head"].get("repo") or {}).get("full_name") == repo
         ]
         return (matches[0]["number"], sha) if len(matches) == 1 else (None, None)
     if "pull_request" in event:
@@ -324,14 +375,40 @@ def resolve_pr(repo: str, event: dict[str, Any]) -> tuple[int | None, str | None
     return None, None
 
 
-def main() -> int:
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True, choices=[REPOSITORY])
+    parser.add_argument("--repo", required=True, help="OWNER/NAME")
+    parser.add_argument("--package", required=True, help="name of the project in uv.lock")
+    parser.add_argument("--trusted", action="append", required=True, metavar="NAME")
+    parser.add_argument("--required-check", action="append", required=True, metavar="NAME")
     parser.add_argument("--pr", type=int)
     parser.add_argument("--apply", action="store_true")
-    args = parser.parse_args()
-    expected_sha = None
+    args = parser.parse_args(argv)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", args.repo):
+        parser.error("--repo must look like OWNER/NAME")
+    if args.pr is not None and args.pr < 1:
+        parser.error("--pr must be a positive number")
+    if args.pr is None and not os.environ.get("GITHUB_EVENT_PATH"):
+        parser.error("without --pr, GITHUB_EVENT_PATH must be set")
+    for value in [args.package, *args.trusted]:
+        if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?", value):
+            parser.error("--package and --trusted need exact package names")
+    if not all(value.strip() for value in args.required_check):
+        parser.error("--required-check must not be empty")
+    environment_repo = os.environ.get("GITHUB_REPOSITORY")
+    if environment_repo and environment_repo.lower() != args.repo.lower():
+        parser.error(f"--repo {args.repo} differs from GITHUB_REPOSITORY {environment_repo}")
+    return args
+
+
+def run(args: argparse.Namespace) -> int:
+    policy = Policy(
+        package=args.package,
+        trusted=frozenset(normalize(name) for name in args.trusted),
+        required_checks=frozenset(args.required_check),
+    )
     number = args.pr
+    expected_sha = None
     if number is None:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         number, expected_sha = resolve_pr(args.repo, event)
@@ -342,26 +419,44 @@ def main() -> int:
     if expected_sha is not None and pr["head"]["sha"] != expected_sha:
         print("Stale event; wait for a fresh policy run")
         return 0
-    eligible, reason = evaluate_pr(args.repo, pr)
+    eligible, reason = evaluate_pr(args.repo, pr, policy)
     result = {"pr": number, "head_sha": pr["head"]["sha"], "eligible": eligible, "reason": reason}
     print(json.dumps(result))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        verdict = "eligible for auto-merge" if eligible else "manual merge required"
         with Path(summary).open("a") as stream:
-            stream.write(
-                f"### Dependabot policy review\n\nPR #{number}: {'eligible for auto-merge' if eligible else 'manual merge required'}.\n\n{reason}\n"
-            )
+            stream.write(f"### Dependabot policy review\n\nPR #{number}: {verdict}.\n\n{reason}\n")
     if eligible and args.apply:
-        apply_review(args.repo, pr, reason)
+        if checks_ready(args.repo, number, policy.required_checks):
+            merge(args.repo, pr)
+        else:
+            print("Required CI checks are not all successful; a later completion will retry")
     return 0
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)  # bad arguments exit 2
     try:
-        sys.exit(main())
-    except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as error:
-        # API/parse errors fail closed rather than silently falling back.
-        print(f"Dependabot review failed: {type(error).__name__}", file=sys.stderr)
+        return run(args)
+    except (
+        LookupError,
+        AttributeError,
+        ValueError,
+        TypeError,
+        OSError,
+        http.client.HTTPException,
+        subprocess.SubprocessError,
+    ) as error:
+        # API and parse errors fail closed rather than silently falling back.
+        print(f"Dependabot review failed: {type(error).__name__}: {error}", file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError):
             # Commands contain endpoints and public SHAs, never the token.
-            print(f"Failed command: {' '.join(error.cmd[:3])} (exit {error.returncode})", file=sys.stderr)
-        sys.exit(1)
+            print(
+                f"Failed command: {' '.join(error.cmd[:3])} (exit {error.returncode})",
+                file=sys.stderr,
+            )
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

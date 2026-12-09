@@ -1,39 +1,74 @@
-# Keeps GitHub Actions pins current. Every action in .github/workflows is
-# pinned by commit SHA with the version in a trailing comment, e.g.
-# `@<sha> # v7`, because a tag can be moved and a commit cannot. Dependabot
-# updates the SHA and the comment together. tests/test_release_workflow.py
-# fails when a workflow uses an action that is not pinned by commit.
+# Dependabot opens one pull request each week for the minor and patch updates of
+# each group. A major update gets its own pull request. The review script
+# merges the group of trusted tools with no person when its rules hold. The
+# owner merges every other update.
+#
+# Keep the names in the group dev-minor-and-patch the same as the --trusted
+# arguments of the two workflows. Every action in .github/workflows is pinned by
+# commit SHA with the version in a trailing comment, e.g. `@<sha> # v7`.
+# tests/test_release_workflow.py fails when an action is not pinned by commit.
+# The pip block covers requirements/release-check.txt, the hashed twine pin of
+# the release workflow. A release tool is never a trusted tool, so the owner
+# merges these updates.
 version: 2
 updates:
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
-    # Wait for a release to age before proposing it: hijacked or broken
-    # releases are usually yanked within days, and the review script already
-    # rejects yanked artifacts. Security updates are not delayed.
+      day: monday
     cooldown:
-      default-days: 3
-    # Each update PR runs the full CI matrix, so batch them. The dev-tools
-    # group holds only the patch bumps that dependabot-auto-merge may merge
-    # (scripts/dependabot_review.py ALLOWED_PACKAGES); mixing in any other
-    # package would force the whole PR to manual review. Major bumps stay
-    # as single PRs so each breaking change is reviewed on its own.
+      default-days: 4
     groups:
-      dev-tools-patch:
-        patterns: ["ruff", "pytest", "pytest-cov", "pytest-xdist"]
-        update-types: ["patch"]
-      minor-and-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
+      # A package goes into the first group that matches it, so this group stays first.
+      dev-minor-and-patch:
+        patterns:
+          - ruff
+          - pytest
+          - pytest-cov
+          - pytest-xdist
+        update-types:
+          - minor
+          - patch
+      runtime-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: build
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: wednesday
     cooldown:
-      default-days: 3
+      default-days: 7
     groups:
-      actions:
+      actions-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 4
+    groups:
+      release-tools-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: build

@@ -1,46 +1,45 @@
+# Version 1 of the Dependabot standard. See docs/DEPENDABOT_AUTOMATION.md.
 name: dependabot-auto-merge
 
 on:
   workflow_run:
-    workflows: [dependabot-policy, tests, lint, version-sync, dependency-review]
+    workflows: [dependabot-policy, tests, lint, version-sync, dependency-review, codeql]
     types: [completed]
-    # Only PR runs can lead to a merge; skip the empty runs from main pushes.
-    branches-ignore: [main]
+    branches: ["dependabot/uv/**"]
   workflow_dispatch:
     inputs:
       pr:
-        description: Existing PR number to review under the same policy
+        description: Number of an existing pull request to review again
         required: true
         type: number
 
 permissions:
   contents: read
 
-concurrency:
-  group: dependabot-auto-merge-${{ github.event.workflow_run.head_branch || inputs.pr }}
-  cancel-in-progress: false
-
 jobs:
   review-and-merge:
-    # Each PR run fires this five times (once per watched workflow). Skip
-    # non-Dependabot branches here instead of starting a runner per run;
-    # dependabot_review.py still checks the author and branch itself.
+    # Concurrency is on the job, not on the workflow. A setting on the workflow lets a run
+    # for another workflow cancel a run that waits to merge.
+    concurrency:
+      group: dependabot-auto-merge-${{ github.event.workflow_run.head_branch || inputs.pr }}
+      cancel-in-progress: false
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.conclusion == 'success' &&
-       startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/uv/') &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The standard sets these four permissions. A repo whose required check is a commit
+    # status, not a check run, also needs read access to statuses.
     permissions:
       contents: write
       pull-requests: write
       checks: read
       actions: read
     steps:
-      # workflow_run loads this workflow from main. No PR code is executed,
-      # and no PR artifacts or caches are consumed with this write token.
+      # A workflow_run workflow loads from main. No code of the pull request runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
@@ -49,15 +48,35 @@ jobs:
         with:
           version: 0.13.6
           enable-cache: false
-      - name: Revalidate policy and merge only after all protected checks pass
+      - name: Review the pull request again and merge it only when every required check passed
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr }}
         shell: bash
         run: |
-          args=()
+          # The names of the trusted tools match .github/dependabot.yml.
+          args=(
+            --repo "${{ github.repository }}"
+            --package "cja-auto-sdr"
+            --trusted "ruff"
+            --trusted "pytest"
+            --trusted "pytest-cov"
+            --trusted "pytest-xdist"
+            --required-check "build"
+            --required-check "ruff"
+            --required-check "actionlint"
+            --required-check "shellcheck"
+            --required-check "lockfile"
+            --required-check "version-sync"
+            --required-check "ci-gate"
+            --required-check "dependency-review"
+            --required-check "dependabot-policy"
+            --required-check "analyze (python, none)"
+            --required-check "analyze (actions, none)"
+            --apply
+          )
+          # A dispatch run names the pull request. A workflow_run run finds it from the event.
           if [[ -n "$PR_NUMBER" ]]; then
             args+=(--pr "$PR_NUMBER")
           fi
-          uv run --no-project --python 3.14 python scripts/dependabot_review.py --repo "$REPO" --apply "${args[@]}"
+          uv run --no-project --python 3.14 python scripts/dependabot_review.py "${args[@]}"
