@@ -44,7 +44,7 @@ jobs:
               echo 'The shared review script is not on the base. No automatic review is possible.'
               exit 1
             fi
-            echo 'Bootstrap pull request: the review script is not on main yet.'
+            echo 'Bootstrap pull request: the shared review script is not on main yet.'
             exit 0
           fi
           # The names of the trusted tools match .github/dependabot.yml.
