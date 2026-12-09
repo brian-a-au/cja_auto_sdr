@@ -197,7 +197,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | `lint.yml` | Ruff check + format, actionlint, shellcheck, lockfile check (`uv lock --check`) |
 | `dependency-review.yml` | Blocks pull requests that introduce moderate-or-higher vulnerable dependencies |
 | `dependabot-policy.yml` | Runs `scripts/dependabot_review.py` on pull requests to review the author and the actual lockfile changes |
-| `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` to approve and merge Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
+| `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` and merges, with no approval, the Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
 | `version-sync.yml` | `scripts/check_version_sync.py` — single source of truth for version consistency |
 | `test-counts.yml` | Validates README test count inventory is current |
 | `update-badges.yml` | Refreshes README coverage/test-count badges from the main `tests` run's `test-metrics` artifact (no re-run) |

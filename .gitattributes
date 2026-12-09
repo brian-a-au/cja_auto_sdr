@@ -1,1 +1,3 @@
 tests/standard_cases/*.json text eol=lf
+scripts/dependabot_review.py text eol=lf
+scripts/dependabot_review.SOURCE.json text eol=lf
