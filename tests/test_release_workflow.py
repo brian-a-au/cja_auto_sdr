@@ -546,7 +546,7 @@ def test_build_job_installs_no_development_package(jobs) -> None:
     assert "uv sync --locked --only-group build --no-install-project" in run
     assert "uv build --no-build-isolation --out-dir dist/packages" in run
     assert "uv run" not in run.replace("uv run --no-project", "")
-    assert "actions/setup-uv" not in uses or "astral-sh/setup-uv@" in uses
+    assert "astral-sh/setup-uv@" in uses
 
 
 def test_build_job_does_not_use_the_uv_cache_and_pins_uv(jobs) -> None:
@@ -639,3 +639,23 @@ def test_check_dist_installs_only_the_readme_checker_group(jobs) -> None:
 def test_jobs_that_run_development_packages_have_only_read_access(jobs) -> None:
     for name in ("checks", "check-dist"):
         assert _mapping(jobs[name], "permissions", 4) == {"contents": "read"}, name
+
+
+def test_no_step_of_build_or_check_dist_is_switched_off(jobs) -> None:
+    for name in ("build", "check-dist"):
+        assert [step.get("name") for step in _steps(jobs[name]) if "if" in step] == [], name
+
+
+def test_github_release_checks_the_release_notes_against_the_build_output(jobs) -> None:
+    check = _step(jobs["github-release"], "Verify the release notes against the build job")
+
+    assert "EXPECTED_NOTES_SHA256: ${{ needs.build.outputs.release_notes_sha256 }}" in check["env"]
+    assert _fails_when(check["run"], '[ -z "$EXPECTED_NOTES_SHA256" ] || [ "$actual" != "$EXPECTED_NOTES_SHA256" ]')
+    names = [step.get("name") for step in _steps(jobs["github-release"])]
+    assert names.index("Verify the release notes against the build job") < names.index("Create GitHub release")
+
+
+def test_the_extra_file_check_sees_every_entry_under_dist_packages(jobs) -> None:
+    for name in ("publish", "github-release"):
+        run = _step(jobs[name], "Verify SHA256SUMS against the build job")["run"]
+        assert "find . -mindepth 1" in run, name

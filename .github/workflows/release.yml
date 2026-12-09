@@ -7,7 +7,7 @@ name: release
 #   git push origin v<version>
 #
 # The tag push is the release decision. No person approves a deployment: the
-# upload runs as soon as every gate in `build` has passed, and `verify-release`
+# upload runs as soon as every gate in `checks`, `build` and `check-dist` has passed, and `verify-release`
 # checks PyPI and the GitHub release afterwards.
 #
 # PyPI uses Trusted Publishing (OIDC). The trusted publisher on pypi.org is
@@ -178,6 +178,7 @@ jobs:
       # The hash of SHA256SUMS. publish and github-release compare it with the
       # file they download, so a later job cannot replace the files and the sums.
       sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}
+      release_notes_sha256: ${{ steps.sums.outputs.release_notes_sha256 }}
     env:
       UV_PYTHON: "3.14"
       PKG_VERSION: ${{ needs.checks.outputs.version }}
@@ -206,7 +207,10 @@ jobs:
         id: sums
         run: |
           cd dist/packages && sha256sum -- *.whl *.tar.gz > ../SHA256SUMS
-          echo "sums_sha256=$(sha256sum ../SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          sums_sha256="$(sha256sum ../SHA256SUMS | cut -d' ' -f1)"
+          notes_sha256="$(sha256sum ../RELEASE_NOTES.md | cut -d' ' -f1)"
+          echo "sums_sha256=$sums_sha256" >> "$GITHUB_OUTPUT"
+          echo "release_notes_sha256=$notes_sha256" >> "$GITHUB_OUTPUT"
 
       - name: Store verified distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -326,7 +330,7 @@ jobs:
           fi
           # Every file in dist/packages must be listed in SHA256SUMS.
           listed="$(awk '{ print $2 }' dist/SHA256SUMS | sort)"
-          present="$(cd dist/packages && find . -type f | sed 's|^\./||' | sort)"
+          present="$(cd dist/packages && find . -mindepth 1 | sed 's|^\./||' | sort)"
           if [ "$listed" != "$present" ]; then
             echo "::error::dist/packages and SHA256SUMS do not list the same files" >&2
             exit 1
@@ -365,7 +369,7 @@ jobs:
           fi
           # Every file in dist/packages must be listed in SHA256SUMS.
           listed="$(awk '{ print $2 }' dist/SHA256SUMS | sort)"
-          present="$(cd dist/packages && find . -type f | sed 's|^\./||' | sort)"
+          present="$(cd dist/packages && find . -mindepth 1 | sed 's|^\./||' | sort)"
           if [ "$listed" != "$present" ]; then
             echo "::error::dist/packages and SHA256SUMS do not list the same files" >&2
             exit 1
@@ -373,6 +377,16 @@ jobs:
 
       - name: Verify distribution digests
         run: cd dist/packages && sha256sum -c ../SHA256SUMS
+
+      - name: Verify the release notes against the build job
+        env:
+          EXPECTED_NOTES_SHA256: ${{ needs.build.outputs.release_notes_sha256 }}
+        run: |
+          actual="$(sha256sum dist/RELEASE_NOTES.md | cut -d' ' -f1)"
+          if [ -z "$EXPECTED_NOTES_SHA256" ] || [ "$actual" != "$EXPECTED_NOTES_SHA256" ]; then
+            echo "::error::RELEASE_NOTES.md differs from the file that the build job wrote" >&2
+            exit 1
+          fi
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
