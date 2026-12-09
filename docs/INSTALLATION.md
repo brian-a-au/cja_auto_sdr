@@ -411,6 +411,8 @@ dev = [
     "jsonschema>=4.0",
     "apache-ossie",
 ]
+build = ["hatchling"]
+readme-check = ["markdown-it-py>=4.0"]
 ```
 
 ### Core Dependencies

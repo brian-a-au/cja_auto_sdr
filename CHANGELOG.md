@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The release workflow builds the package in a job that installs no development package.** The job `build` now installs only `hatchling`, from the new lockfile group `build`, and runs `uv build --no-build-isolation`. Nothing runs after the build except the hashes and the upload. The tag and version checks, lint and the tests run in an earlier job `checks`. A new job `check-dist` checks the hashes, then runs `twine check`, the README link check, the version check and the installed-wheel test on the built files. `publish` needs `check-dist`. `twine` now comes from the new hash list `requirements/release-check.txt` instead of `uvx`. `setup-uv` pins `uv` 0.13.6 in all three jobs, and `build` does not use the `setup-uv` cache. The built wheel and source package hold the same files as before.
+
 - **The error for a profile folder whose name breaks the name rule now gives the command that renames it.** An older release could make such a folder, and the tool does not read it. The error `invalid_profile_name` now names a new name that keeps the rule and gives the `mv` command (`Move-Item` on Windows) with the full paths. It does this only when the folder exists, and never for a name with a path separator. aa_auto_sdr gives the same hint.
 
 ## [3.15.0] - 2026-12-08

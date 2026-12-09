@@ -99,6 +99,11 @@ dev = [
     "jsonschema>=4.0",
     "apache-ossie",
 ]
+# Release workflow only. These groups are not default groups, so `uv sync` does not install them.
+# `build` is the build backend for `uv build --no-build-isolation`, which runs in a job that
+# installs no development package.
+build = ["hatchling"]
+readme-check = ["markdown-it-py>=4.0"]
 
 [tool.ruff]
 target-version = "py311"
