@@ -30,13 +30,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  checks:
+    # Every check that needs the development packages: the tag and version gates,
+    # lint and the tests. The job that builds the files installs none of them.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       UV_PYTHON: "3.14"
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -46,6 +50,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: 0.13.6
           enable-cache: true
           cache-dependency-glob: uv.lock
           prune-cache: false
@@ -140,12 +145,6 @@ jobs:
             uv run --locked python scripts/check_version_sync.py
           fi
 
-      - name: Extract release notes from CHANGELOG.md
-        # Fails when CHANGELOG.md has no section, or an empty one, for this version.
-        env:
-          PKG_VERSION: ${{ steps.version.outputs.version }}
-        run: uv run --locked python scripts/release_notes.py "$PKG_VERSION" --output dist/RELEASE_NOTES.md
-
       - name: Verify test counts are up to date
         run: uv run --locked python scripts/update_test_counts.py --check
 
@@ -167,14 +166,88 @@ jobs:
       - name: Integration, end-to-end, slow, and smoke tests
         run: uv run --locked pytest tests/ -q --tb=short -m "integration or e2e or slow or smoke"
 
+
+  build:
+    # Installs only the build backend, from the locked `build` group, and runs
+    # nothing after `uv build` except the hashes and the upload. It does not use
+    # the setup-uv cache, which `checks` fills with the development packages.
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.14"
+      PKG_VERSION: ${{ needs.checks.outputs.version }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          enable-cache: false
+      - name: Set up Python
+        run: uv python install "$UV_PYTHON"
+
+      - name: Install the build backend
+        run: uv sync --locked --only-group build --no-install-project
+      - name: Extract release notes from CHANGELOG.md
+        # Fails when CHANGELOG.md has no section, or an empty one, for this version.
+        run: uv run --no-project python scripts/release_notes.py "$PKG_VERSION" --output dist/RELEASE_NOTES.md
       - name: Build distributions
         run: |
           rm -rf dist/packages
-          uv build --out-dir dist/packages
+          uv build --no-build-isolation --out-dir dist/packages
+      - name: Generate SHA256SUMS
+        run: cd dist/packages && sha256sum -- *.whl *.tar.gz > ../SHA256SUMS
 
+      - name: Store verified distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: |
+            dist/packages/*.whl
+            dist/packages/*.tar.gz
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+
+
+  check-dist:
+    # Checks the built files. It runs the tools that are not in the build job, from
+    # the lock file, after it has checked the hashes that `build` wrote.
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.14"
+      PKG_VERSION: ${{ needs.checks.outputs.version }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          enable-cache: false
+      - name: Set up Python
+        run: uv python install "$UV_PYTHON"
+
+      - name: Fetch distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist
+      - name: Verify distribution digests
+        run: cd dist/packages && sha256sum -c ../SHA256SUMS
+      - name: Install twine from the lock file
+        run: uv sync --locked --only-group release-check --no-install-project
       - name: Validate distribution metadata
-        run: uvx twine==7.0.0 check dist/packages/*
+        run: uv run --no-sync twine check dist/packages/*
 
+      - name: Sync dependencies
+        run: uv sync --locked --dev
       - name: Validate PyPI README links in the built packages
         run: uv run --locked python scripts/check_pypi_readme_links.py dist/packages/*
 
@@ -217,22 +290,9 @@ jobs:
           fi
           "$smoke/bin/python" -m cja_auto_sdr --help > /dev/null
 
-      - name: Generate SHA256SUMS
-        run: cd dist/packages && sha256sum -- *.whl *.tar.gz > ../SHA256SUMS
-
-      - name: Store verified distributions
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: dist
-          path: |
-            dist/packages/*.whl
-            dist/packages/*.tar.gz
-            dist/SHA256SUMS
-            dist/RELEASE_NOTES.md
-          if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, check-dist]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -22,6 +22,7 @@ import pytest
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 RELEASE = WORKFLOWS / "release.yml"
 CODEQL = WORKFLOWS / "codeql.yml"
+PUBLISH_NEEDS = "[build, check-dist]"
 TAG_PUSH_ONLY = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 
 
@@ -115,21 +116,25 @@ def test_workflow_default_permissions_are_read_only(release) -> None:
     assert [line.strip() for line in release["permissions"]] == ["contents: read"]
 
 
-def test_jobs_are_build_publish_github_release_and_verify_release(jobs) -> None:
-    assert list(jobs) == ["build", "publish", "github-release", "verify-release"]
+def test_jobs_are_checks_build_check_dist_publish_github_release_and_verify_release(jobs) -> None:
+    assert list(jobs) == ["checks", "build", "check-dist", "publish", "github-release", "verify-release"]
 
 
-def test_build_runs_for_every_trigger_with_read_only_contents(jobs) -> None:
-    build = jobs["build"]
+def test_checks_build_and_check_dist_run_for_every_trigger_with_read_only_contents(jobs) -> None:
+    for name in ("checks", "build", "check-dist"):
+        assert _scalar(jobs[name], "if", 4) is None, name
+        assert _mapping(jobs[name], "permissions", 4) == {"contents": "read"}, name
 
-    assert _scalar(build, "if", 4) is None
-    assert _mapping(build, "permissions", 4) == {"contents": "read"}
+
+def test_build_waits_for_the_checks_and_check_dist_for_both(jobs) -> None:
+    assert _scalar(jobs["build"], "needs", 4) == "checks"
+    assert _scalar(jobs["check-dist"], "needs", 4) == "[checks, build]"
 
 
 def test_publish_uses_the_pypi_environment_and_oidc_only_on_a_tag_push(jobs) -> None:
     publish = jobs["publish"]
 
-    assert _scalar(publish, "needs", 4) == "build"
+    assert _scalar(publish, "needs", 4) == PUBLISH_NEEDS
     assert _scalar(publish, "if", 4) == TAG_PUSH_ONLY
     assert _scalar(publish, "environment", 4) == "pypi"
     assert _mapping(publish, "permissions", 4) == {"id-token": "write"}
@@ -166,9 +171,9 @@ def test_verify_release_checks_pypi_digests_provenance_and_release_assets(jobs) 
 def test_the_upload_needs_every_gate_and_cannot_skip_one(jobs) -> None:
     """The upload job depends on build, which holds every gate, and runs only when build passed."""
     publish = jobs["publish"]
-    build = "\n".join(jobs["build"])
+    build = "\n".join(jobs["checks"] + jobs["build"] + jobs["check-dist"])
 
-    assert _scalar(publish, "needs", 4) == "build"
+    assert _scalar(publish, "needs", 4) == PUBLISH_NEEDS
     condition = _scalar(publish, "if", 4) or ""
     for escape in ("always()", "failure()", "cancelled()", "!cancelled()"):
         assert escape not in condition
@@ -181,7 +186,9 @@ def test_the_upload_needs_every_gate_and_cannot_skip_one(jobs) -> None:
         "lint": "ruff check src/ tests/ scripts/ examples/",
         "unit tests": "--cov-fail-under=95",
         "other tests": '-m "integration or e2e or slow or smoke"',
-        "one build": "uv build --out-dir dist/packages",
+        "one build": "uv build --no-build-isolation --out-dir dist/packages",
+        "distribution hashes": "sha256sum -c ../SHA256SUMS",
+        "twine check": "twine check dist/packages/*",
         "installed-wheel smoke test": '"$smoke/bin/cja_auto_sdr" --version',
     }
     missing = [name for name, text in gates.items() if text not in build]
@@ -201,7 +208,7 @@ def test_every_job_and_step_stops_the_run_when_it_fails(jobs) -> None:
 
 def test_no_build_step_is_switched_off(jobs) -> None:
     """Only the two tag gates run on a tag push alone. Every other build step always runs."""
-    conditions = {step.get("name"): step.get("if") for step in _steps(jobs["build"])}
+    conditions = {step.get("name"): step.get("if") for step in _steps(jobs["checks"])}
 
     tag_only = {TAG_GATE, "Verify tag matches package version"}
 
@@ -213,7 +220,7 @@ def test_no_build_step_is_switched_off(jobs) -> None:
 
 
 def test_the_tag_gate_checks_main_the_annotation_the_target_and_the_signature(jobs) -> None:
-    run = _step(jobs["build"], TAG_GATE)["run"]
+    run = _step(jobs["checks"], TAG_GATE)["run"]
 
     assert _fails_when(run, '! git merge-base --is-ancestor "$GITHUB_SHA" origin/main')
     assert _fails_when(run, '[ "$(jq -r .object.type <<<"$ref_json")" != "tag" ]')
@@ -222,13 +229,13 @@ def test_the_tag_gate_checks_main_the_annotation_the_target_and_the_signature(jo
 
 
 def test_the_tag_matches_the_package_version(jobs) -> None:
-    run = _step(jobs["build"], "Verify tag matches package version")["run"]
+    run = _step(jobs["checks"], "Verify tag matches package version")["run"]
 
     assert _fails_when(run, '[ "$GITHUB_REF_NAME" != "v$PKG_VERSION" ]')
 
 
 def test_lint_runs_ruff_check_and_ruff_format_check(jobs) -> None:
-    run = [line.strip() for line in _step(jobs["build"], "Lint")["run"].splitlines() if line.strip() != "|"]
+    run = [line.strip() for line in _step(jobs["checks"], "Lint")["run"].splitlines() if line.strip() != "|"]
 
     assert run == [
         "uv run --locked ruff check src/ tests/ scripts/ examples/",
@@ -237,13 +244,17 @@ def test_lint_runs_ruff_check_and_ruff_format_check(jobs) -> None:
 
 
 def test_the_smoke_test_fails_on_a_wrong_version(jobs) -> None:
-    run = _step(jobs["build"], "Smoke installed wheel")["run"]
+    run = _step(jobs["check-dist"], "Smoke installed wheel")["run"]
 
     assert '"$smoke/bin/cja_auto_sdr" --help > help.txt' in run
     assert _fails_when(run, '! grep -qF "$PKG_VERSION" <<<"$version_output"')
 
 
 def test_only_build_builds_and_later_jobs_use_its_files(jobs) -> None:
+    for name in ("checks", "check-dist", "publish", "github-release", "verify-release"):
+        text = "\n".join("\n".join(step.values()) for step in _steps(jobs[name]))
+        for command in ("uv build", "python -m build", "pip wheel", "hatch build", "setup.py"):
+            assert command not in text, (name, command)
     for name in ("publish", "github-release", "verify-release"):
         steps = _steps(jobs[name])
         text = "\n".join("\n".join(step.values()) for step in steps)
@@ -387,7 +398,7 @@ def _shell_function(run: str, name: str) -> str:
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize(
     ("job", "step", "helper"),
-    [("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")],
+    [("checks", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")],
 )
 def test_a_retry_helper_prints_only_the_try_that_succeeded(jobs, tmp_path, job, step, helper) -> None:
     """A failed try can print an error body or a cut answer; none of it may reach the caller."""
@@ -415,7 +426,7 @@ gh() {{
 
 
 def test_the_retry_helpers_keep_their_bounds(jobs) -> None:
-    for job, step, helper in (("build", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")):
+    for job, step, helper in (("checks", TAG_GATE, "api"), ("verify-release", RELEASE_ASSETS, "assets")):
         function = _shell_function(_step(jobs[job], step)["run"], helper)
         assert "for attempt in 1 2 3 4 5; do" in function, helper
         assert 'out="$(timeout 30 gh ' in function, helper
@@ -429,7 +440,7 @@ def test_every_network_call_after_the_upload_has_a_time_limit(jobs) -> None:
             assert "--max-time" in line, line
         if re.search(r"\bgh (api|release)\b", line):
             assert "timeout 30 gh" in line, line
-    build_gate = _step(jobs["build"], TAG_GATE)["run"]
+    build_gate = _step(jobs["checks"], TAG_GATE)["run"]
     calls = [line for line in build_gate.splitlines() if re.search(r"\bgh api\b", line)]
     assert calls
     assert all("timeout 30 gh api" in line for line in calls)
@@ -439,8 +450,8 @@ def test_verify_release_has_time_for_its_waits(jobs) -> None:
     assert int(_scalar(jobs["verify-release"], "timeout-minutes", 4) or 0) >= 31
 
 
-def test_the_build_fetches_main_for_the_ancestry_check(jobs) -> None:
-    assert "fetch-depth: 0" in "\n".join(jobs["build"])
+def test_the_checks_fetch_main_for_the_ancestry_check(jobs) -> None:
+    assert "fetch-depth: 0" in "\n".join(jobs["checks"])
 
 
 def test_no_job_waits_for_a_person(release, jobs) -> None:
@@ -466,8 +477,8 @@ def test_only_publish_requests_an_id_token(jobs) -> None:
     assert holders == ["publish"]
 
 
-def test_build_checks_the_tag_changelog_and_installed_wheel(jobs) -> None:
-    build = "\n".join(jobs["build"])
+def test_release_checks_the_tag_changelog_and_installed_wheel(jobs) -> None:
+    build = "\n".join(jobs["checks"] + jobs["build"] + jobs["check-dist"])
 
     assert "check_version_sync.py --require-tag" in build
     assert '"$GITHUB_REF_NAME" != "v$PKG_VERSION"' in build
@@ -475,15 +486,15 @@ def test_build_checks_the_tag_changelog_and_installed_wheel(jobs) -> None:
     assert "update_test_counts.py --check" in build
     assert "check_pypi_readme_links.py README.md" in build
     assert "check_pypi_readme_links.py dist/packages/*" in build
-    assert "twine==7.0.0 check" in build
+    assert "twine check dist/packages/*" in build
     assert "--cov-fail-under=95" in build
-    assert "uv build --out-dir dist/packages" in build
+    assert "uv build --no-build-isolation --out-dir dist/packages" in build
     assert "--help" in build
     assert "sha256sum -- *.whl *.tar.gz > ../SHA256SUMS" in build
 
 
 def test_downstream_jobs_verify_digests_before_use(jobs) -> None:
-    for name in ("publish", "github-release"):
+    for name in ("check-dist", "publish", "github-release"):
         assert "sha256sum -c ../SHA256SUMS" in "\n".join(jobs[name]), name
 
 
@@ -521,3 +532,70 @@ def test_codeql_analyzes_python_and_actions_with_security_and_quality() -> None:
     assert re.findall(r"- language: (\S+)", codeql) == ["python", "actions"]
     assert "security-events: write" in codeql
     assert "queries: security-and-quality" in codeql
+
+
+BUILD_JOB_FORBIDDEN = ("--dev", "--all-extras", "--extra", "uvx", "--group dev", "twine")
+
+
+def test_build_job_installs_no_development_package(jobs) -> None:
+    run = "\n".join(step.get("run", "") for step in _steps(jobs["build"]))
+    uses = "\n".join(step.get("uses", "") + step.get("with", "") for step in _steps(jobs["build"]))
+
+    for forbidden in BUILD_JOB_FORBIDDEN:
+        assert forbidden not in run, forbidden
+    assert "uv sync --locked --only-group build --no-install-project" in run
+    assert "uv build --no-build-isolation --out-dir dist/packages" in run
+    assert "uv run" not in run.replace("uv run --no-project", "")
+    assert "actions/setup-uv" not in uses or "astral-sh/setup-uv@" in uses
+
+
+def test_build_job_does_not_use_the_uv_cache_and_pins_uv(jobs) -> None:
+    install = _step(jobs["build"], "Install uv")["with"]
+
+    assert "enable-cache: false" in install
+    assert "version: 0.13.6" in install
+    for name in ("checks", "check-dist"):
+        assert "version: 0.13.6" in _step(jobs[name], "Install uv")["with"], name
+
+
+def test_nothing_runs_in_build_after_uv_build_except_the_hashes_and_the_upload(jobs) -> None:
+    names = [step.get("name") for step in _steps(jobs["build"])]
+    after = names[names.index("Build distributions") + 1 :]
+
+    assert after == ["Generate SHA256SUMS", "Store verified distributions"]
+
+
+def test_check_dist_checks_the_hashes_before_anything_else_runs_from_the_files(jobs) -> None:
+    steps = _steps(jobs["check-dist"])
+    names = [step.get("name") for step in steps]
+
+    assert any(step.get("uses", "").startswith("actions/download-artifact@") for step in steps)
+    assert names.index("Fetch distributions") < names.index("Verify distribution digests")
+    assert (
+        _step(jobs["check-dist"], "Verify distribution digests")["run"].strip()
+        == "cd dist/packages && sha256sum -c ../SHA256SUMS"
+    )
+    assert names.index("Verify distribution digests") < names.index("Validate distribution metadata")
+    assert names.index("Verify distribution digests") < names.index("Smoke installed wheel")
+
+
+def test_twine_comes_from_a_locked_group_and_no_job_uses_uvx(jobs) -> None:
+    run = _step(jobs["check-dist"], "Install twine from the lock file")["run"]
+
+    assert "uv sync --locked --only-group release-check --no-install-project" in run
+    assert (
+        _step(jobs["check-dist"], "Validate distribution metadata")["run"].strip()
+        == "uv run --no-sync twine check dist/packages/*"
+    )
+    assert "uvx" not in RELEASE.read_text(encoding="utf-8").replace("`uvx`", "")
+
+
+def test_the_release_groups_are_in_pyproject_and_not_installed_by_default() -> None:
+    import tomllib
+
+    root = tomllib.loads((WORKFLOWS.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    groups = root["dependency-groups"]
+
+    assert groups["build"] == ["hatchling"]
+    assert groups["release-check"] == ["twine==7.0.0"]
+    assert root.get("tool", {}).get("uv", {}).get("default-groups") is None

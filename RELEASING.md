@@ -6,22 +6,19 @@ How to cut a release of `cja-auto-sdr` and publish it to [PyPI](https://pypi.org
 
 ## How publishing works
 
-`.github/workflows/release.yml` runs when a tag that matches `v*.*.*` is pushed. It has four jobs, and no job waits for a person.
+`.github/workflows/release.yml` runs when a tag that matches `v*.*.*` is pushed. It has six jobs, and no job waits for a person.
 
-1. `build` runs on every trigger. It does these checks and steps:
+1. `checks` runs on every trigger. It is the only job that installs the development packages. It does these checks:
    - Checks that the tagged commit is on `main`, and that the tag is an annotated tag whose signature GitHub verifies. GitHub rulesets cannot require a signed tag, so the workflow checks it.
    - Checks that the tag is `v` plus the version in `src/cja_auto_sdr/core/version.py`.
    - Runs `scripts/check_version_sync.py --require-tag`. This checks the version references in the 8 tracked files, checks that the tag exists, and checks that the tag ref matches the version.
-   - Runs `scripts/release_notes.py`, which fails when `CHANGELOG.md` has no section, or an empty section, for the version. The section becomes the GitHub release notes.
    - Runs `scripts/update_test_counts.py --check` and `scripts/check_pypi_readme_links.py README.md`.
    - Runs Ruff, the unit tests with the 95% coverage gate, and the integration, end-to-end, slow, and smoke tests.
-   - Builds the wheel and the source package with `uv build`, then runs `twine check` and the README link check on the built files.
-   - Checks that the built file names match the version.
-   - Installs the wheel into a new environment and runs `cja_auto_sdr --help` and `--version`.
-   - Writes `SHA256SUMS` and stores the packages, the sums, and the release notes as the `dist` artifact.
-2. `publish` runs only for a tag push, and only when `build` passed. It uses the `pypi` environment, which allows only release tags and has no required reviewer. It checks the sums and uploads the packages with Trusted Publishing (OIDC).
-3. `github-release` runs after `publish`. It checks the sums again and creates the GitHub release. The release has the `CHANGELOG.md` section as its body, and the wheel, the source package, and `SHA256SUMS` as its files.
-4. `verify-release` runs after `github-release`. It checks that the digests on PyPI equal the built files, that PyPI has a provenance for each file, and that the GitHub release holds the same files and `SHA256SUMS`. PyPI can take a short time to list a new file, so the job reads the PyPI listing up to 20 times while a built file is not listed yet. It fails at once when PyPI lists a file that was not built, or a file whose digest differs from the built file.
+2. `build` runs after `checks`. It installs only the build backend, `hatchling`, from the lockfile group `build`, and it does not use the `setup-uv` cache. It runs `scripts/release_notes.py`, which fails when `CHANGELOG.md` has no section, or an empty section, for the version. The section becomes the GitHub release notes. Then it builds the wheel and the source package with `uv build --no-build-isolation`, writes `SHA256SUMS`, and stores the packages, the sums, and the release notes as the `dist` artifact. Nothing else runs after the build.
+3. `check-dist` runs after `build`. It checks the sums first. Then it runs `twine check` (from the lockfile group `release-check`) and the README link check on the built files, checks that the built file names match the version, and installs the wheel into a new environment to run `cja_auto_sdr --help` and `--version`.
+4. `publish` runs only for a tag push, and only when `build` and `check-dist` passed. It uses the `pypi` environment, which allows only release tags and has no required reviewer. It checks the sums and uploads the packages with Trusted Publishing (OIDC).
+5. `github-release` runs after `publish`. It checks the sums again and creates the GitHub release. The release has the `CHANGELOG.md` section as its body, and the wheel, the source package, and `SHA256SUMS` as its files.
+6. `verify-release` runs after `github-release`. It checks that the digests on PyPI equal the built files, that PyPI has a provenance for each file, and that the GitHub release holds the same files and `SHA256SUMS`. PyPI can take a short time to list a new file, so the job reads the PyPI listing up to 20 times while a built file is not listed yet. It fails at once when PyPI lists a file that was not built, or a file whose digest differs from the built file.
 
 There are no stored API tokens. GitHub Actions makes a short-lived OIDC token, and PyPI checks it against the registered trusted publisher. The publisher is registered for owner `brian-a-au`, repository `cja_auto_sdr`, workflow `release.yml`, and environment `pypi`. Do not rename the workflow file or the environment, or PyPI rejects the upload.
 
@@ -36,7 +33,7 @@ uv run python scripts/check_version_sync.py
 uv run python scripts/release_notes.py
 uv run python scripts/update_test_counts.py --check
 uv build
-uvx twine check dist/*
+uv run --group release-check twine check dist/*
 uv run python scripts/check_pypi_readme_links.py dist/*
 ```
 
@@ -52,7 +49,7 @@ The repository allows only squash merges. The merge makes one commit on `main`, 
 
 ### 3. Optional dry run
 
-In GitHub, open Actions, pick the `release` workflow, and click "Run workflow" on `main`. The dry run does every check in `build`, including the build and the installed-wheel smoke test. It skips the tag checks, `publish`, `github-release`, and `verify-release`, so it uploads nothing.
+In GitHub, open Actions, pick the `release` workflow, and click "Run workflow" on `main`. The dry run does every check in `checks`, `build` and `check-dist`, including the build and the installed-wheel smoke test. It skips the tag checks, `publish`, `github-release`, and `verify-release`, so it uploads nothing.
 
 ```bash
 gh workflow run release.yml --ref main

@@ -411,6 +411,8 @@ dev = [
     "jsonschema>=4.0",
     "apache-ossie",
 ]
+build = ["hatchling"]
+release-check = ["twine==7.0.0"]
 ```
 
 ### Core Dependencies
