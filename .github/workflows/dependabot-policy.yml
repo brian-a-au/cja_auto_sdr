@@ -34,11 +34,14 @@ jobs:
         # The script uses only the standard library. It installs nothing from the pull request.
         shell: bash
         run: |
-          # The pull request that adds the script has a base without it.
-          # Only a person may pass that way. Dependabot fails.
-          if [[ ! -f scripts/dependabot_review.py ]]; then
+          # The pull request that adopts the shared script has a base without it.
+          # The base may have no script, or an older script with other arguments.
+          # SOURCE.json is written only by the sync tool, so its absence means
+          # the shared script is not on main yet. Only a person may pass that way.
+          # Dependabot fails.
+          if [[ ! -f scripts/dependabot_review.SOURCE.json ]]; then
             if [[ "$PR_AUTHOR" == 'dependabot[bot]' ]]; then
-              echo 'The review script is missing on the base. No automatic review is possible.'
+              echo 'The shared review script is not on the base. No automatic review is possible.'
               exit 1
             fi
             echo 'Bootstrap pull request: the review script is not on main yet.'
