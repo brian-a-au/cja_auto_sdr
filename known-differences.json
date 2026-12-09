@@ -1,7 +1,7 @@
 {
   "spec": "adobe-credentials/v1",
   "tool": "cja_auto_sdr",
-  "tool_version": "3.15.0",
+  "tool_version": "3.15.1",
   "not_applicable": [
     {
       "rule": "L2.2",
