@@ -80,14 +80,21 @@ def test_uv_groups_come_in_order_and_name_the_trusted_tools():
     dev = block.split("dev-minor-and-patch:")[1].split("update-types:")[0]
     assert re.findall(r"(?m)^          - (\S+)$", dev) == TRUSTED
     for group in ("dev", "runtime"):
-        assert (
-            "update-types:\n          - minor\n          - patch" in block.split(f"{group}-minor-and-patch:")[1][:200]
-        )
+        body = block.split(f"{group}-minor-and-patch:")[1].split("\n      runtime-minor-and-patch:")[0]
+        assert re.findall(r"(?m)^        update-types:\n((?:          - \w+\n?)+)", body)[0].split() == [
+            "-",
+            "minor",
+            "-",
+            "patch",
+        ]
     assert "applies-to" not in CONFIG
 
 
 def test_actions_and_pip_groups():
-    assert "actions-minor-and-patch:" in _ecosystem("github-actions")
+    actions = _ecosystem("github-actions")
+    assert "actions-minor-and-patch:" in actions
+    assert "major" not in actions
+    assert "major" not in _ecosystem("pip")
     pip = _ecosystem("pip")
     assert "directory: /requirements" in pip
     assert "release-tools-minor-and-patch:" in pip
@@ -121,6 +128,10 @@ def test_auto_merge_filters_branches_and_puts_concurrency_on_the_job():
     assert "    concurrency:\n      group: dependabot-auto-merge-" in job_level
     assert "cancel-in-progress: false" in job_level
     assert "ref: main" in AUTO_MERGE
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in AUTO_MERGE
+    assert "github.event.workflow_run.event == 'pull_request'" in AUTO_MERGE
+    assert "github.event.workflow_run.conclusion == 'success'" in AUTO_MERGE
+    assert "persist-credentials: false" in AUTO_MERGE
     assert "--apply" in AUTO_MERGE
     assert "--apply" not in POLICY
 
