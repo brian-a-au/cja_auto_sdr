@@ -99,11 +99,11 @@ dev = [
     "jsonschema>=4.0",
     "apache-ossie",
 ]
-# Release workflow only. Neither group is a default group, so `uv sync` does not install them.
+# Release workflow only. This group is not a default group, so `uv sync` does not install them.
 # `build` is the build backend for `uv build --no-build-isolation`, which runs in a job that
-# installs no development package. `release-check` is the tool that checks the built files.
+# installs no development package.
 build = ["hatchling"]
-release-check = ["twine==7.0.0"]
+readme-check = ["markdown-it-py>=4.0"]
 
 [tool.ruff]
 target-version = "py311"

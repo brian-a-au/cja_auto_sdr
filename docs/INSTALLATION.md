@@ -412,7 +412,7 @@ dev = [
     "apache-ossie",
 ]
 build = ["hatchling"]
-release-check = ["twine==7.0.0"]
+readme-check = ["markdown-it-py>=4.0"]
 ```
 
 ### Core Dependencies

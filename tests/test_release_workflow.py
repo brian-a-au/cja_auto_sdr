@@ -143,7 +143,7 @@ def test_publish_uses_the_pypi_environment_and_oidc_only_on_a_tag_push(jobs) -> 
 def test_github_release_runs_after_publish_only_on_a_tag_push(jobs) -> None:
     github_release = jobs["github-release"]
 
-    assert _scalar(github_release, "needs", 4) == "publish"
+    assert _scalar(github_release, "needs", 4) == "[build, publish]"
     assert _scalar(github_release, "if", 4) == TAG_PUSH_ONLY
     assert _mapping(github_release, "permissions", 4) == {"contents": "write"}
     assert _scalar(github_release, "environment", 4) is None
@@ -188,7 +188,7 @@ def test_the_upload_needs_every_gate_and_cannot_skip_one(jobs) -> None:
         "other tests": '-m "integration or e2e or slow or smoke"',
         "one build": "uv build --no-build-isolation --out-dir dist/packages",
         "distribution hashes": "sha256sum -c ../SHA256SUMS",
-        "twine check": "twine check dist/packages/*",
+        "twine check": 'bin/twine" check dist/packages/*',
         "installed-wheel smoke test": '"$smoke/bin/cja_auto_sdr" --version',
     }
     missing = [name for name, text in gates.items() if text not in build]
@@ -486,7 +486,7 @@ def test_release_checks_the_tag_changelog_and_installed_wheel(jobs) -> None:
     assert "update_test_counts.py --check" in build
     assert "check_pypi_readme_links.py README.md" in build
     assert "check_pypi_readme_links.py dist/packages/*" in build
-    assert "twine check dist/packages/*" in build
+    assert 'bin/twine" check dist/packages/*' in build
     assert "--cov-fail-under=95" in build
     assert "uv build --no-build-isolation --out-dir dist/packages" in build
     assert "--help" in build
@@ -579,15 +579,27 @@ def test_check_dist_checks_the_hashes_before_anything_else_runs_from_the_files(j
     assert names.index("Verify distribution digests") < names.index("Smoke installed wheel")
 
 
-def test_twine_comes_from_a_locked_group_and_no_job_uses_uvx(jobs) -> None:
-    run = _step(jobs["check-dist"], "Install twine from the lock file")["run"]
+def test_twine_comes_from_a_hash_list_and_no_job_uses_uvx(jobs) -> None:
+    run = _step(jobs["check-dist"], "Install twine from the hash list")["run"]
 
-    assert "uv sync --locked --only-group release-check --no-install-project" in run
+    assert "uv pip install" in run
+    assert "--require-hashes -r requirements/release-check.txt" in run
     assert (
         _step(jobs["check-dist"], "Validate distribution metadata")["run"].strip()
-        == "uv run --no-sync twine check dist/packages/*"
+        == "'\"$RUNNER_TEMP/twine-env/bin/twine\" check dist/packages/*'"
     )
     assert "uvx" not in RELEASE.read_text(encoding="utf-8").replace("`uvx`", "")
+    listing = (WORKFLOWS.parents[1] / "requirements" / "release-check.txt").read_text(encoding="utf-8")
+    assert "twine==7.0.0" in listing
+    assert "--hash=sha256:" in listing
+
+
+def test_every_steps_reference_has_a_step_with_that_id_in_the_same_job(jobs) -> None:
+    for name, job in jobs.items():
+        text = "\n".join(job)
+        ids = set(re.findall(r"^\s+id:\s*(\S+)\s*$", text, re.MULTILINE))
+        used = set(re.findall(r"\bsteps\.([\w-]+)\.", text))
+        assert used <= ids, (name, used - ids)
 
 
 def test_the_release_groups_are_in_pyproject_and_not_installed_by_default() -> None:
@@ -597,5 +609,26 @@ def test_the_release_groups_are_in_pyproject_and_not_installed_by_default() -> N
     groups = root["dependency-groups"]
 
     assert groups["build"] == ["hatchling"]
-    assert groups["release-check"] == ["twine==7.0.0"]
+    assert groups["readme-check"] == ["markdown-it-py>=4.0"]
+    assert "release-check" not in groups
     assert root.get("tool", {}).get("uv", {}).get("default-groups") is None
+
+
+def test_the_upload_jobs_compare_sha256sums_with_the_build_output_first(jobs) -> None:
+    assert "sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}" in "\n".join(jobs["build"])
+    for name in ("publish", "github-release"):
+        steps = _steps(jobs[name])
+        names = [step.get("name") for step in steps]
+        check = _step(jobs[name], "Verify SHA256SUMS against the build job")
+        assert "EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}" in check["env"]
+        assert _fails_when(check["run"], '[ -z "$EXPECTED_SUMS_SHA256" ] || [ "$actual" != "$EXPECTED_SUMS_SHA256" ]')
+        assert "sha256sum dist/SHA256SUMS" in check["run"]
+        assert names.index("Verify SHA256SUMS against the build job") < names.index("Verify distribution digests")
+
+
+def test_check_dist_installs_only_the_readme_checker_group(jobs) -> None:
+    run = "\n".join(step.get("run", "") for step in _steps(jobs["check-dist"]))
+
+    assert "uv sync --locked --only-group readme-check --no-install-project" in run
+    assert "--dev" not in run
+    assert "--extra" not in run
