@@ -324,6 +324,13 @@ jobs:
             echo "::error::SHA256SUMS differs from the file that the build job wrote" >&2
             exit 1
           fi
+          # Every file in dist/packages must be listed in SHA256SUMS.
+          listed="$(awk '{ print $2 }' dist/SHA256SUMS | sort)"
+          present="$(cd dist/packages && find . -type f | sed 's|^\./||' | sort)"
+          if [ "$listed" != "$present" ]; then
+            echo "::error::dist/packages and SHA256SUMS do not list the same files" >&2
+            exit 1
+          fi
 
       - name: Verify distribution digests
         run: cd dist/packages && sha256sum -c ../SHA256SUMS
@@ -354,6 +361,13 @@ jobs:
           actual="$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)"
           if [ -z "$EXPECTED_SUMS_SHA256" ] || [ "$actual" != "$EXPECTED_SUMS_SHA256" ]; then
             echo "::error::SHA256SUMS differs from the file that the build job wrote" >&2
+            exit 1
+          fi
+          # Every file in dist/packages must be listed in SHA256SUMS.
+          listed="$(awk '{ print $2 }' dist/SHA256SUMS | sort)"
+          present="$(cd dist/packages && find . -type f | sed 's|^\./||' | sort)"
+          if [ "$listed" != "$present" ]; then
+            echo "::error::dist/packages and SHA256SUMS do not list the same files" >&2
             exit 1
           fi
 

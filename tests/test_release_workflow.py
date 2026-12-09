@@ -623,6 +623,8 @@ def test_the_upload_jobs_compare_sha256sums_with_the_build_output_first(jobs) ->
         assert "EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}" in check["env"]
         assert _fails_when(check["run"], '[ -z "$EXPECTED_SUMS_SHA256" ] || [ "$actual" != "$EXPECTED_SUMS_SHA256" ]')
         assert "sha256sum dist/SHA256SUMS" in check["run"]
+        assert _fails_when(check["run"], '[ "$listed" != "$present" ]')
+        assert "build" in (_scalar(jobs[name], "needs", 4) or "")
         assert names.index("Verify SHA256SUMS against the build job") < names.index("Verify distribution digests")
 
 
@@ -632,3 +634,8 @@ def test_check_dist_installs_only_the_readme_checker_group(jobs) -> None:
     assert "uv sync --locked --only-group readme-check --no-install-project" in run
     assert "--dev" not in run
     assert "--extra" not in run
+
+
+def test_jobs_that_run_development_packages_have_only_read_access(jobs) -> None:
+    for name in ("checks", "check-dist"):
+        assert _mapping(jobs[name], "permissions", 4) == {"contents": "read"}, name
