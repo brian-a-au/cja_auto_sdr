@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1] - 2026-12-09
+
 ### Changed
 
 - **The repository now follows version 1 of the Dependabot standard.** Only a minor or patch update of `ruff`, `pytest`, `pytest-cov` or `pytest-xdist` can merge with no person, and only when the review script allows it. The script is now a copy of the shared script in bau-claude-skills, and a test checks its hash. The `uv` updates come in two groups, `dev-minor-and-patch` and `runtime-minor-and-patch`, on Mondays after a wait of 4 days. The GitHub Actions updates come in one group, on Wednesdays after a wait of 7 days. A new `pip` entry keeps `requirements/release-check.txt` current. The auto-merge workflow now runs only for `dependabot/uv/` branches, and also waits for `codeql`.
