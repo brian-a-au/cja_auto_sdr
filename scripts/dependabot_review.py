@@ -129,10 +129,17 @@ def _root(packages: dict[str, list[dict[str, Any]]], policy: Policy) -> dict[str
     return roots[0]
 
 
-def _runtime_packages(root: dict[str, Any], packages: dict[str, list[dict[str, Any]]]) -> set[str]:
+def _protected_packages(root: dict[str, Any], packages: dict[str, list[dict[str, Any]]]) -> set[str]:
+    """Every package on a path from a runtime dependency, an optional extra or
+    a dependency group other than `dev`, e.g., the `build` group that the
+    release build installs. A trusted tool on such a path could change what
+    users install or what the release publishes."""
     dependencies = list(root.get("dependencies", []))
     for optional in root.get("optional-dependencies", {}).values():
         dependencies.extend(optional)
+    for group, members in root.get("dev-dependencies", {}).items():
+        if normalize(group) != "dev":
+            dependencies.extend(members)
     pending = [normalize(dependency["name"]) for dependency in dependencies]
     visited: set[str] = set()
     while pending:
@@ -184,14 +191,19 @@ def review_locks(before: dict[str, Any], after: dict[str, Any], policy: Policy) 
     changed = sorted(name for name in old if old[name] != new[name])
     if not changed or not set(changed) <= trusted:
         return False, "Changes are outside the list of trusted tools"
-    dev = {normalize(item["name"]) for item in root.get("dev-dependencies", {}).get("dev", [])}
-    runtime = _runtime_packages(root, old)
+    dev = {
+        normalize(item["name"])
+        for group, members in root.get("dev-dependencies", {}).items()
+        if normalize(group) == "dev"
+        for item in members
+    }
+    protected = _protected_packages(root, old)
     updates = []
     for name in changed:
         if len(old[name]) != 1 or len(new[name]) != 1:
             return False, f"{name} has multiple resolutions; manual review required"
         previous, updated = old[name][0], new[name][0]
-        if name not in dev or name in runtime:
+        if name not in dev or name in protected:
             return False, f"{name} is not exclusively a direct development dependency"
         versions = [
             re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", package["version"], re.ASCII)
