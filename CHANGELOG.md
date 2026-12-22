@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`dimension_references` for calculated metrics in the JSON output:** a formula can name a dimension, e.g., in a distinct count, but the export only listed metrics and segments. The new list has the same short names as the one of a segment. The Excel, CSV and other table outputs do not change, and snapshot comparisons do not compare the new list.
+
 ### Fixed
 
 - **Missing references in calculated metrics and segments:** the parser did not look in four places where CJA stores a component. It now reads the success metric of experiment functions such as `waskr-lift`, the metrics in a list of columns (`cols`), the dimension of a distinct count in a segment, and the dimension that a sequence keeps constant between two steps. These components are now in `metric_references` and `dimension_references`. A segment with a distinct count has a summary such as `Person where DISTINCT(pages) > 3` instead of `Person with 1 conditions`. Complexity scores rise for the affected components, and a comparison with an older snapshot can report them as changed once.

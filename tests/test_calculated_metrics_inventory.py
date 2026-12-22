@@ -2957,6 +2957,7 @@ class TestToFullDictEdgeCases:
             "operator_count",
             "metric_references",
             "segment_references",
+            "dimension_references",
             "conditional_count",
             "formula_summary",
             "polarity",
@@ -4534,6 +4535,36 @@ class TestOperandsOutsideTheUsualKeys:
         columns = [{"func": "metric", "name": f"metrics/{name}"} for name in ("orders", "visits")]
         parsed = CalculatedMetricsInventoryBuilder()._parse_formula({"func": func, "cols": columns})
         assert parsed["metric_references"] == ["orders", "visits"]
+
+
+class TestDimensionReferences:
+    """A formula can name a dimension, e.g. in a distinct count."""
+
+    @staticmethod
+    def _summary(formula):
+        data = {"id": "cm1", "name": "Pages", "definition": {"func": "calc-metric", "formula": formula}}
+        return CalculatedMetricsInventoryBuilder()._process_metric(data)
+
+    def test_json_output_lists_the_dimension(self):
+        summary = self._summary(
+            {
+                "func": "divide",
+                "col1": {"func": "count-distinct-metric", "field": {"func": "attr", "name": "variables/pages"}},
+                "col2": {"func": "metric", "name": "metrics/visits"},
+            }
+        )
+        assert summary.to_full_dict()["dimension_references"] == ["pages"]
+        assert summary.to_full_dict()["metric_references"] == ["visits"]
+        # The table outputs keep their columns.
+        assert "dimension_references" not in summary.to_dict()
+
+    def test_a_formula_without_a_dimension_has_an_empty_list(self):
+        summary = self._summary({"func": "metric", "name": "metrics/visits"})
+        assert summary.to_full_dict()["dimension_references"] == []
+
+    def test_an_attribute_without_a_name_is_left_out(self):
+        summary = self._summary({"func": "count-distinct-metric", "field": {"func": "attr"}})
+        assert summary.dimension_references == []
 
 
 _CM_SEGMENT_FILTER = [{"func": "segment-ref", "id": "s300000000_abc"}]

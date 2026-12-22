@@ -56,6 +56,8 @@ The calculated metrics inventory includes the following information for each met
 | shared_to          | Number of users/groups the metric is shared with         |
 | definition_json    | Raw `definition` JSON for full fidelity                  |
 
+The JSON output also has `dimension_references`, the dimensions that a formula names, e.g., in a distinct count.
+
 ### Additional Fields (JSON output only)
 
 The JSON output includes additional fields not shown in tabular formats:
@@ -201,6 +203,7 @@ Adds a `calculated_metrics` section to the output:
         "operator_count": 1,
         "metric_references": ["revenue", "orders"],
         "segment_references": [],
+        "dimension_references": [],
         "conditional_count": 0,
         "formula_summary": "revenue / orders",
         "polarity": "positive",
@@ -230,6 +233,7 @@ Adds a `calculated_metrics` section to the output:
         "operator_count": 1,
         "metric_references": ["orders", "visits"],
         "segment_references": ["s_mobile_visitors"],
+        "dimension_references": [],
         "conditional_count": 0,
         "formula_summary": "orders / visits[mobile_visitors]",
         "polarity": "positive",
