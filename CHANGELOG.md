@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-22
+
 ### Added
 
 - **`dimension_references` for calculated metrics in the JSON output:** a formula can name a dimension, e.g., in a distinct count, but the export only listed metrics and segments. The new list has the same short names as the one of a segment. The Excel, CSV and other table outputs do not change, and snapshot comparisons do not compare the new list.
