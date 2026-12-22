@@ -196,7 +196,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 10,454 comprehensive tests**
+**Total: 10,457 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -205,16 +205,16 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 10,292 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 10,295 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 123 | 3 | Cross-module integration suites |
 | `e2e` | 23 | 2 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| **Primary Total** | **10,454** | **183** | **unit + integration + e2e + smoke** |
+| **Primary Total** | **10,457** | **183** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 10,292 | 176 | `-m "unit and not slow"` |
+| `test-unit` | 10,295 | 176 | `-m "unit and not slow"` |
 | `test-integration` | 146 | 5 | `-m "integration or e2e or slow"` |
 | `smoke-test` | 16 | 2 | `-m smoke` |
 
@@ -238,7 +238,7 @@ tests/
 | `test_inventory_utils.py` | 57 | Inventory utilities and helpers |
 | `test_segments_inventory.py` | 71 | Segments inventory feature |
 | `test_edge_cases.py` | 35 | Edge cases, configuration dataclasses, custom exceptions |
-| `test_calculated_metrics_inventory.py` | 403 | Calculated metrics inventory feature |
+| `test_calculated_metrics_inventory.py` | 406 | Calculated metrics inventory feature |
 | `test_git_integration.py` | 62 | Git integration, snapshot management, inventory snapshots |
 | `test_output_formats.py` | 40 | CSV, JSON, HTML, Markdown output generation |
 | `test_cja_initialization.py` | 58 | CJA connection and configuration validation |
@@ -407,7 +407,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 102 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 22 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **10,454** | **Collected via pytest --collect-only** |
+| **Total** | **10,457** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
@@ -866,14 +866,14 @@ the `tests/README.md` inventory tree or count table.
 - [x] Performance benchmarking tests (implemented in test_optimized_validation.py)
 - [x] Tests for output formats including Excel (test_output_formats.py)
 - [x] Tests for batch processing functionality (test_batch_processor.py)
-- [x] Comprehensive test coverage (10,454 tests total)
+- [x] Comprehensive test coverage (10,457 tests total)
 - [x] Org-wide analysis tests (test_org_report.py) - 257 tests (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
 - [x] Org-wide analysis integration tests (test_org_report_integration.py) - 46 tests (end-to-end flows, caching, filtering, governance thresholds)
 - [x] Profile management tests (test_profiles.py) - 122 tests
 - [x] API worker auto-tuning tests (test_api_tuning.py) - 25 tests
 - [x] Circuit breaker pattern tests (test_circuit_breaker.py) - 25 tests
 - [x] Shared validation cache tests (test_shared_cache.py) - 30 tests
-- [x] Calculated metrics inventory tests (test_calculated_metrics_inventory.py) - 403 tests
+- [x] Calculated metrics inventory tests (test_calculated_metrics_inventory.py) - 406 tests
 - [x] Segments inventory tests (test_segments_inventory.py) - 71 tests
 - [x] Derived fields inventory tests (test_derived_inventory.py) - 64 tests
 - [x] Inventory utilities tests (test_inventory_utils.py) - 57 tests

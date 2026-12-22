@@ -223,6 +223,9 @@ class CalculatedMetricSummary:
     # Raw definition for full fidelity
     definition_json: str = ""  # Original definition JSON string
 
+    # Dimensions that the formula names, e.g. in a distinct count
+    dimension_references: list[str] = field(default_factory=list)
+
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for DataFrame/Excel/CSV output.
 
@@ -282,6 +285,7 @@ class CalculatedMetricSummary:
             "operator_count": self.operator_count,
             "metric_references": self.metric_references,
             "segment_references": self.segment_references,
+            "dimension_references": self.dimension_references,
             "conditional_count": self.conditional_count,
             "formula_summary": self.formula_summary,
             # Format settings
@@ -592,6 +596,7 @@ class CalculatedMetricsInventoryBuilder:
             operator_count=parsed["operator_count"],
             metric_references=parsed["metric_references"],
             segment_references=parsed["segment_references"],
+            dimension_references=parsed["dimension_references"],
             conditional_count=parsed["conditional_count"],
             formula_summary=formula_summary,
             polarity=polarity,
@@ -663,6 +668,7 @@ class CalculatedMetricsInventoryBuilder:
         functions_internal: set[str] = set()
         metric_refs: set[str] = set()
         segment_refs: set[str] = set()
+        dimension_refs: set[str] = set()
 
         total_operators = 0
         max_nesting = depth
@@ -708,6 +714,12 @@ class CalculatedMetricsInventoryBuilder:
                     clean_name = self._normalize_reference_value(node.get("name", ""))
                     if clean_name:
                         metric_refs.add(clean_name)
+
+                # Extract dimension references
+                if func == "attr":
+                    clean_name = self._normalize_reference_value(node.get("name", ""))
+                    if clean_name:
+                        dimension_refs.add(clean_name)
 
                 # Extract segment references
                 if func in ("segment", "segment-ref"):
@@ -772,6 +784,7 @@ class CalculatedMetricsInventoryBuilder:
             "functions_display": functions_display,
             "metric_references": sorted(metric_refs),
             "segment_references": sorted(segment_refs),
+            "dimension_references": sorted(dimension_refs),
             "operator_count": total_operators,
             "nesting_depth": max_nesting,
             "conditional_count": total_conditionals,
