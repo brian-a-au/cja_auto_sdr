@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.17.0] - 2026-12-22
+
 ### Added
 
 - **The output states the version of the tool that made it:** the metadata has a new entry `Tool Version`. It comes after `Data View Name` in the JSON output and is one more row in the metadata of the other formats. The documentation showed this entry before, but the tool did not write it. sdr-visualizer and sdr-grader read it, so they can now tell you when a file comes from a version that is newer than the one they were tested with. Files that you already saved do not change.
