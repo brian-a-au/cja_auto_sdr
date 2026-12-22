@@ -1128,6 +1128,31 @@ class TestCjaPayloadShapes:
         assert "attr" not in parsed["functions_internal"]
         assert "event" not in parsed["functions_internal"]
 
+    def test_distinct_count_names_its_dimension(self, builder):
+        definition = _segment(
+            "visitors",
+            {"func": "gt", "val": {"func": "total-distinct", "field": _attr("pages")}, "num": 3},
+        )
+        parsed, summary = self._summary(builder, definition)
+
+        assert parsed["dimension_references"] == ["pages"]
+        assert parsed["metric_references"] == []
+        # The rule compares the number of values, not the value.
+        assert summary == "Person where DISTINCT(pages) > 3"
+
+    def test_dimension_held_constant_between_sequence_steps(self, builder):
+        step = {"func": "container", "context": "hits", "pred": {"func": "streq", "val": _attr("pages"), "str": "a"}}
+        restriction = {
+            "func": "dimension-restriction",
+            "count": 1,
+            "limit": "within",
+            "attribute": _attr("campaign"),
+        }
+        definition = _segment("visitors", {"func": "sequence", "stream": [step, restriction, step]})
+        parsed, _summary = self._summary(builder, definition)
+
+        assert parsed["dimension_references"] == ["campaign", "pages"]
+
     def test_total_wrapped_metric_comparison(self, builder):
         definition = _segment(
             "hits",

@@ -4512,6 +4512,30 @@ def _cm_metric(name):
     return {"func": "metric", "name": f"metrics/{name}"}
 
 
+class TestOperandsOutsideTheUsualKeys:
+    """Operands that CJA stores under `success-metric` and `cols`."""
+
+    @pytest.mark.parametrize("func", ["waskr-lift", "waskr-confidence", "waskr-variance-estimate"])
+    def test_experiment_functions_list_their_success_metric(self, func):
+        formula = {
+            "func": func,
+            "control": "A",
+            "success-metric": {
+                "func": "divide",
+                "col1": {"func": "metric", "name": "metrics/orders"},
+                "col2": {"func": "metric", "name": "metrics/visits"},
+            },
+        }
+        parsed = CalculatedMetricsInventoryBuilder()._parse_formula(formula)
+        assert parsed["metric_references"] == ["orders", "visits"]
+
+    @pytest.mark.parametrize("func", ["row-sum", "and"])
+    def test_column_lists_are_read(self, func):
+        columns = [{"func": "metric", "name": f"metrics/{name}"} for name in ("orders", "visits")]
+        parsed = CalculatedMetricsInventoryBuilder()._parse_formula({"func": func, "cols": columns})
+        assert parsed["metric_references"] == ["orders", "visits"]
+
+
 _CM_SEGMENT_FILTER = [{"func": "segment-ref", "id": "s300000000_abc"}]
 
 
