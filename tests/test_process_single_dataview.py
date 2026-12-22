@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cja_auto_sdr.api.fetch import EndpointFetchStatus
+from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.generator import (
     ProcessingConfig,
     ProcessingResult,
@@ -1003,6 +1004,7 @@ class TestProcessSingleDataviewFailures:
         assert metadata_dict["Data Quality Validation Status"] == "Skipped"
         assert metadata_dict["Data Quality Issues"] == "Not run"
         assert metadata_dict["Data Quality Summary"] == "Skipped (--skip-validation)"
+        assert metadata_dict["Tool Version"] == __version__
 
     @patch("cja_auto_sdr.generator.setup_logging")
     @patch("cja_auto_sdr.generator.initialize_cja")
