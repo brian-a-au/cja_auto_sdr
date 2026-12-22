@@ -734,12 +734,13 @@ class CalculatedMetricsInventoryBuilder:
                 "operand",
                 "dividend",
                 "divisor",
+                "success-metric",  # Experiment functions, e.g. waskr-lift
             ]:
                 if key in node and isinstance(node[key], dict):
                     traverse(node[key], current_depth + 1)
 
             # Handle lists of operands
-            for key in ["operands", "values", "metrics", "columns", "filters"]:
+            for key in ["operands", "values", "metrics", "columns", "cols", "filters"]:
                 if key in node and isinstance(node[key], list):
                     for item in node[key]:
                         if isinstance(item, dict):

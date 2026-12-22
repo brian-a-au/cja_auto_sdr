@@ -573,7 +573,8 @@ class SegmentsInventoryBuilder:
 
         CJA predicates wrap their operands: ``{"func": "attr", "name": "variables/x"}``
         for a dimension and ``{"func": "event", "name": "metrics/y"}`` for a metric.
-        Aggregates such as ``{"func": "total", "evt": {...}}`` wrap an event.
+        Aggregates such as ``{"func": "total", "evt": {...}}`` wrap an event, and
+        ``{"func": "total-distinct", "field": {...}}`` wraps an attribute.
         """
         if not isinstance(node, dict) or depth > 3:
             return None
@@ -583,7 +584,7 @@ class SegmentsInventoryBuilder:
             if not name:
                 return None
             return ("dimension" if func == "attr" else "metric", name)
-        for key in ("evt", "val"):
+        for key in ("evt", "val", "field"):
             ref = self._reference_from_node(node.get(key), depth + 1)
             if ref:
                 return ref
@@ -698,8 +699,9 @@ class SegmentsInventoryBuilder:
                 if clean_name:
                     segment_refs.add(clean_name)
 
-            # CJA payload shape: operands wrapped in val/evt reference nodes
-            for ref_key in ("val", "evt"):
+            # CJA payload shape: operands wrapped in val/evt reference nodes, and
+            # the attribute that a sequence step holds constant
+            for ref_key in ("val", "evt", "attribute"):
                 ref = self._reference_from_node(node.get(ref_key))
                 if ref:
                     kind, name = ref
@@ -927,7 +929,10 @@ class SegmentsInventoryBuilder:
             ref = self._reference_from_node(val) or self._reference_from_node(node.get("evt"))
             if ref and not (dimension or metric):
                 if ref[0] == "dimension":
-                    dimension = ref[1]
+                    counted = (
+                        isinstance(val, dict) and self._normalize_func_name(val.get("func", "")) == "total-distinct"
+                    )
+                    dimension = f"DISTINCT({ref[1]})" if counted else ref[1]
                 else:
                     metric = ref[1]
             val = next((node[key] for key in ("str", "list", "num") if key in node), "")

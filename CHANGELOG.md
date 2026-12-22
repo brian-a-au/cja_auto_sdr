@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Missing references in calculated metrics and segments:** the parser did not look in four places where CJA stores a component. It now reads the success metric of experiment functions such as `waskr-lift`, the metrics in a list of columns (`cols`), the dimension of a distinct count in a segment, and the dimension that a sequence keeps constant between two steps. These components are now in `metric_references` and `dimension_references`. A segment with a distinct count has a summary such as `Person where DISTINCT(pages) > 3` instead of `Person with 1 conditions`. Complexity scores rise for the affected components, and a comparison with an older snapshot can report them as changed once.
+
 ## [3.15.1] - 2026-12-09
 
 ### Changed
