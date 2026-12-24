@@ -676,6 +676,9 @@ class TrendingSnapshot:
     has_data_view_ids: bool = False
     complete_data_view_ids: bool | None = None
     complete_high_similarity_pairs: bool | None = None
+    # Text of the settings that decide the core and high-similarity counts, by "core" and "overlap".
+    # Empty for a snapshot that does not record them.
+    threshold_labels: dict[str, str] = field(default_factory=dict)
     _complete_data_view_ids_explicit: bool = field(default=False, init=False, repr=False, compare=False)
     _data_view_count_explicit: bool = field(default=False, init=False, repr=False, compare=False)
     _reported_data_view_count: int = field(default=0, init=False, repr=False, compare=False)

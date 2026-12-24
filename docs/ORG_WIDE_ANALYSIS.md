@@ -989,7 +989,15 @@ Reports run with `--filter` or `--exclude`, or with a `--limit` that cut data vi
 organization, so they are not used as trending history. A `--limit` at or above the number of available data views
 does not count. Their `history_exclusion_reason` is `filtered_scope`. Without this rule, a filtered report next to a
 full one would show data views as added or removed when they were only left out. You can still compare a filtered
-report directly with `--compare-org-report`.
+report directly with `--compare-org-report`. The comparison prints a warning when the baseline and the current run differ
+in `--filter`, `--exclude` or a `--limit` that cut data views.
+
+A report with a data view that could not be fetched is not used as trending history either. Its
+`history_exclusion_reason` is `incomplete_data_views`.
+
+Use the same `--core-threshold`, `--core-min-count` and `--overlap-threshold` for all runs in a trending window. The core
+counts, the high-similarity pairs and a part of the drift score depend on them. When the snapshots in the window used
+different values, the run prints a warning. The scores are not corrected.
 
 ## Related Documentation
 

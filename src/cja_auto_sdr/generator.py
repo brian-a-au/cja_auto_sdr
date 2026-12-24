@@ -6006,6 +6006,7 @@ def compare_org_reports(current: OrgReportResult, previous_path: str) -> OrgRepo
         current=current_snapshot,
     )
     comparison.warnings.extend(_org_baseline_threshold_warnings(current, prev_data))
+    comparison.warnings.extend(_org_baseline_scope_warnings(current, prev_data))
     return comparison
 
 
@@ -6032,6 +6033,52 @@ def _org_baseline_threshold_warnings(current: OrgReportResult, prev_data: Any) -
     return warnings
 
 
+def _org_baseline_scope_warnings(current: OrgReportResult, prev_data: Any) -> list[str]:
+    """Describe data view selections that differ between the baseline JSON and the current run."""
+    prev_params = prev_data.get("parameters") if isinstance(prev_data, dict) else None
+    if not isinstance(prev_params, dict):
+        return []
+    prev_summary = prev_data.get("summary")
+    prev_summary = prev_summary if isinstance(prev_summary, dict) else {}
+    # A limit at or above the number of available data views did not change the scope.
+    prev_total, prev_available = (prev_summary.get(key) for key in ("data_views_total", "total_available_data_views"))
+    prev_limit_cut = not (
+        isinstance(prev_total, int) and isinstance(prev_available, int) and prev_total >= prev_available
+    )
+    limit_cut = (bool(prev_params.get("limit")) and prev_limit_cut) or (
+        bool(current.parameters.limit) and current.total_data_views < current.total_available_data_views
+    )
+    warnings: list[str] = []
+    for key in ("filter_pattern", "exclude_pattern", "limit"):
+        if key not in prev_params or (key == "limit" and not limit_cut):
+            continue
+        before = prev_params[key] or None
+        after = getattr(current.parameters, key, None) or None
+        if before != after:
+            warnings.append(
+                f"Baseline used {key}={before} but this run uses {key}={after}; "
+                "data views and components can be listed as added or removed only because the scope differs."
+            )
+    return warnings
+
+
+def _org_report_trending_threshold_note(trending: OrgReportTrending) -> str | None:
+    """Return a warning when the snapshots of the trending window used different thresholds."""
+    differing: list[str] = []
+    for key in ("core", "overlap"):
+        labels = dict.fromkeys(
+            snapshot.threshold_labels[key] for snapshot in trending.snapshots if key in snapshot.threshold_labels
+        )
+        if len(labels) > 1:
+            differing.extend(labels)
+    if not differing:
+        return None
+    return (
+        f"Warning: The snapshots in the trending window used different thresholds ({', '.join(differing)}). "
+        "Core counts, high-similarity pairs and drift scores can change although no data view changed."
+    )
+
+
 def _org_report_history_exclusion_note(
     history_exclusion_reason: str | None,
     *,
@@ -6044,6 +6091,10 @@ def _org_report_history_exclusion_note(
         base_note = (
             "Note: Org reports scoped with --filter, --exclude, or --limit are excluded from persistent "
             "trending history."
+        )
+    elif history_exclusion_reason == "incomplete_data_views":
+        base_note = (
+            "Note: Org reports with failed or incomplete data views are excluded from persistent trending history."
         )
     else:
         base_note = "Note: Org reports without full similarity analysis are excluded from persistent trending history."
@@ -6168,6 +6219,9 @@ def _build_org_report_trending_window(
                     "Note: Fewer than 2 org-report snapshots found in persistent cache — trending skipped."
                 ),
             )
+        threshold_note = _org_report_trending_threshold_note(trending) if trending is not None else None
+        if threshold_note is not None:
+            status_print(ConsoleColors.warning(threshold_note))
 
     if saved_snapshot_path is not None:
         preserved_snapshot_paths = _org_report_trending_preserved_snapshot_paths(

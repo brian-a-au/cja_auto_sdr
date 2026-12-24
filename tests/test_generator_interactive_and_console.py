@@ -9,6 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pandas as pd
 import pytest
 
 from cja_auto_sdr import generator
@@ -1558,3 +1559,134 @@ def test_run_org_report_trending_window_excludes_filtered_scope_from_history(tmp
 
     window = discover_snapshots(cache.get_org_report_snapshot_root_dir(), org_id=full_report.org_id)
     assert [snapshot.timestamp for snapshot in window] == [full_report.timestamp]
+
+
+# ---------------------------------------------------------------------------
+# Whole org-report runs with a fake API client and a real cache folder
+# ---------------------------------------------------------------------------
+
+
+class _OrgClient:
+    """Two data views that share 7 of 13 metrics, and any others that a test adds."""
+
+    def __init__(self, failing=()):
+        self.failing = set(failing)
+        self.data_views = {
+            "dv_1": [f"metrics/m{i}" for i in range(10)],
+            "dv_2": [f"metrics/m{i}" for i in range(3, 13)],
+        }
+
+    def getDataViews(self, **_kwargs):
+        return [
+            {"id": dv_id, "name": f"View {dv_id}", "modified": "2026-12-01T00:00:00Z", "owner": {"name": "Alice"}}
+            for dv_id in self.data_views
+        ]
+
+    def getMetrics(self, dv_id, **_kwargs):
+        if dv_id in self.failing:
+            raise RuntimeError("HTTP 503")
+        return pd.DataFrame(
+            [{"id": comp_id, "name": comp_id.split("/")[-1], "type": "int"} for comp_id in self.data_views[dv_id]]
+        )
+
+    def getDimensions(self, _dv_id, **_kwargs):
+        return pd.DataFrame()
+
+
+@pytest.fixture
+def run_real_org_report(tmp_path, capsys):
+    """Run the real analyzer, cache and writers. Returns (stdout, stderr)."""
+
+    def _run(client=None, *, output_format="console", output_path=None, trending_window=None, quiet=False, **options):
+        with (
+            patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", {"org_id": "unit@AdobeOrg"})),
+            patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
+            patch(
+                "cja_auto_sdr.generator.OrgReportCache",
+                side_effect=lambda **kwargs: OrgReportCache(cache_dir=tmp_path / "cache", **kwargs),
+            ),
+        ):
+            mock_cjapy.CJA.return_value = client or _OrgClient()
+            ok, _exceeded = _run_org_report_pair(
+                config_file="config.json",
+                output_format=output_format,
+                output_path=output_path,
+                output_dir=str(tmp_path),
+                org_config=OrgReportConfig(skip_lock=True, cja_per_thread=False, quiet=quiet, **options),
+                quiet=quiet,
+                trending_window=trending_window,
+            )
+        assert ok is True
+        captured = capsys.readouterr()
+        return captured.out, captured.err
+
+    return _run
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ({"overlap_threshold": 0.5}, {"overlap_threshold": 0.8}, "overlap_threshold=0.5, overlap_threshold=0.8"),
+        ({"core_threshold": 0.5}, {"core_threshold": 0.9}, "core_threshold=0.5, core_threshold=0.9"),
+        ({"core_threshold": 0.5}, {"core_min_count": 1}, "core_threshold=0.5, core_min_count=1"),
+        ({}, {}, None),
+        # Above 0.9 the report uses 0.9, and core_min_count replaces core_threshold.
+        ({"overlap_threshold": 0.92}, {"overlap_threshold": 0.95}, None),
+        ({"core_min_count": 2, "core_threshold": 0.5}, {"core_min_count": 2, "core_threshold": 0.9}, None),
+    ],
+)
+def test_trending_warns_once_when_the_thresholds_differ(run_real_org_report, first, second, expected):
+    run_real_org_report(trending_window=5, **first)
+    run_real_org_report(trending_window=5, **first)
+    out, err = run_real_org_report(trending_window=5, output_format="json", output_path="-", **second)
+
+    report = json.loads(out)
+    assert len(report["trending"]["snapshots"]) == 3
+    if expected is None:
+        assert "different thresholds" not in err
+    else:
+        assert err.count("different thresholds") == 1
+        assert f"({expected})" in err
+
+
+def test_trending_threshold_warning_is_hidden_by_quiet(run_real_org_report):
+    run_real_org_report(trending_window=5, quiet=True, core_threshold=0.5)
+    out, err = run_real_org_report(trending_window=5, quiet=True, core_threshold=0.9)
+    assert "different thresholds" not in out + err
+
+
+def test_trending_note_names_a_failed_data_view(run_real_org_report):
+    out, _err = run_real_org_report(_OrgClient(failing={"dv_2"}), trending_window=5)
+    note = next(line for line in out.splitlines() if "persistent trending history" in line)
+    assert "data view" in note
+    assert "failed" in note
+    assert "similarity" not in note
+
+
+@pytest.mark.parametrize(
+    ("baseline", "current", "expected"),
+    [
+        ({}, {"filter_pattern": "dv_1"}, "filter_pattern=None but this run uses filter_pattern=dv_1"),
+        ({"exclude_pattern": "dv_1"}, {}, "exclude_pattern=dv_1 but this run uses exclude_pattern=None"),
+        ({}, {"limit": 1}, "limit=None but this run uses limit=1"),
+        ({"limit": 1}, {}, "limit=1 but this run uses limit=None"),
+        # The same scope, or a limit that cut no data view, needs no warning.
+        ({"filter_pattern": "dv_1"}, {"filter_pattern": "dv_1"}, None),
+        ({}, {"limit": 50}, None),
+        ({"limit": 50}, {"limit": 60}, None),
+    ],
+)
+def test_comparison_warns_when_the_scope_differs(run_real_org_report, tmp_path, baseline, current, expected):
+    baseline_path = tmp_path / "baseline.json"
+    run_real_org_report(output_format="json", output_path=str(baseline_path), **baseline)
+
+    out, err = run_real_org_report(
+        output_format="json", output_path="-", compare_org_report=str(baseline_path), **current
+    )
+
+    json.loads(out)
+    if expected is None:
+        assert "Baseline used" not in err
+    else:
+        assert err.count("Baseline used") == 1
+        assert expected in err

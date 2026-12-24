@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A sampled org report now says so in Markdown, HTML and CSV and with `--org-stats`:** before, only the console, Excel and JSON output named the sample, so a shared file looked like a report on the full organization. The Markdown and HTML output now have the line `Sampled from` with the number of available data views, and `--org-stats` prints the same number. `org_report_summary.csv` has two new columns at the end, `Is Sampled` and `Total Available Data Views`, in every report. Markdown and HTML reports without a sample do not change.
 - **The headers of the period deltas are separated:** in the console output of `--trending-window` with 3 or more snapshots, the column headers ran together, e.g., `Dec 23 → Dec 24Dec 24 → Dec 25`.
 - **The drift advisory counts all data views that drifted:** the message of `drift_activity` never named more than 10 data views, because it counted the entries of the list `top_drift_scores`. It now gives the full number. The list still has the 10 highest scores.
+- **The trending note names the right reason after a failed fetch:** when one data view could not be fetched, `--trending-window` said that the report had no full similarity analysis. The note now says that a report with failed or incomplete data views is left out of the trending history.
+
+### Changed
+
+- **`--trending-window` warns when the snapshots used different thresholds:** another `--core-threshold`, `--core-min-count` or `--overlap-threshold` changes the core counts, the high-similarity pairs and the drift scores, although no data view changed. The run now prints one warning with the values. The scores do not change.
+- **`--compare-org-report` warns when the scope differs:** with another `--filter`, `--exclude` or `--limit` than in the baseline, data views and components are listed as added or removed although they are only out of scope. The comparison now prints a warning, as it does for different thresholds. The comparison itself does not change.
 
 ## [3.17.0] - 2026-12-22
 
