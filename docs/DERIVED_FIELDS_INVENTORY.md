@@ -289,7 +289,7 @@ The inventory translates internal function names to human-readable display names
 Derived field changes are tracked through the standard Metrics/Dimensions diff:
 
 - **Standard diff**: compares `name`, `title`, `description`, `type`, `schemaPath`
-- **Extended diff** (`--extended-fields`): adds `hidden`, `format`, `precision`, `attribution`, `persistence`, `bucketing`, `derivedFieldId`, etc.
+- **Extended diff** (`--extended-fields`): adds `fieldDefinition` (the logic of the derived field), `hidden`, `precision`, `persistenceSetting`, `bucketingSetting`, etc.
 
 ### Example: Tracking Derived Field Changes
 

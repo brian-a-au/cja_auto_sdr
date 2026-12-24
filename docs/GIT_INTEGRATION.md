@@ -281,6 +281,13 @@ sdr-snapshots/
     └── segments.json             # When --include-segments used
 ```
 
+### Files That Stay From Earlier Runs
+
+The tool writes files into the snapshot directory and never removes any. Old files stay in two cases:
+
+- **The data view gets a new name.** The folder name contains the name of the data view, so the next run writes a new folder, e.g., `Production_Analytics_2_dv_12345/`. The old folder `Production_Analytics_dv_12345/` stays in the repository and gets no more updates. The commit shows the files as new, so `git diff` does not show what changed. To keep the history together, rename the folder before the next run and commit it: `git mv Production_Analytics_dv_12345 Production_Analytics_2_dv_12345`.
+- **A run leaves out an inventory flag.** After a run without `--include-calculated`, the old `calculated-metrics.json` stays as it was. The same is true for `--include-segments` and `segments.json`. The file `metadata.json` of that run does not mention the inventory. Use the same flags in every run, or delete the old file with `git rm`.
+
 ### Viewing Inventory Changes
 
 ```bash

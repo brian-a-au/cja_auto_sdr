@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A period that is too long or not a number no longer ends in a traceback:** `--keep-since 1000000d`, `--keep-since ²` and the same values for `--org-report-keep-since` now stop with `Invalid --keep-since value` (or `Invalid --org-report-keep-since value`) and exit code 1 before anything is fetched or deleted. Before, a diff with `--auto-snapshot` failed after it saved the snapshot, and `--prune-snapshots` with `--keep-last` could delete files first and then fail without listing them.
 - **Metadata changes in the short diff outputs:** when only the name, the owner or the description of a data view changed, the PR comment and the output of `--group-by-field` said that nothing changed, and the GitHub step summary did not mention the change. All three now show the `Metadata changes: N` line that the console, Markdown and HTML outputs already have. The exit code does not change.
 
+### Documentation
+
+- **`--extended-fields`:** [`docs/DIFF_COMPARISON.md`](docs/DIFF_COMPARISON.md) listed fields that the tool does not request from CJA, e.g., `attribution`, `format` and `lookbackWindow`. It now lists the fields that are really compared, the names that have no effect, and the settings that are saved but not compared, e.g., `attributionSetting` and `noValueOptionsSetting`. The comparison itself does not change.
+- **Git snapshots:** [`docs/GIT_INTEGRATION.md`](docs/GIT_INTEGRATION.md) now explains which old files stay in the repository after a data view gets a new name or a run leaves out an inventory flag.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

@@ -326,7 +326,7 @@ Drill into individual data view resources. These commands let you inspect a sing
 | `--show-only TYPES` | Filter by change type: added, removed, modified, unchanged (comma-separated) | All types |
 | `--metrics-only` | Only compare metrics (exclude dimensions) | False |
 | `--dimensions-only` | Only compare dimensions (exclude metrics) | False |
-| `--extended-fields` | Include extended fields (attribution, format, bucketing, etc.) | False |
+| `--extended-fields` | Include extended fields (visibility, precision, persistence, bucketing, derived-field logic, etc.). See [Extended Fields](DIFF_COMPARISON.md#extended-fields) | False |
 | `--include-metadata-changes` | Count data view name, owner, and description changes as changes for exit codes and change detection (default: reported but not counted) | False |
 | `--side-by-side` | Show side-by-side comparison view for modified items | False |
 | `--no-color` | Disable ANSI color codes in console output (global) | False |
