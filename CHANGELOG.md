@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--flag-stale` and `--audit-naming` now flag more components:** without `--include-names`, these two options check the component ID, e.g., `metrics/test_orders`. A keyword such as `test`, `old` or `tmp` directly after the `/` was not found, so only IDs such as `metrics/orders_test` were flagged. Both are flagged now. Expect more entries in the stale component list and in the stale patterns of the naming audit, although nothing changed in your organization. With `--include-names`, a name with a keyword after a `/`, e.g., `New/Old`, is flagged too. No exit code or governance check uses these counts.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

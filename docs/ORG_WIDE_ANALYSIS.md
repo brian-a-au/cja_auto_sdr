@@ -871,6 +871,9 @@ cja_auto_sdr --org-report --flag-stale
 # - Date patterns: _20240101, _2024-01-01
 ```
 
+The check reads the component name with `--include-names`, and the component ID without it. In an ID such as
+`metrics/test_orders`, the part after the `/` counts as the start of the name, so this component is flagged.
+
 ### Complete Governance CI/CD Example
 
 **macOS/Linux (bash):**

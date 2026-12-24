@@ -62,8 +62,9 @@ ORG_REPORT_COMPONENT_EXPANSION = "type,sourceFieldType"
 # Pre-compiled regex patterns for stale component detection.
 # Shared by _audit_naming_conventions and _detect_stale_components so that
 # both code paths use the same unified set of keywords.
+# "/" is a left boundary because component IDs look like "metrics/test_orders".
 _STALE_KEYWORDS_RE = re.compile(
-    r"(^|[_\-\s])(test|old|temp|tmp|backup|copy|deprecated|legacy|archive|obsolete|unused)([_\-\s]|$)",
+    r"(^|[/_\-\s])(test|old|temp|tmp|backup|copy|deprecated|legacy|archive|obsolete|unused)([_\-\s]|$)",
     re.IGNORECASE,
 )
 _VERSION_SUFFIX_RE = re.compile(r"[_\-]v\d+$", re.IGNORECASE)

@@ -3592,3 +3592,74 @@ def test_org_report_output_independent_of_hash_seed():
     first = re.sub(r"/tmp\S*|/var/\S*", "", _run_with_hash_seed("1"))
     second = re.sub(r"/tmp\S*|/var/\S*", "", _run_with_hash_seed("2"))
     assert first == second
+
+
+# ===================================================================
+# Component IDs, cached names and failed metadata lookups in a whole run
+# ===================================================================
+
+
+class _FakeOrgClient:
+    """CJA client double that answers with the payload shapes of the real API."""
+
+    def __init__(self, data_views, *, names=None, listing=None, data_view_details=None):
+        self.data_views = data_views
+        self.names = names or {}
+        self.listing = listing or {}
+        self.data_view_details = data_view_details or {}
+        self.data_view_lookups = 0
+
+    def getDataViews(self, **_kwargs):
+        return [
+            {"id": dv_id, "name": f"View {dv_id}", "modified": "2026-12-01T00:00:00Z", **self.listing}
+            for dv_id in self.data_views
+        ]
+
+    def _rows(self, dv_id, *, metrics):
+        return pd.DataFrame(
+            [
+                {
+                    "id": comp_id,
+                    "name": self.names.get(comp_id, comp_id.split("/")[-1]),
+                    "type": "int",
+                    "sourceFieldType": "standard",
+                }
+                for comp_id in self.data_views[dv_id]
+                if comp_id.startswith("metrics/") is metrics
+            ]
+        )
+
+    def getMetrics(self, dv_id, **_kwargs):
+        return self._rows(dv_id, metrics=True)
+
+    def getDimensions(self, dv_id, **_kwargs):
+        return self._rows(dv_id, metrics=False)
+
+    def getDataView(self, dv_id, **_kwargs):
+        self.data_view_lookups += 1
+        details = self.data_view_details.get(dv_id)
+        if details is None:
+            raise RuntimeError("HTTP 503")
+        return details
+
+
+def _run_org(client, logger, *, cache=None, **options):
+    config = OrgReportConfig(skip_lock=True, cja_per_thread=False, quiet=True, **options)
+    return OrgComponentAnalyzer(client, config, logger, org_id="unit@AdobeOrg", cache=cache).run_analysis()
+
+
+class TestStaleKeywordsInComponentIds:
+    """Without --include-names, the stale check reads IDs such as ``metrics/test_orders``."""
+
+    STALE_IDS = ("metrics/orders_test", "metrics/test_orders", "variables/old_page", "variables/page_tmp")
+    OTHER_IDS = ("metrics/contest_entries", "metrics/latest_orders", "variables/x.archive.id")
+
+    @pytest.mark.parametrize("include_names", [False, True])
+    def test_keyword_at_the_start_of_the_name_is_flagged(self, logger, include_names):
+        client = _FakeOrgClient({"dv_1": [*self.STALE_IDS, *self.OTHER_IDS]})
+
+        result = _run_org(client, logger, flag_stale=True, audit_naming=True, include_names=include_names)
+
+        assert sorted(entry["component_id"] for entry in result.stale_components) == sorted(self.STALE_IDS)
+        audited = [entry["component_id"] for entry in result.naming_audit["stale_patterns"]]
+        assert sorted(audited) == sorted(self.STALE_IDS)
