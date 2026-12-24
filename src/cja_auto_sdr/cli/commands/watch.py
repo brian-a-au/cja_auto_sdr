@@ -12,7 +12,6 @@ import logging
 import os
 import signal
 import sys
-import threading
 import time
 from typing import Any
 
@@ -23,10 +22,34 @@ from cja_auto_sdr.output.watch_event import ErrorEvent, serialize_event
 from cja_auto_sdr.pipeline.watch import WatchCycleRunner
 
 _logger = logging.getLogger(__name__)
+# Longest pause between two checks of the stop flag, in seconds.
+_STOP_POLL_SECONDS = 0.2
+
+
+class _StopFlag:
+    """A flag that a signal handler can set at any moment.
+
+    ``threading.Event`` is not safe here: ``set()`` takes the lock that ``wait()`` holds for a
+    moment, so a signal in that moment stopped the process forever.
+    """
+
+    def __init__(self) -> None:
+        self._is_set = False
+
+    def is_set(self) -> bool:
+        return self._is_set
+
+    def set(self) -> None:
+        self._is_set = True
+
+    def clear(self) -> None:
+        self._is_set = False
+
+
 # Module-level mutable state below (`_stop_requested`, `_stop_reason_holder`,
 # `_previous_handlers`) is reset between tests by an autouse fixture in
 # `tests/conftest.py::reset_watch_module_state` — keep names in sync if renaming.
-_stop_requested = threading.Event()
+_stop_requested = _StopFlag()
 # Module-scope holder for the signal reason. Mutated by the signal handler closure
 # inside `_install_signal_handlers`; read by `run_watch` after the loop exits.
 _stop_reason_holder: dict[str, str] = {}
@@ -103,13 +126,13 @@ class _LoggingEmitter:
 
 
 def _sleep_with_stop(seconds: int) -> None:
-    """Sleep up to *seconds* but wake immediately on _stop_requested."""
+    """Sleep up to *seconds*, but return soon after _stop_requested is set."""
     deadline = time.monotonic() + seconds
     while not _stop_requested.is_set():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
-        _stop_requested.wait(timeout=min(remaining, 1.0))
+        time.sleep(min(remaining, _STOP_POLL_SECONDS))
 
 
 class _NullCja:
