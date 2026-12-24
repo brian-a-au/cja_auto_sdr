@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A `logs` folder that cannot be written no longer stops the run:** the tool now prints one warning and logs to the console only, as it already did when it could not create the folder. A data view ID with a `/` or another special character no longer breaks the name of the log file.
 - **The log file is always UTF-8:** on a system with another default encoding, e.g. Windows with Python 3.14 or earlier, log lines with a check mark or a name in another script were missing from the file, and a traceback was printed for each one.
+- **`--profile-add` for a profile that exists no longer ends in a traceback without a terminal:** it prints `Aborted.`, keeps the profile and exits 1.
 
 ## [3.17.0] - 2026-12-22
 
