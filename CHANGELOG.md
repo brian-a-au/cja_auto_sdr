@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Conditions missing from derived field summaries:** the derived field inventory did not know the operators "starts with", "ends with" and "not" by the names that CJA sends. Such a condition was missing from `logic_summary` with no sign of it, and it was not counted in `operator_count` and `complexity_score`. The count also left out `streq`, `strne`, `ge` and `le`. These conditions are now shown and counted, e.g., `NOT (pageURL exists)`. When a group holds a condition that the summary cannot describe, the summary now says so with `+1 more`. Scores rise for the affected fields. Only the output of `--include-derived` changes, and snapshots do not hold it.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

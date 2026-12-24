@@ -654,16 +654,28 @@ class DerivedFieldInventoryBuilder:
                     count += nested_count
                     max_depth = max(max_depth, nested_depth)
 
-        # Comparison operators
+        # A negation counts itself and the predicate that it wraps
+        elif func == "not":
+            nested_count, max_depth = self._count_predicate_operators(pred.get("pred", {}), depth)
+            count += 1 + nested_count
+
+        # Comparison operators (keep in line with _describe_predicate)
         elif func in (
             "eq",
             "ne",
+            "streq",
+            "strne",
             "gt",
             "lt",
             "gte",
+            "ge",
             "lte",
+            "le",
             "isset",
             "contains",
+            # CJA sends the names with a hyphen
+            "starts-with",
+            "ends-with",
             "starts_with",
             "ends_with",
             "regex_match",
@@ -1170,12 +1182,12 @@ class DerivedFieldInventoryBuilder:
             value = get_value()
             if field and value:
                 return f'{field} contains "{value}"'
-        elif func == "starts_with":
+        elif func in ("starts-with", "starts_with"):
             field = get_field()
             value = get_value()
             if field and value:
                 return f'{field} starts "{value}"'
-        elif func == "ends_with":
+        elif func in ("ends-with", "ends_with"):
             field = get_field()
             value = get_value()
             if field and value:
@@ -1200,8 +1212,18 @@ class DerivedFieldInventoryBuilder:
                 parts = [p for p in parts if p]
                 if parts:
                     joiner = " AND " if func == "and" else " OR "
-                    suffix = f"{joiner}+{len(preds) - 3} more" if len(preds) > 3 else ""
+                    # Count the parts past the third one and the parts that have no text
+                    hidden = len(preds) - len(parts)
+                    suffix = f"{joiner}+{hidden} more" if hidden else ""
                     return joiner.join(parts) + suffix
+                # A group inside a group stays empty here, so that the outer group counts it
+                if max_depth > 1:
+                    return f"{len(preds)} condition{'s' if len(preds) != 1 else ''}"
+
+        elif func == "not":
+            negated = self._describe_predicate(pred.get("pred", {}), max_depth, label_map, match_field)
+            if negated:
+                return f"NOT ({negated})"
 
         # Handle "true" predicate (default/catch-all)
         elif func == "true":

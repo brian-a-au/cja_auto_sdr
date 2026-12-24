@@ -650,6 +650,49 @@ class TestDescribePredicate:
         result = b._describe_predicate({"func": "or", "preds": "bad"})
         assert result == ""
 
+    @pytest.mark.parametrize("func", ["starts-with", "starts_with"])
+    def test_starts_with_spellings(self, b, func):
+        """CJA sends the name with a hyphen. The underscore form stays valid."""
+        pred = {"func": func, "field": "1", "val": "https"}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == 'url starts "https"'
+
+    @pytest.mark.parametrize("func", ["ends-with", "ends_with"])
+    def test_ends_with_spellings(self, b, func):
+        pred = {"func": func, "field": "1", "val": ".html"}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == 'url ends ".html"'
+
+    def test_not_wraps_its_predicate(self, b):
+        pred = {"func": "not", "pred": {"func": "isset", "field": "1"}}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == "NOT (url exists)"
+
+    def test_not_does_not_use_up_the_depth_of_a_group(self, b):
+        negated = {"func": "not", "pred": {"func": "contains", "val": "/beta/"}}
+        group = {"func": "and", "preds": [negated, {"func": "isset"}]}
+        result = b._describe_predicate(group, match_field="url")
+        assert result == 'NOT (url contains "/beta/") AND url exists'
+        negated_group = {"func": "not", "pred": {"func": "or", "preds": [{"func": "isset"}, {"func": "eq", "val": 1}]}}
+        assert b._describe_predicate(negated_group, match_field="url") == "NOT (url exists OR url=1)"
+
+    @pytest.mark.parametrize("pred", [None, "bad", {}, {"func": "is_visitors_first"}])
+    def test_not_without_readable_predicate_returns_empty(self, b, pred):
+        assert b._describe_predicate({"func": "not", "pred": pred}) == ""
+
+    def test_group_counts_the_parts_that_have_no_text(self, b):
+        """A part with no text is counted, so the summary does not look complete."""
+        known = {"func": "streq", "val": "a"}
+        unknown = {"func": "is_visitors_first", "lookback": 5}
+        nested = {"func": "and", "preds": [known, known]}
+
+        def describe(func, *preds):
+            return b._describe_predicate({"func": func, "preds": list(preds)}, match_field="url")
+
+        assert describe("or", known, unknown) == 'url="a" OR +1 more'
+        assert describe("and", nested, known) == 'url="a" AND +1 more'
+        assert describe("or", unknown, known, unknown, known) == 'url="a" OR +3 more'
+        assert describe("or", unknown) == "1 condition"
+        assert describe("and", nested, nested) == "2 conditions"
+        assert describe("and") == ""
+
     def test_unknown_func_returns_empty(self, b):
         result = b._describe_predicate({"func": "unknown_op", "val": "x"})
         assert result == ""
@@ -1076,6 +1119,36 @@ class TestCountPredicateOperatorsNonDict:
         count, depth = builder._count_predicate_operators([1, 2, 3])
         assert count == 0
         assert depth == 0
+
+
+class TestCountPredicateOperators:
+    """Every operator that CJA sends counts once."""
+
+    @pytest.mark.parametrize(
+        "func",
+        ["starts-with", "ends-with", "starts_with", "ends_with", "streq", "strne", "ge", "le", "gte", "lte", "contains"],
+    )
+    def test_comparison_counts_once(self, func):
+        assert _builder()._count_predicate_operators({"func": func, "field": "1", "val": "x"}) == (1, 0)
+
+    def test_not_counts_itself_and_its_predicate(self):
+        group = {"func": "or", "preds": [{"func": "streq", "val": "a"}, {"func": "ends-with", "val": "b"}]}
+        count = _builder()._count_predicate_operators
+        assert count({"func": "not", "pred": {"func": "isset"}}) == (2, 0)
+        assert count({"func": "not", "pred": group}) == (4, 1)
+        assert count({"func": "not", "pred": "bad"}) == (1, 0)
+
+    def test_every_operator_with_text_is_counted(self):
+        """The counter and the describer must know the same operators."""
+        builder = _builder()
+        names = (
+            "eq streq ne strne gt gte ge lt lte le contains starts-with starts_with ends-with ends_with "
+            "isset regex_match true"
+        ).split()
+        for func in names:
+            pred = {"func": func, "field": "1", "val": "x"}
+            assert builder._describe_predicate(pred), func
+            assert builder._count_predicate_operators(pred) == (1, 0), func
 
 
 # ==================== _get_field_short_name() empty field_id ====================
@@ -1569,3 +1642,39 @@ class TestLogicSummaryMatchClassifyRuleNames:
         parsed = builder._parse_definition(functions)
         summary = builder._generate_logic_summary(functions, parsed, "Test")
         assert "lookup" in summary.lower() or "classify" in summary.lower()
+
+
+# ==================== Case When with the operator names that CJA sends ====================
+
+
+def test_case_when_shows_and_counts_every_condition():
+    """A rule with "starts with", "ends with" or a negation keeps all its conditions."""
+    field = _build_one(
+        [
+            {"func": "raw-field", "id": "web.pageURL", "label": "1"},
+            {
+                "func": "match",
+                "field": "1",
+                "branches": [
+                    {
+                        "pred": {
+                            "func": "or",
+                            "preds": [
+                                {"func": "contains", "field": "1", "val": "/beta/"},
+                                {"func": "starts-with", "field": "1", "val": "app"},
+                            ],
+                        },
+                        "map-to": "Test page",
+                    },
+                    {"pred": {"func": "not", "pred": {"func": "isset"}}, "map-to": "Missing"},
+                    {"pred": {"func": "true"}, "map-to": "Other"},
+                ],
+            },
+        ],
+    )
+    assert field.logic_summary == (
+        'Case When (3): pageURL contains "/beta/" OR pageURL starts "app"→"Test page"; '
+        'NOT (pageURL exists)→"Missing"; default→"Other"'
+    )
+    # Three branches, plus or/contains/starts-with, plus not/isset, plus true.
+    assert field.operator_count == 9

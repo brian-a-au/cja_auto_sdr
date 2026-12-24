@@ -67,6 +67,8 @@ Shows example condition→value pairs and default values:
 - `'Case When: channel="email"→"Email"; channel="paid"→"Paid"; ..., else: "Other"'`
 - `'Case When (12): eVar1 contains "promo"→"Promotion"; eVar1 starts "aff"→"Affiliate"; ...'`
 
+A negated condition is shown as `NOT (pageURL exists)`. When an "and" or "or" group has more than three conditions, or a condition that the summary cannot describe, it ends with a count: `'pageURL="a" OR +1 more'`. When none of its conditions can be described, only the count is shown, e.g., `2 conditions`.
+
 ### Lookup Fields
 Shows the key-to-value mapping and dataset:
 - `'Lookup: productId → productName from products_lookup'`
