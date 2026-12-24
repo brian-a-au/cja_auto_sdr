@@ -2647,3 +2647,21 @@ def test_quality_report_does_not_need_the_filtered_out_family(tmp_path, family):
 
     assert result.success, result.error_message
     assert result.dq_issues
+
+
+def test_csv_size_leaves_out_files_of_an_earlier_run(tmp_path):
+    """The CSV folder keeps files of an earlier run; the reported size covers this run only."""
+    full = _run_family_scoped_quality(tmp_path / "reused", output_format="csv")
+    again = _run_family_scoped_quality(tmp_path / "reused", dimensions_only=True, output_format="csv")
+    clean = _run_family_scoped_quality(tmp_path / "clean", dimensions_only=True, output_format="csv")
+
+    assert full.success
+    assert again.success
+    assert clean.success
+    folder = Path(again.output_file)
+    listed = json.loads((folder / "_manifest.json").read_text(encoding="utf-8"))["files"]
+    assert len(list(folder.iterdir())) > len(listed) + 1
+    assert again.file_size_bytes == sum(
+        (folder / name).stat().st_size for name in ["_manifest.json", *(entry["name"] for entry in listed)]
+    )
+    assert abs(again.file_size_bytes - clean.file_size_bytes) < 50

@@ -4556,18 +4556,18 @@ def process_single_dataview(
 
             duration = time.perf_counter() - start_time
 
+            from cja_auto_sdr.output.csv_staging import csv_bundle_size
+
             # Calculate total file size
             total_size = 0
             for file_path in output_files:
                 try:
                     if os.path.isdir(file_path):
-                        # For CSV directories, sum all files
-                        for root, _dirs, files in os.walk(file_path):
-                            for f in files:
-                                total_size += os.path.getsize(os.path.join(root, f))
+                        # A CSV folder can still hold files of an earlier run, so count this bundle only.
+                        total_size += csv_bundle_size(file_path)
                     else:
                         total_size += os.path.getsize(file_path)
-                except OSError:
+                except (OSError, ValueError, KeyError):
                     # A file whose size cannot be read is left out of the total. The
                     # total size is only shown to the user and must not fail the run.
                     pass
