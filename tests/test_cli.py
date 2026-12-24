@@ -3518,7 +3518,9 @@ class TestEmitOutputPager:
             _emit_output(long_text, None, False)
 
         mock_popen.assert_called_once_with(["less", "-R"], stdin=subprocess.PIPE)
-        mock_proc.communicate.assert_called_once_with(long_text.rstrip("\n").encode("utf-8"), timeout=300)
+        # No timeout: the reader decides how long the pager stays open.
+        mock_proc.communicate.assert_called_once_with(long_text.rstrip("\n").encode("utf-8"))
+        mock_proc.kill.assert_not_called()
 
     def test_no_pager_when_output_fits_terminal(self):
         """Test that _emit_output prints normally when output fits in terminal"""

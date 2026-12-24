@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from unittest.mock import MagicMock, Mock, patch
 
 import pandas as pd
@@ -35,6 +36,7 @@ from cja_auto_sdr.core.exceptions import APIError, ConfigurationError
 from cja_auto_sdr.generator import (
     _apply_discovery_filters_and_sort,
     _emit_output,
+    _emit_output_or_exit,
     _extract_connections_list,
     _extract_owner_name,
     _is_missing_sort_value,
@@ -385,24 +387,48 @@ class TestEmitOutput:
         _emit_output("line1\nline2\nline3", None, False)
         # Should not raise
 
-    @patch("subprocess.Popen")
-    @patch("shutil.which", return_value="/usr/bin/less")
-    @patch("os.get_terminal_size")
-    @patch("sys.stdout")
-    def test_pager_timeout_expired_line_8438(self, mock_stdout, mock_term_size, _mock_which, mock_popen, capsys):
-        """Line 8438: pager subprocess.TimeoutExpired → proc.kill()."""
-        mock_stdout.isatty.return_value = True
-        mock_term_size.return_value = MagicMock(lines=2)
+    @pytest.mark.skipif(sys.platform == "win32", reason="uses a POSIX shell command as the pager")
+    def test_pager_that_stays_open_is_not_stopped(self, tmp_path, capsys):
+        """The run waits for the pager without a time limit, and the text is not printed a second time."""
+        paged = tmp_path / "paged.txt"
+        pager = tmp_path / "pager.sh"
+        pager.write_text(f"#!/bin/sh\nsleep 1\ncat > '{paged}'\n", encoding="utf-8")
+        pager.chmod(0o755)
+        real_popen = subprocess.Popen
 
-        mock_proc = MagicMock()
-        mock_proc.communicate.side_effect = subprocess.TimeoutExpired("less", 300)
-        mock_popen.return_value = mock_proc
+        class _ShortLimitPopen(real_popen):
+            """Shorten any time limit, so that a limit of minutes shows in a test of one second."""
 
-        # Multi-line output exceeding term_height (2 lines, output has 5)
-        long_text = "\n".join(f"line {i}" for i in range(5))
-        _emit_output(long_text, None, False)
+            def communicate(self, input=None, timeout=None):
+                return super().communicate(input, None if timeout is None else 0.1)
 
-        mock_proc.kill.assert_called_once()
+        long_text = "\n".join(f"line {i}" for i in range(50))
+        with (
+            patch("subprocess.Popen", _ShortLimitPopen),
+            patch("os.get_terminal_size", return_value=os.terminal_size((80, 10))),
+            patch.dict(os.environ, {"PAGER": str(pager)}),
+            patch.object(sys.stdout, "isatty", return_value=True),
+        ):
+            _emit_output(long_text, None, False)
+
+        assert paged.read_text(encoding="utf-8") == long_text
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize("output_file", [None, "-"])
+    @pytest.mark.parametrize("text", ["short", "x" * 2_000_000])
+    def test_closed_pipe_stops_quietly_with_exit_1(self, monkeypatch, capsys, output_file, text):
+        """A reader such as ``head`` that closes the pipe ends the run with exit 1 and no message."""
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        with open(write_end, "w", encoding="utf-8") as closed_pipe:
+            monkeypatch.setattr(sys, "stdout", closed_pipe)
+            with pytest.raises(SystemExit) as exc_info:
+                _emit_output_or_exit(text, output_file, output_file == "-")
+            # What is still in the buffer must not raise when the interpreter closes stdout.
+            closed_pipe.flush()
+            monkeypatch.undo()
+        assert exc_info.value.code == 1
+        assert capsys.readouterr().err == ""
 
     def test_emit_to_file(self, tmp_path):
         """Normal path: write to file."""

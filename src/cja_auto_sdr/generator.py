@@ -5322,6 +5322,21 @@ def _emit_output_or_exit(data: str, output_file: str | None, is_stdout: bool) ->
         _exit_error(f"Failed to write output to '{output_file}': {e}")
 
 
+def _print_to_stdout(text: str) -> None:
+    """Print *text*, and exit 1 with no message when the reader has closed the pipe."""
+    try:
+        print(text)
+        # Without the flush, a short text would only fail when the interpreter exits.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader, e.g. ``head``, wants no more output. Point stdout at the null device,
+        # so that the text still in the buffer raises no second error at exit.
+        null_device = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null_device, sys.stdout.fileno())
+        os.close(null_device)
+        raise SystemExit(1) from None
+
+
 def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
     """Emit output data to a file, stdout pipe, or the console.
 
@@ -5365,14 +5380,14 @@ def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
                             launch_cmd,
                             stdin=subprocess.PIPE,
                         )
-                        proc.communicate(text.encode("utf-8"), timeout=300)
+                        # No timeout: the reader decides when to quit, and a killed pager
+                        # leaves the terminal without echo.
+                        proc.communicate(text.encode("utf-8"))
                         return
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
                     except OSError:
                         pass
-                    # pager unavailable or timed out — fall through to plain print
-        print(text)
+                    # pager unavailable — fall through to plain print
+        _print_to_stdout(text)
 
 
 # ==================== SHARED OUTPUT FORMATTERS ====================

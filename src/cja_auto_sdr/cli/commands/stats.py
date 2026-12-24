@@ -457,7 +457,7 @@ def show_stats(
                 allow_nan=False,
             )
             if is_stdout or not output_file:
-                print(output_data)
+                generator._print_to_stdout(output_data)
             else:
                 generator._emit_output_or_exit(output_data, output_file, is_stdout)
         elif output_format == "csv":
@@ -474,7 +474,7 @@ def show_stats(
                 )
             output_data = "\n".join(lines)
             if is_stdout or not output_file:
-                print(output_data)
+                generator._print_to_stdout(output_data)
             else:
                 generator._emit_output_or_exit(output_data, output_file, is_stdout)
         else:

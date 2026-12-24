@@ -90,7 +90,7 @@ uv run cja_auto_sdr --sample-config
 | Exit Code | Meaning | Common Causes |
 |-----------|---------|---------------|
 | `0` | Success | Command completed successfully (diff: no changes found) |
-| `1` | General Error | Configuration errors, missing arguments, validation failures |
+| `1` | General Error | Configuration errors, missing arguments, validation failures. Also when the reader of a list closes the pipe early, e.g., `cja_auto_sdr --list-dataviews \| head`. This case prints no message |
 | `2` | Policy Threshold Exceeded or Invalid Usage | Diff changes found, quality gate failed (`--fail-on-quality`), org governance threshold failed (`--fail-on-threshold`), or invalid command-line usage (unknown or malformed option) |
 | `3` | Diff: Threshold Exceeded | Changes exceeded `--warn-threshold` percentage |
 

@@ -10,6 +10,7 @@ Tests for:
 
 import json
 import os
+import subprocess
 import sys
 from io import StringIO
 from unittest.mock import MagicMock, patch
@@ -223,6 +224,28 @@ class TestShowStatsFunction:
         lines = output.strip().split("\n")
         assert lines[0] == "id,name,owner,metrics,dimensions,total_components"
         assert len(lines) == 2  # Header + 1 data row
+
+    @pytest.mark.parametrize("output_format", ["json", "csv"])
+    @patch("cja_auto_sdr.generator.cjapy")
+    def test_show_stats_closed_pipe_stops_quietly(self, mock_cjapy, output_format, monkeypatch, capsys):
+        """A reader that closes the pipe gets no 'Failed to get stats' error."""
+        mock_cja = mock_cjapy.CJA.return_value
+        mock_cja.getDataView.return_value = {"id": "dv_a", "name": "A", "owner": {"name": "Jane"}}
+        mock_cja.getMetrics.return_value = [{"id": "m1"}]
+        mock_cja.getDimensions.return_value = [{"id": "d1"}]
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        with (
+            open(write_end, "w", encoding="utf-8") as closed_pipe,
+            patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
+        ):
+            monkeypatch.setattr(sys, "stdout", closed_pipe)
+            with pytest.raises(SystemExit) as exc_info:
+                show_stats(["dv_a"], output_format=output_format, output_file="-", quiet=True)
+            closed_pipe.flush()
+            monkeypatch.undo()
+        assert exc_info.value.code == 1
+        assert capsys.readouterr().err == ""
 
     @pytest.mark.parametrize("output_format", ["json", "csv", "table"])
     @pytest.mark.parametrize(
@@ -458,6 +481,33 @@ class TestListDataviewsFunction:
         output = capsys.readouterr().out
         assert "Data View: View 1 (dv_1)" in output
         assert ("Processing 1 data view(s)..." in output) is not quiet
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="a closed pipe reports another error on Windows")
+    @pytest.mark.parametrize("row_count", [1, 900])
+    def test_list_dataviews_closed_pipe_prints_no_error(self, row_count):
+        """``--list-dataviews --format json | head`` ends with exit 1 and an empty stderr."""
+        code = (
+            "import sys\n"
+            "from unittest.mock import patch\n"
+            "from cja_auto_sdr import generator\n"
+            "with patch.object(generator, 'cjapy') as api, "
+            "patch.object(generator, 'configure_cjapy', return_value=(True, 'mock', None)):\n"
+            f"    rows = [{{'id': f'dv_{{i}}', 'name': f'View {{i}}'}} for i in range({row_count})]\n"
+            "    api.CJA.return_value.getDataViews.return_value = rows\n"
+            "    sys.stdin.read()\n"
+            "    sys.argv = ['cja_auto_sdr', '--list-dataviews', '--format', 'json']\n"
+            "    generator.main()\n"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        # Close the reading end first, then let the process go on.
+        process.stdout.close()
+        process.stdin.close()
+        stderr = process.stderr.read().decode()
+        process.stderr.close()
+        assert process.wait(timeout=60) == 1
+        assert stderr == ""
 
     @patch("cja_auto_sdr.generator.cjapy")
     def test_run_list_command_quiet_suppresses_banner(self, mock_cjapy):

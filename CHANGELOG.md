@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Discovery filters and nested values:** `--filter` and `--exclude` also matched the JSON key names of nested data, so `--list-datasets --exclude id` returned no rows, and `^` and `$` did not work on a dataset name. The filters now look only at the values, one at a time.
 - **`--list-datasets --quiet`:** the line `Processing N data view(s)...` is no longer printed with `--quiet`.
 - **Unknown `--sort` field:** a field that the output does not have was ignored without notice. The tool now prints a warning on stderr that lists the fields. The exit code does not change. The help no longer names `dataview_count`, a field that only one fallback list has.
+- **Long output in the pager:** the tool stopped the pager after five minutes, printed the full text again, and could leave the terminal without echo. The pager now stays open until you quit it.
+- **A closed pipe:** `--list-dataviews --format json | head` printed `Failed to write output to 'None'`, and a short output printed a Python message and exited 120. The discovery, inspection, snapshot list and `--stats` output now stop with no message when the reader closes the pipe. The exit code is 1, because not all of the output was read.
 
 ## [3.17.0] - 2026-12-22
 
