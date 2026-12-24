@@ -486,7 +486,7 @@ Page IDs are tracked in `.notion_pages.json` so re-runs update the existing page
 
 **SDR Registry database pattern (v3.8.0):**
 
-The registry database maintains one row per data view in a "CJA SDR Registry" Notion database, keyed by Data View ID. It has 14 properties covering counts, data quality, timezone, currency, and a link to the detail page.
+The registry database maintains one row per data view in a "CJA SDR Registry" Notion database, keyed by Data View ID. It has 14 properties, which include counts, data quality and a link to the detail page. The Currency and Timezone columns are always empty.
 
 ```bash
 # One-time: create the registry database on your first publish

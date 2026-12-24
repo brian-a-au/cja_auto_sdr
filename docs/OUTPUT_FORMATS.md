@@ -541,8 +541,8 @@ When `NOTION_DATABASE_ID` is set (or `--notion-database-id` is passed), every `-
 | Last Updated | Date | Timestamp of the most recent upsert |
 | Tool Version | Text | `cja-auto-sdr` version that wrote the row |
 | Captured At | Date | When the data was captured from the CJA API |
-| Currency | Text | Data view currency setting |
-| Timezone | Text | Data view timezone setting |
+| Currency | Text | Always empty. The tool does not read the currency setting of a data view |
+| Timezone | Text | Always empty. The tool does not read the timezone setting of a data view |
 | Metrics Count | Number | Total metrics in the data view |
 | Dimensions Count | Number | Total dimensions in the data view |
 | Segments Count | Number | Total segments scoped to the data view |
