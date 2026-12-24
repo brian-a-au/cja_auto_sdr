@@ -8,6 +8,7 @@ import argparse
 import os
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -665,6 +666,10 @@ def _run_batch_mode(
     }
 
 
+def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> int | str:
+    return "unavailable" if statuses.get(inv_type) == "failed" else count
+
+
 def _print_single_mode_inventory_summary(
     result: Any,
     *,
@@ -678,21 +683,24 @@ def _print_single_mode_inventory_summary(
     if not (include_segments or include_calculated or include_derived):
         return
 
+    # A failed inventory is unknown, not empty, so it must not read as a count of 0.
+    statuses = getattr(result, "inventory_statuses", None) or {}
+
     inv_parts: list[str] = []
     inv_order = inventory_order or ["segments", "calculated", "derived"]
     for inv_type in inv_order:
         if inv_type == "segments" and include_segments:
-            seg_str = f"Segments: {result.segments_count}"
+            seg_str = f"Segments: {_inventory_count(statuses, inv_type, result.segments_count)}"
             if result.segments_high_complexity > 0:
                 seg_str += f" ({result.segments_high_complexity} high-complexity)"
             inv_parts.append(seg_str)
         elif inv_type == "calculated" and include_calculated:
-            calc_str = f"Calculated Metrics: {result.calculated_metrics_count}"
+            calc_str = f"Calculated Metrics: {_inventory_count(statuses, inv_type, result.calculated_metrics_count)}"
             if result.calculated_metrics_high_complexity > 0:
                 calc_str += f" ({result.calculated_metrics_high_complexity} high-complexity)"
             inv_parts.append(calc_str)
         elif inv_type == "derived" and include_derived:
-            derived_str = f"Derived Fields: {result.derived_fields_count}"
+            derived_str = f"Derived Fields: {_inventory_count(statuses, inv_type, result.derived_fields_count)}"
             if result.derived_fields_high_complexity > 0:
                 derived_str += f" ({result.derived_fields_high_complexity} high-complexity)"
             inv_parts.append(derived_str)

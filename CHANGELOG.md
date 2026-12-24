@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--push-to-notion` with a file that is not UTF-8 text, e.g. an Excel file, now prints an error line** and exits 1. Before, it ended in a traceback.
 - **`--dry-run` counts every accessible data view:** in an organization with more than 100 data views it said `Found 100 accessible data view(s)`. The check of each data view was already right.
 - **Two more file errors now end in an error line instead of a traceback:** `--inventory-summary` with a file that cannot be written, and `--git-commit` with a snapshot folder that cannot be written. The exit code stays 1. The other data views of the summary still run, and the run summary now lists the SDR that was written before the Git step failed.
+- **The console no longer shows a failed inventory as a count of 0:** after an SDR run it now says e.g. `Segments: unavailable`, as the file and the run summary already did.
 
 ## [3.17.0] - 2026-12-22
 
