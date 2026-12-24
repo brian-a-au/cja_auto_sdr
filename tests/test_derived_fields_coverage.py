@@ -1759,9 +1759,7 @@ class TestCjaFunctionKeys:
         return {"func": "regex-replace", "field": "1", "case-sensitive": False, **keys}
 
     def test_regex_replace(self):
-        assert self._summary(self._regex(regex="^/old/", **{"output-format": "/new/"})) == (
-            'Regex: /^/old// → "/new/"'
-        )
+        assert self._summary(self._regex(regex="^/old/", **{"output-format": "/new/"})) == ('Regex: /^/old// → "/new/"')
         assert self._summary(self._regex(regex="^/old/", **{"output-format": ""})) == "Regex: remove /^/old//"
 
     def test_regex_replace_counts_in_the_score(self):
