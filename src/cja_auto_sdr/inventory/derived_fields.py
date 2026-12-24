@@ -1469,21 +1469,34 @@ class DerivedFieldInventoryBuilder:
 
     def _describe_math_logic(self, functions: list[dict[str, Any]], parsed: dict[str, Any]) -> str:
         """Generate detailed description of math operations."""
+        operators = {"divide": "/", "multiply": "x", "add": "+", "subtract": "-"}
         schema_fields = parsed.get("schema_fields", [])
         field_names = [self._get_field_short_name(f) for f in schema_fields[:2]]
 
         for func_obj in self._iter_function_dicts(functions):
-            func = func_obj.get("func", "")
-            if func == "divide" and len(field_names) >= 2:
-                return f"Math: {field_names[0]} / {field_names[1]}"
-            if func == "multiply" and len(field_names) >= 2:
-                return f"Math: {field_names[0]} x {field_names[1]}"
-            if func == "add" and len(field_names) >= 2:
-                return f"Math: {field_names[0]} + {field_names[1]}"
-            if func == "subtract" and len(field_names) >= 2:
-                return f"Math: {field_names[0]} - {field_names[1]}"
+            operator = operators.get(self._normalize_func_name(func_obj.get("func", "")))
+            if not operator:
+                continue
+            operands = func_obj.get("fields")
+            if isinstance(operands, list) and len(operands) >= 2:
+                names = [self._math_operand_name(functions, operand) for operand in operands]
+                # Naming only some operands, or other fields, would misstate the formula
+                if not all(names):
+                    continue
+                if len(names) > 3:
+                    names = [*names[:3], f"{len(names) - 3} more"]
+                return f"Math: {f' {operator} '.join(names)}"
+            if len(field_names) >= 2:
+                return f"Math: {field_names[0]} {operator} {field_names[1]}"
 
         return ""
+
+    def _math_operand_name(self, functions: list[dict[str, Any]], operand: Any) -> str:
+        """Return the name of one entry of a math function's ``fields``: an input or a plain number."""
+        name = self._resolve_input_name(functions, operand)
+        if not name and isinstance(operand, (int, float)) and not isinstance(operand, bool):
+            return str(operand)
+        return name
 
     def _input_field_name(self, func_obj: dict[str, Any]) -> Any:
         """Return a function's input field: the first arg's short name, else its ``field`` label."""

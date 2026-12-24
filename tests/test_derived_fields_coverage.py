@@ -1484,6 +1484,30 @@ class TestDescribeMathLogic:
         )
         assert result == "Math: total - discount"
 
+    RAW = [
+        {"func": "raw-field", "id": "commerce.orders", "label": "o"},
+        {"func": "raw-field", "id": "web.visits", "label": "v"},
+        {"func": "raw-field", "id": "web.hits", "label": "h"},
+    ]
+
+    @pytest.mark.parametrize(
+        ("func", "fields", "expected"),
+        [
+            ("divide", ["v", "o"], "Math: visits / orders"),
+            ("subtract", ["h", "v"], "Math: hits - visits"),
+            ("add", ["h", "o", "v"], "Math: hits + orders + visits"),
+            ("add", ["h", "o", "v", "h", "o"], "Math: hits + orders + visits + 2 more"),
+            ("multiply", ["v", 100], "Math: visits x 100"),
+        ],
+    )
+    def test_operands_come_from_the_function(self, func, fields, expected):
+        """The order of the raw fields does not decide the order of the operands."""
+        assert _build_one([*self.RAW, {"func": func, "fields": fields}]).logic_summary == expected
+
+    def test_unknown_operand_is_not_replaced_by_another_field(self):
+        summary = _build_one([*self.RAW, {"func": "divide", "fields": ["v", "gone"]}]).logic_summary
+        assert summary == "Math: Math (Division)"
+
     def test_math_no_fields_returns_empty(self):
         """Math functions with fewer than 2 schema fields returns empty."""
         builder = _builder()
