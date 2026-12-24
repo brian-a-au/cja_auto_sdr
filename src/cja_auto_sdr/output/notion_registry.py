@@ -21,6 +21,7 @@ lock on a sidecar ``.notion_pages.json.lock`` file.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,6 +31,9 @@ from cja_auto_sdr.core.json_io import write_json_atomic_compatible
 
 REGISTRY_FILENAME = ".notion_pages.json"
 _LOCK_SUFFIX = ".lock"
+_CORRUPT_SUFFIX = ".corrupt"
+
+logger = logging.getLogger(__name__)
 
 
 class RegistryEntry(TypedDict):
@@ -113,16 +117,61 @@ def _coerce_entry(raw: object) -> RegistryEntry:
     return _default_entry()
 
 
+def _parse_registry(text: str) -> dict[str, RegistryEntry]:
+    """Parse registry text. Raises ValueError when it is not a JSON object."""
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a JSON object, found {type(data).__name__}")
+    return {str(k): _coerce_entry(v) for k, v in data.items()}
+
+
 def load_registry(path: Path) -> dict[str, RegistryEntry]:
+    """Read the registry for a lookup. A file that cannot be read counts as empty.
+
+    Do not save this result back: use ``_load_registry_for_store`` for that.
+    """
     if not os.path.exists(path):
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return _parse_registry(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValueError covers invalid JSON and invalid UTF-8
         return {}
-    if not isinstance(data, dict):
+
+
+def _load_registry_for_store(path: Path) -> dict[str, RegistryEntry]:
+    """Read the registry before it is changed and saved. Call it under the lock.
+
+    A damaged file is moved aside first, so that the save cannot destroy the IDs in
+    it. An ``OSError`` says nothing about the content, so it goes to the caller.
+    """
+    try:
+        return _parse_registry(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return {str(k): _coerce_entry(v) for k, v in data.items()}
+    except ValueError as exc:
+        backup = _move_damaged_registry_aside(path)
+        logger.warning(
+            "The Notion page registry %s is damaged (%s). It was moved to %s and a new registry was started. "
+            "The page and row IDs in the old file are not used until you repair it and put it back.",
+            path,
+            exc,
+            backup,
+        )
+        return {}
+
+
+def _move_damaged_registry_aside(path: Path) -> Path:
+    """Rename a damaged registry to a free ``.corrupt`` name and return that name."""
+    # Rename the real file, so that a symlink keeps pointing to the place of the registry.
+    source = path.resolve() if os.path.islink(path) else path
+    base = source.with_name(source.name + _CORRUPT_SUFFIX)
+    backup = base
+    number = 0
+    while os.path.lexists(backup):
+        number += 1
+        backup = base.with_name(f"{base.name}.{number}")
+    os.rename(source, backup)
+    return backup
 
 
 def save_registry(path: Path, registry: dict[str, RegistryEntry]) -> None:
@@ -170,7 +219,7 @@ def lookup_database_row_id(
 
 def _store_fields(registry_path: Path, data_view_id: str, **fields: str | None) -> None:
     with _exclusive_registry_lock(registry_path):
-        registry = load_registry(registry_path)
+        registry = _load_registry_for_store(registry_path)
         entry: RegistryEntry = registry.get(data_view_id, _default_entry())
         entry.update(fields)  # type: ignore[typeddict-item]
         if entry.get("data_source_id") is None:
@@ -203,7 +252,7 @@ def lookup_orphaned_page_ids(registry_path: Path, data_view_id: str) -> list[str
 def add_orphaned_page_id(registry_path: Path, data_view_id: str, page_id: str) -> None:
     """Record a superseded detail page id so --notion-prune-orphans can archive it."""
     with _exclusive_registry_lock(registry_path):
-        registry = load_registry(registry_path)
+        registry = _load_registry_for_store(registry_path)
         entry: RegistryEntry = registry.get(data_view_id, _default_entry())
         orphans = list(entry.get("orphaned_page_ids") or [])
         if page_id not in orphans:

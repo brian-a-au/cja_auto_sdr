@@ -201,3 +201,20 @@ def test_push_all_sections_build_sheets_in_order(tmp_path):
         "Calculated Metrics",
         "Segments",
     ]
+
+
+def test_push_reports_a_registry_that_cannot_be_saved(tmp_path, capsys):
+    """An unreadable .notion_pages.json is not replaced, and the push ends with a message."""
+    from cja_auto_sdr.generator import _push_to_notion_from_json
+
+    error = PermissionError(13, "Permission denied", ".notion_pages.json")
+    with (
+        patch("cja_auto_sdr.output.writers.notion.write_notion_output", side_effect=error),
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        _push_to_notion_from_json(str(_make_sdr_json(tmp_path)), output_dir=str(tmp_path))
+
+    assert exc_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "--push-to-notion" in err
+    assert ".notion_pages.json" in err

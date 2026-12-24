@@ -616,6 +616,9 @@ def _push_to_notion_from_json(
         )
     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
         _exit_error(str(exc))
+    except OSError as exc:
+        # The page registry in the output folder could not be read or saved.
+        _exit_error(f"--push-to-notion: {exc}")
 
 
 def _normalize_output_format(raw_format: Any) -> str | None:

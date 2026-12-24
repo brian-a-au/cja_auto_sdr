@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import sys
 from pathlib import Path
+
+import pytest
 
 from cja_auto_sdr.output.notion_registry import (
     add_orphaned_page_id,
@@ -176,3 +180,78 @@ def test_row_id_stored_without_a_data_source_drops_the_old_one(tmp_path: Path) -
     store_database_row_id(path, "dv1", "row-2")
 
     assert lookup_database_row_id(path, "dv1", data_source_id="ds-A") is None
+
+
+_DAMAGED = [
+    pytest.param(b'{"dv1": {"page_id": "page-abc", "datab', id="cut"),
+    pytest.param(b"", id="empty"),
+    pytest.param(b'{"dv1": "page-\xff"}', id="bad-utf8"),
+    pytest.param(b'["dv1"]', id="not-an-object"),
+]
+
+
+@pytest.mark.parametrize("damaged", _DAMAGED)
+def test_store_moves_a_damaged_registry_aside(tmp_path: Path, caplog, damaged: bytes) -> None:
+    path = get_registry_path(tmp_path)
+    path.write_bytes(damaged)
+    assert load_registry(path) == {}  # lookups still see an empty registry
+
+    with caplog.at_level("WARNING"):
+        store_page_id(path, "dv2", "page-new")
+        store_page_id(path, "dv3", "page-3")
+
+    backup = tmp_path / ".notion_pages.json.corrupt"
+    assert backup.read_bytes() == damaged
+    assert set(load_registry(path)) == {"dv2", "dv3"}
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert str(backup) in caplog.text
+
+
+def test_store_keeps_earlier_backups(tmp_path: Path) -> None:
+    path = get_registry_path(tmp_path)
+    for number in range(3):
+        path.write_text(f"damaged {number}", encoding="utf-8")
+        add_orphaned_page_id(path, "dv1", f"page-{number}")
+
+    names = [".corrupt", ".corrupt.1", ".corrupt.2"]
+    assert [(tmp_path / f".notion_pages.json{name}").read_text() for name in names] == [
+        "damaged 0",
+        "damaged 1",
+        "damaged 2",
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a privilege on Windows")
+def test_store_keeps_the_symlink_of_a_damaged_registry(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = shared / "pages.json"
+    target.write_text("damaged", encoding="utf-8")
+    path = get_registry_path(tmp_path)
+    path.symlink_to(target)
+
+    store_page_id(path, "dv1", "page-1")
+
+    assert path.is_symlink()
+    assert lookup_page_id(target, "dv1") == "page-1"
+    assert (shared / "pages.json.corrupt").read_text() == "damaged"
+
+
+@pytest.mark.parametrize("store", [store_page_id, store_database_row_id, add_orphaned_page_id])
+def test_store_does_not_replace_a_registry_that_cannot_be_read(tmp_path: Path, monkeypatch, store) -> None:
+    """A read error says nothing about the content, so the file must stay as it is."""
+    path = get_registry_path(tmp_path)
+    store_page_id(path, "dv1", "page-1")
+    before = path.read_bytes()
+
+    def fail(self, *args, **kwargs):
+        raise OSError(errno.EIO, "Input/output error", str(self))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_text", fail)
+        assert load_registry(path) == {}
+        with pytest.raises(OSError, match="Input/output error"):
+            store(path, "dv2", "id-2")
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.glob("*.corrupt*")) == []
