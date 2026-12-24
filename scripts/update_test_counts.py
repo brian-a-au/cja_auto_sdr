@@ -106,7 +106,7 @@ def summarize_test_categories(counts: dict[str, int]) -> dict[str, dict[str, Cat
                 files=current.files + 1,
             )
 
-        if {"integration", "e2e", "slow"} & markers:
+        if {"integration", "e2e", "slow", "smoke"} & markers:
             current = ci_slice_counts["test-integration"]
             ci_slice_counts["test-integration"] = CategoryStats(
                 tests=current.tests + test_count,
@@ -210,7 +210,7 @@ def render_category_summary_markdown(
             (
                 "| `test-integration` | "
                 f"{summary['ci_slices']['test-integration'].tests:,} | {summary['ci_slices']['test-integration'].files} | "
-                '`-m "integration or e2e or slow"` |'
+                '`-m "integration or e2e or slow or smoke"` |'
             ),
             (
                 "| `smoke-test` | "
