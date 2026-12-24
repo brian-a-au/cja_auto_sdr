@@ -93,9 +93,10 @@ Shows which component is extracted and from which field:
 ### Sequential Values
 - `'Next value of purchaseId (session)'`
 - `'Previous value of pageCategory'`
+- `'Next value of pageCategory (session, offset 2)'`, for the second value after the current one
 
 ### Deduplication
-- `'Deduplicate orderId per session'`
+- `'Deduplicate orderId per session (keep last)'`
 - `'Deduplicate visitorId per person'`
 
 ### Transformations
@@ -117,7 +118,7 @@ Appended to other summaries when applied:
 - `'Removes "/index.html" from pagePath'`
 
 ### Path Analysis
-- `'Counts depth of pagePath'`
+- `'Counts event depth per session'`
 
 ### Profile Attributes
 - `'References profile attribute loyaltyTier'`
@@ -261,6 +262,7 @@ The inventory translates internal function names to human-readable display names
 | concatenate        | Concatenate           |
 | url-parse          | URL Parse             |
 | regex-replace      | Regex Replace         |
+| shift-field-values | Shift Field Values    |
 | next               | Next Value            |
 | previous           | Previous Value        |
 | summarize          | Summarize             |

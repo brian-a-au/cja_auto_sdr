@@ -1126,7 +1126,19 @@ class TestCountPredicateOperators:
 
     @pytest.mark.parametrize(
         "func",
-        ["starts-with", "ends-with", "starts_with", "ends_with", "streq", "strne", "ge", "le", "gte", "lte", "contains"],
+        [
+            "starts-with",
+            "ends-with",
+            "starts_with",
+            "ends_with",
+            "streq",
+            "strne",
+            "ge",
+            "le",
+            "gte",
+            "lte",
+            "contains",
+        ],
     )
     def test_comparison_counts_once(self, func):
         assert _builder()._count_predicate_operators({"func": func, "field": "1", "val": "x"}) == (1, 0)
@@ -1678,3 +1690,94 @@ def test_case_when_shows_and_counts_every_condition():
     )
     # Three branches, plus or/contains/starts-with, plus not/isset, plus true.
     assert field.operator_count == 9
+
+
+# ==================== Key names that CJA sends ====================
+
+
+class TestCjaFunctionKeys:
+    """The summaries read the keys of real payloads. The older keys stay as a fallback."""
+
+    RAW = {"func": "raw-field", "id": "web.webPageDetails.name", "label": "1"}  # noqa: RUF012
+
+    def _summary(self, *functions):
+        return _build_one([self.RAW, *functions]).logic_summary
+
+    def _regex(self, **keys):
+        return {"func": "regex-replace", "field": "1", "case-sensitive": False, **keys}
+
+    def test_regex_replace(self):
+        assert self._summary(self._regex(regex="^/old/", **{"output-format": "/new/"})) == (
+            'Regex: /^/old// → "/new/"'
+        )
+        assert self._summary(self._regex(regex="^/old/", **{"output-format": ""})) == "Regex: remove /^/old//"
+
+    def test_regex_replace_counts_in_the_score(self):
+        real = _build_one([self.RAW, self._regex(regex="a+", **{"output-format": "b"})])
+        old = _build_one([self.RAW, self._regex(pattern="a+", replacement="b")])
+        none = _build_one([self.RAW, self._regex()])
+        assert real.logic_summary == old.logic_summary == 'Regex: /a+/ → "b"'
+        assert real.complexity_score == old.complexity_score == none.complexity_score + 1.0
+
+    @pytest.mark.parametrize(
+        ("offset", "context", "expected"),
+        [
+            (1, "session", "Next value of name (session)"),
+            (-1, "session", "Previous value of name (session)"),
+            (2, "person", "Next value of name (person, offset 2)"),
+            (-3, None, "Previous value of name (offset 3)"),
+            (0, "session", "Sequential value lookup"),
+            (None, "session", "Sequential value lookup"),
+        ],
+    )
+    def test_shift_field_values(self, offset, context, expected):
+        node = {"func": "shift-field-values", "bead-field": "1", "include-repeats": False, "shift-offset": offset}
+        if context:
+            node["strand-container"] = {"context": context}
+        assert self._summary(node) == expected
+
+    def test_shift_field_values_without_a_known_field(self):
+        assert self._summary({"func": "shift-field-values", "bead-field": "9", "shift-offset": 1}) == (
+            "Next value lookup"
+        )
+
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [
+            (
+                {"container": {"context": "session"}, "selection-criteria": "last"},
+                "Deduplicate name per session (keep last)",
+            ),
+            (
+                {"container": {"context": "person"}, "selection-criteria": "first"},
+                "Deduplicate name per person (keep first)",
+            ),
+            ({"container": {"context": "session"}}, "Deduplicate name per session"),
+            ({"scope": "session"}, "Deduplicate name per session"),
+            ({"container": None}, "Deduplicate name"),
+        ],
+    )
+    def test_deduplicate(self, keys, expected):
+        assert self._summary({"func": "deduplicate", "field": "1", **keys}) == expected
+
+    def test_input_can_be_a_component_reference(self):
+        reference = {"func": "field-def-reference", "id": "metrics/orders", "namespace": "aa", "label": "2"}
+        assert self._summary(reference, {"func": "deduplicate", "field": "2"}) == "Deduplicate orders"
+
+    def test_event_depth(self):
+        node = {
+            "func": "depth",
+            "bead-container": {"context": "event"},
+            "strand-container": {"context": "session"},
+            "pred": {"func": "true"},
+        }
+        assert self._summary(node) == "Counts event depth per session"
+        node["pred"] = {"func": "streq", "field": "1", "val": "home"}
+        assert self._summary(node) == 'Counts event depth per session where name="home"'
+        node["pred"] = {"func": "is_visitors_first", "lookback": 5}
+        assert self._summary(node) == "Counts event depth per session with a condition"
+        del node["pred"], node["strand-container"]
+        assert self._summary(node) == "Counts event depth"
+        assert self._summary({"func": "depth", "strand-container": {"context": "session"}}) == (
+            "Counts depth per session"
+        )

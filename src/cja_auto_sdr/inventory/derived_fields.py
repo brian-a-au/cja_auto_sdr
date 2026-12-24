@@ -519,7 +519,7 @@ class DerivedFieldInventoryBuilder:
 
             # Extract regex patterns
             elif func_type == "regex-replace":
-                pattern = func_obj.get("pattern", "")
+                pattern = func_obj.get("regex") or func_obj.get("pattern", "")
                 if pattern:
                     regex_patterns.append(pattern)
 
@@ -822,7 +822,7 @@ class DerivedFieldInventoryBuilder:
             regex_details = self._describe_regex_logic(functions)
             parts.append(regex_details)
 
-        elif "next" in functions_internal or "previous" in functions_internal:
+        elif any(f in functions_internal for f in ["shift-field-values", "next", "previous"]):
             seq_details = self._describe_sequential_logic(functions)
             parts.append(seq_details)
 
@@ -989,6 +989,27 @@ class DerivedFieldInventoryBuilder:
         primary = [n for i, n in matches if not is_helper(i, n)]
         helpers = [n for i, n in matches if is_helper(i, n)]
         return primary + helpers
+
+    def _resolve_input_name(self, functions: list[dict[str, Any]], reference: Any) -> str:
+        """Return the readable name of the input that ``reference`` points to, or "" when it is not known."""
+        key = self._normalize_label_key(reference)
+        if not key:
+            return ""
+        label_map = self._build_label_map(functions)
+        if key in label_map:
+            return label_map[key]
+        for func_obj in self._iter_function_dicts(functions):
+            if self._normalize_func_name(func_obj.get("func", "")) in ("raw-field", "field-def-reference") and key in (
+                self._normalize_label_key(func_obj.get("label", "")),
+                self._normalize_label_key(func_obj.get("id", "")),
+            ):
+                return self._get_field_short_name(func_obj.get("id", ""))
+        return ""
+
+    def _container_context(self, func_obj: dict[str, Any], key: str) -> str:
+        """Return the context of a CJA container, e.g. ``{"context": "session"}``, or ""."""
+        container = func_obj.get(key)
+        return self._coerce_scalar_text(container.get("context")) if isinstance(container, dict) else ""
 
     def _describe_match_logic(self, functions: list[dict[str, Any]]) -> str:
         """Generate detailed description of match/Case When logic."""
@@ -1336,8 +1357,9 @@ class DerivedFieldInventoryBuilder:
             if func_obj.get("func") != "regex-replace":
                 continue
 
-            pattern = self._coerce_scalar_text(func_obj.get("pattern", ""))
-            replacement = self._coerce_scalar_text(func_obj.get("replacement", ""))
+            # CJA sends "regex" and "output-format"
+            pattern = self._coerce_scalar_text(func_obj.get("regex") or func_obj.get("pattern", ""))
+            replacement = self._coerce_scalar_text(func_obj.get("output-format", func_obj.get("replacement", "")))
 
             if pattern:
                 short_pattern = pattern[:25] + "..." if len(pattern) > 25 else pattern
@@ -1352,6 +1374,22 @@ class DerivedFieldInventoryBuilder:
         """Generate detailed description of next/previous value logic."""
         for func_obj in self._iter_function_dicts(functions):
             func = func_obj.get("func", "")
+            if func == "shift-field-values":
+                # The sign of the offset gives the direction
+                offset = self._coerce_int_index(func_obj.get("shift-offset"))
+                if not offset:
+                    continue
+                direction = "Next" if offset > 0 else "Previous"
+                field_name = self._resolve_input_name(functions, func_obj.get("bead-field"))
+                if not field_name:
+                    return f"{direction} value lookup"
+                context = self._container_context(func_obj, "strand-container")
+                details = [context] if context else []
+                if abs(offset) > 1:
+                    details.append(f"offset {abs(offset)}")
+                suffix = f" ({', '.join(details)})" if details else ""
+                return f"{direction} value of {field_name}{suffix}"
+
             if func not in ("next", "previous"):
                 continue
 
@@ -1378,16 +1416,18 @@ class DerivedFieldInventoryBuilder:
             if func_obj.get("func") != "deduplicate":
                 continue
 
-            scope = func_obj.get("scope", "")  # session, person, etc.
+            # session, person, etc.
+            scope = self._container_context(func_obj, "container") or func_obj.get("scope", "")
+            field_name = self._resolve_input_name(functions, func_obj.get("field"))
             args = func_obj.get("args", [])
-            field_name = ""
-            if isinstance(args, list) and args and isinstance(args[0], dict):
+            if not field_name and isinstance(args, list) and args and isinstance(args[0], dict):
                 field_name = self._get_field_short_name(args[0].get("id", ""))
 
-            if field_name and scope:
-                return f"Deduplicate {field_name} per {scope}"
             if field_name:
-                return f"Deduplicate {field_name}"
+                scope_desc = f" per {scope}" if scope else ""
+                keep = self._coerce_scalar_text(func_obj.get("selection-criteria"))
+                keep_desc = f" (keep {keep})" if keep else ""
+                return f"Deduplicate {field_name}{scope_desc}{keep_desc}"
 
         return "Deduplicates values"
 
@@ -1551,6 +1591,19 @@ class DerivedFieldInventoryBuilder:
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "depth":
                 continue
+
+            # CJA counts events (or other containers) inside a session or person, not path parts
+            bead = self._container_context(func_obj, "bead-container")
+            strand = self._container_context(func_obj, "strand-container")
+            if bead or strand:
+                text = f"Counts {bead} depth" if bead else "Counts depth"
+                if strand:
+                    text += f" per {strand}"
+                pred = func_obj.get("pred")
+                if isinstance(pred, dict) and pred and self._normalize_func_name(pred.get("func", "")) != "true":
+                    condition = self._describe_predicate(pred, label_map=self._build_label_map(functions))
+                    text += f" where {condition}" if condition else " with a condition"
+                return text
 
             delimiter = func_obj.get("delimiter", func_obj.get("separator", "/"))
             input_field = self._input_field_name(func_obj)
