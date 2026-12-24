@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--watch` with a failed sign-in:** bad credentials or an unreachable sign-in host ended the watch command with a Python traceback. It now prints one `ERROR: Failed to connect to CJA API: ...` line on stderr. The exit code is still 1.
 - **Retry delays from the environment:** with `RETRY_BASE_DELAY=60` and no flag, every command stopped with an error that named only the two flags. The error now shows both values and names the environment variables that set them.
 - **Large ranges in the interactive picker:** a range such as `1-9999999` was expanded in full, which took seconds and more than 1 GB of memory, and the error listed every number. The ends of the range are now checked first, and the error names the range.
+- **Numbers with no meaning:** several options accepted values that gave a wrong result without notice, e.g., `--warn-threshold nan` never fired, and `--group-by-field-limit -1` left out the last item of each section. These values now exit 2:
+  - NaN and infinity for `--warn-threshold`, `--circuit-timeout`, `--retry-base-delay` and `--retry-max-delay`.
+  - Negative values for `--warn-threshold`, `--circuit-timeout`, `--group-by-field-limit`, `--keep-last`, `--watch-threshold`, `--similarity-max-dvs`, `--cache-max-age`, `--memory-warning`, `--memory-limit` and `--duplicate-threshold`. Zero still works for all of them.
+  - Zero and negative values for `--api-min-workers`, `--api-max-workers` and `--circuit-failure-threshold`.
+  - `--api-min-workers` above `--api-max-workers`. The default maximum is 10, so `--api-min-workers 12` now needs `--api-max-workers` too.
+  - **Behavior change:** commands with these values stopped with another error or ran before, and now exit 2. [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) lists the accepted ranges.
 
 ## [3.17.0] - 2026-12-22
 

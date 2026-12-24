@@ -1,6 +1,7 @@
 """Tests for command-line interface"""
 
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -6448,3 +6449,95 @@ class TestListCalculatedMetrics:
         assert result is False
         payload = json.loads(err.getvalue())
         assert payload["error_type"] == "not_found"
+
+
+class TestNumericOptionBounds:
+    """Numbers that can never have a meaning are rejected when the command line is read."""
+
+    @pytest.mark.parametrize(
+        ("option", "value"),
+        [
+            ("--warn-threshold", "nan"),
+            ("--warn-threshold", "inf"),
+            ("--warn-threshold", "-1"),
+            ("--group-by-field-limit", "-1"),
+            ("--keep-last", "-1"),
+            ("--watch-threshold", "-1"),
+            ("--api-min-workers", "0"),
+            ("--api-min-workers", "-1"),
+            ("--api-max-workers", "0"),
+            ("--circuit-failure-threshold", "0"),
+            ("--circuit-failure-threshold", "-1"),
+            ("--circuit-timeout", "nan"),
+            ("--circuit-timeout", "inf"),
+            ("--circuit-timeout", "-1"),
+            ("--retry-base-delay", "nan"),
+            ("--retry-base-delay", "inf"),
+            ("--retry-max-delay", "nan"),
+            ("--retry-max-delay", "inf"),
+            ("--similarity-max-dvs", "-1"),
+            ("--cache-max-age", "-1"),
+            ("--memory-warning", "-1"),
+            ("--memory-limit", "-1"),
+            ("--duplicate-threshold", "-1"),
+        ],
+    )
+    def test_meaningless_value_exits_2(self, option, value, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            parse_arguments(["dv_1", f"{option}={value}"])
+        assert exc_info.value.code == 2
+        assert f"argument {option}: must be a" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("option", "dest", "value"),
+        [
+            # 0 has a meaning in the help or the docs for these.
+            ("--warn-threshold", "warn_threshold", 0),
+            ("--group-by-field-limit", "group_by_field_limit", 0),
+            ("--keep-last", "keep_last", 0),
+            ("--watch-threshold", "watch_threshold", 0),
+            ("--memory-warning", "org_memory_warning", 0),
+            ("--duplicate-threshold", "org_duplicate_threshold", 0),
+            # 0 works and has one clear effect for these.
+            ("--circuit-timeout", "circuit_timeout", 0),
+            ("--retry-base-delay", "retry_base_delay", 0),
+            ("--retry-max-delay", "retry_max_delay", 0),
+            ("--similarity-max-dvs", "org_similarity_max_dvs", 0),
+            ("--cache-max-age", "org_cache_max_age", 0),
+            ("--memory-limit", "org_memory_limit", 0),
+            ("--api-min-workers", "api_min_workers", 1),
+            ("--api-max-workers", "api_max_workers", 1),
+            ("--circuit-failure-threshold", "circuit_failure_threshold", 1),
+            ("--sample-seed", "org_sample_seed", -1),
+        ],
+    )
+    def test_lowest_accepted_value(self, option, dest, value):
+        assert getattr(parse_arguments(["dv_1", f"{option}={value}"]), dest) == value
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--api-min-workers", "5", "--api-max-workers", "2"],
+            # The default of --api-max-workers is 10.
+            ["--api-min-workers", "11"],
+        ],
+    )
+    def test_minimum_workers_above_maximum_exits_2(self, argv, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            parse_arguments(["dv_1", *argv])
+        assert exc_info.value.code == 2
+        assert "--api-min-workers" in capsys.readouterr().err
+
+    def test_equal_worker_bounds_are_accepted(self):
+        args = parse_arguments(["dv_1", "--api-min-workers", "4", "--api-max-workers", "4"])
+        assert (args.api_min_workers, args.api_max_workers) == (4, 4)
+
+    @pytest.mark.parametrize("entry_point", ["cja_auto_sdr.__main__", "cja_auto_sdr.generator"])
+    @pytest.mark.parametrize("argv", [["--api-min-workers", "11"], ["--warn-threshold", "nan"]])
+    def test_fast_path_and_full_parser_reject_the_same_values(self, entry_point, argv, monkeypatch, capsys):
+        """--exit-codes with a rejected value exits 2 through both entry points."""
+        monkeypatch.setattr(sys, "argv", ["cja_auto_sdr", "--exit-codes", *argv])
+        with pytest.raises(SystemExit) as exc_info:
+            importlib.import_module(entry_point).main()
+        assert exc_info.value.code == 2
+        assert argv[0] in capsys.readouterr().err

@@ -24,6 +24,7 @@ Complete command-line interface documentation for the CJA SDR Generator.
   - [Reliability & Auto-Tuning](#reliability--auto-tuning)
   - [Inventory Options](#inventory-options)
   - [Agent Integration](#agent-integration)
+  - [Accepted Number Ranges](#accepted-number-ranges)
   - [Environment Variables](#environment-variables)
 - [Usage Examples](#usage-examples)
   - [Single Data View](#single-data-view)
@@ -743,6 +744,21 @@ Preset flag for running CJA SDR Generator from AI agents, scripts, and automatio
 > **Override behavior:** All three preset values (`--format json`, `--output -`, `--log-format json`) can be overridden by explicitly passing the corresponding flag. For example, `--list-dataviews --agent-mode --format csv` produces CSV on stdout with JSON logs.
 >
 > **Log stream:** With `--agent-mode`, structured JSON logs are written to stderr. Discovery, diff, org-report, and stats commands support machine-readable stdout according to their command-specific formats. Single-SDR generation streams JSON to stdout with the preset; an explicit `--output <file>` writes supported single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Batch generation and multi-file formats keep their artifacts under `--output-dir`.
+
+### Accepted Number Ranges
+
+A value outside the range of its option is a usage error and exits 2.
+
+| Option | Accepted values |
+|--------|-----------------|
+| `--api-min-workers`, `--api-max-workers` | 1 or more, and the minimum must not be above the maximum. The default maximum is 10, so give both options when the minimum is above 10 |
+| `--circuit-failure-threshold` | 1 or more |
+| `--circuit-timeout` | 0 or more. NaN and infinity are rejected. With 0, the next request tries again at once |
+| `--warn-threshold` | 0 or more. NaN and infinity are rejected. With 0, any change exceeds the threshold |
+| `--retry-base-delay`, `--retry-max-delay` | NaN and infinity are rejected. A negative base delay, or a maximum below the base, exits 1 |
+| `--group-by-field-limit`, `--keep-last`, `--watch-threshold`, `--memory-warning` | 0 or more. The option tables above give the meaning of 0 |
+| `--duplicate-threshold` | 0 or more. With 0, any pair exceeds the threshold |
+| `--similarity-max-dvs`, `--cache-max-age`, `--memory-limit` | 0 or more |
 
 ### Environment Variables
 

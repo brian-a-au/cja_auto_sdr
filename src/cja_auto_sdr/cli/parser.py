@@ -57,7 +57,16 @@ class _CliArgumentParser(argparse.ArgumentParser):
         ambiguous_index = self._first_ambiguous_long_option_index(arg_list)
         if ambiguous_index is not None:
             super().parse_known_args(arg_list[:ambiguous_index])
-        return super().parse_known_args(arg_list, namespace)
+        parsed, extras = super().parse_known_args(arg_list, namespace)
+        # Checked here, because the fast path in __main__ also parses with this class.
+        self._check_worker_bounds(parsed)
+        return parsed, extras
+
+    def _check_worker_bounds(self, parsed: argparse.Namespace) -> None:
+        minimum = getattr(parsed, "api_min_workers", None)
+        maximum = getattr(parsed, "api_max_workers", None)
+        if minimum is not None and maximum is not None and minimum > maximum:
+            self.error(f"--api-min-workers ({minimum}) must not be above --api-max-workers ({maximum})")
 
     def _first_ambiguous_long_option_index(self, arg_list: list[str]) -> int | None:
         known_long_options = _configured_long_options(self)
@@ -122,6 +131,30 @@ def _bounded_float(min_val: float, max_val: float):
         return f
 
     _type.__name__ = f"float[{min_val}-{max_val}]"
+    return _type
+
+
+def _finite_float(value: str) -> float:
+    """Argparse type for a float that is neither NaN nor infinite."""
+    f = float(value)
+    if not math.isfinite(f):
+        raise argparse.ArgumentTypeError(f"must be a finite number, got {f}")
+    return f
+
+
+_finite_float.__name__ = "float"
+
+
+def _min_float(min_val: float):
+    """Argparse type factory for a finite float of at least min_val."""
+
+    def _type(value: str) -> float:
+        f = _finite_float(value)
+        if f < min_val:
+            raise argparse.ArgumentTypeError(f"must be at least {min_val}, got {f}")
+        return f
+
+    _type.__name__ = f"float>={min_val}"
     return _type
 
 
@@ -469,14 +502,14 @@ Requirements:
 
     parser.add_argument(
         "--retry-base-delay",
-        type=float,
+        type=_finite_float,
         default=float(_safe_env_number("RETRY_BASE_DELAY", DEFAULT_RETRY_CONFIG["base_delay"], float)),
         help=f"Initial retry delay in seconds (default: {DEFAULT_RETRY_CONFIG['base_delay']}, or RETRY_BASE_DELAY env var)",
     )
 
     parser.add_argument(
         "--retry-max-delay",
-        type=float,
+        type=_finite_float,
         default=float(_safe_env_number("RETRY_MAX_DELAY", DEFAULT_RETRY_CONFIG["max_delay"], float)),
         help=f"Maximum retry delay in seconds (default: {DEFAULT_RETRY_CONFIG['max_delay']}, or RETRY_MAX_DELAY env var)",
     )
@@ -497,7 +530,7 @@ Requirements:
 
     reliability_group.add_argument(
         "--api-min-workers",
-        type=int,
+        type=_min_int(1),
         default=1,
         metavar="N",
         help="Minimum workers for auto-tuning (default: 1, requires --api-auto-tune)",
@@ -505,7 +538,7 @@ Requirements:
 
     reliability_group.add_argument(
         "--api-max-workers",
-        type=int,
+        type=_min_int(1),
         default=10,
         metavar="N",
         help="Maximum workers for auto-tuning (default: 10, requires --api-auto-tune)",
@@ -520,7 +553,7 @@ Requirements:
 
     reliability_group.add_argument(
         "--circuit-failure-threshold",
-        type=int,
+        type=_min_int(1),
         default=5,
         metavar="N",
         help="Consecutive failures before opening circuit (default: 5, requires --circuit-breaker)",
@@ -528,7 +561,7 @@ Requirements:
 
     reliability_group.add_argument(
         "--circuit-timeout",
-        type=float,
+        type=_min_float(0),
         default=30.0,
         metavar="SECONDS",
         help="Seconds before attempting recovery from open circuit (default: 30, requires --circuit-breaker)",
@@ -924,7 +957,7 @@ Requirements:
 
     diff_group.add_argument(
         "--warn-threshold",
-        type=float,
+        type=_min_float(0),
         metavar="PERCENT",
         help="Exit with code 3 if change percentage exceeds threshold (e.g., --warn-threshold 10)",
     )
@@ -937,7 +970,7 @@ Requirements:
 
     diff_group.add_argument(
         "--group-by-field-limit",
-        type=int,
+        type=_min_int(0),
         default=10,
         metavar="N",
         help="Max items per section in --group-by-field output (default: 10, 0 = unlimited)",
@@ -983,7 +1016,7 @@ Requirements:
 
     diff_group.add_argument(
         "--keep-last",
-        type=int,
+        type=_min_int(0),
         default=0,
         metavar="N",
         help="Retention policy: keep only the last N snapshots per data view (0 = keep all). Used with --auto-snapshot",
@@ -1249,7 +1282,7 @@ Requirements:
 
     org_group.add_argument(
         "--similarity-max-dvs",
-        type=int,
+        type=_min_int(0),
         metavar="N",
         dest="org_similarity_max_dvs",
         default=250,
@@ -1350,7 +1383,7 @@ Requirements:
 
     org_group.add_argument(
         "--cache-max-age",
-        type=int,
+        type=_min_int(0),
         metavar="HOURS",
         default=24,
         dest="org_cache_max_age",
@@ -1373,7 +1406,7 @@ Requirements:
 
     org_group.add_argument(
         "--memory-warning",
-        type=int,
+        type=_min_int(0),
         metavar="MB",
         default=100,
         dest="org_memory_warning",
@@ -1382,7 +1415,7 @@ Requirements:
 
     org_group.add_argument(
         "--memory-limit",
-        type=int,
+        type=_min_int(0),
         metavar="MB",
         default=None,
         dest="org_memory_limit",
@@ -1409,7 +1442,7 @@ Requirements:
     # Feature 1: Governance exit codes
     org_group.add_argument(
         "--duplicate-threshold",
-        type=int,
+        type=_min_int(0),
         metavar="N",
         dest="org_duplicate_threshold",
         help="Maximum allowed high-similarity pairs (>=90%%). Exit with code 2 if exceeded when --fail-on-threshold is set",
@@ -1640,7 +1673,7 @@ Requirements:
     )
     watch_group.add_argument(
         "--watch-threshold",
-        type=int,
+        type=_min_int(0),
         default=1,
         metavar="N",
         dest="watch_threshold",
