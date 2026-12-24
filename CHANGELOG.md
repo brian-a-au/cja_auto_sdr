@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Flags that do nothing in a mode now print a warning on stderr.** `--git-commit` and `--git-push` have no effect with `--diff`, `--diff-snapshot`, `--compare-with-prev`, `--compare-snapshots`, `--snapshot`, `--quality-report` and `--inventory-summary`, or when the SDR goes to stdout, which includes `--agent-mode`. `--auto-snapshot` has no effect in SDR mode. Before, the tool ignored them without a word. What these modes write and their exit codes do not change. The Git guide no longer shows `--diff` with `--git-commit`.
 - **The help and the documentation now state what `--circuit-breaker` and `--api-auto-tune` really do.** Both work on one data view, whose three API requests start together. The circuit breaker therefore normally rejects no request, and it does not stop the other data views of a batch. Auto-tuning logs a suggested number of API workers, but the suggestion does not change the run; only `--api-min-workers` and `--api-max-workers` have an effect. The behavior of these options does not change.
+- **`--fail-on-quality` with `--inventory-only` is now an error (exit 1).** With `--inventory-only` no validation runs, so the gate always passed, whatever the quality of the data view. The same applies when `fail_on_quality` comes from a `--quality-policy` file. `--quality-report` runs the validation itself, so you can still use it with both.
+- **An org report exits 1 when not one data view could be fetched.** Before, it exited 0. The report is still written, because it holds the error of each data view. A report with some failed data views keeps its exit code. With `--duplicate-threshold`, the check is now `not_evaluated` with the reason `no_data_views` in this case. Before, it said `pass`.
+- **`--inventory-summary` exits 1 when a requested inventory could not be read.** Before, it exited 0 and left the inventory out. The other inventories are still shown and saved. The JSON has the new entry `inventory_statuses`, with `completed` or `failed` for each requested inventory.
 
 ### Fixed
 
@@ -29,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--dry-run` counts every accessible data view:** in an organization with more than 100 data views it said `Found 100 accessible data view(s)`. The check of each data view was already right.
 - **Two more file errors now end in an error line instead of a traceback:** `--inventory-summary` with a file that cannot be written, and `--git-commit` with a snapshot folder that cannot be written. The exit code stays 1. The other data views of the summary still run, and the run summary now lists the SDR that was written before the Git step failed.
 - **The console no longer shows a failed inventory as a count of 0:** after an SDR run it now says e.g. `Segments: unavailable`, as the file and the run summary already did.
+- **`--git-commit` now works with more than one data view.** With `--batch`, or with two or more data views, the tool ignored `--git-commit` and `--git-push`, with no message. It now makes one commit for each data view that was processed, in the order of the command line. A failed commit does not stop the others, and the run then exits 1. **If a scheduled job already passes these flags with several data views, it now starts to commit, and to push with `--git-push`.**
+- **`--inventory-summary --format json` no longer overwrites the file of another data view in the same run.** The file name comes from the data view name, so data views with equal names, or with the same first 50 characters, wrote one file. The first one keeps the plain name. The others now have the data view ID in the file name.
 
 ## [3.17.0] - 2026-12-22
 

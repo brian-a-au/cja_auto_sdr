@@ -566,6 +566,8 @@ cja_auto_sdr dv_staging --git-commit
 cja_auto_sdr dv_1 dv_2 dv_3 --batch --git-commit
 ```
 
+The commits start when all data views are processed. The tool fetches each data view again and makes one commit for each, in the order of the command line. A data view that failed gets no commit. If a commit fails, the tool goes on with the next data view, and the run exits 1.
+
 ### Combined with Different Output Formats
 
 ```bash

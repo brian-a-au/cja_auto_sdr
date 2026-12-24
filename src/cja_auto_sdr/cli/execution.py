@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 import time
@@ -171,6 +172,8 @@ def dispatch_inventory_summary_mode(
         run_state["details"] = {"operation_success": True}
 
     failed = False
+    # Shared by the data views of this run, so that equal names do not write the same file.
+    used_file_names: set[str] = set()
     for index, dv_id in enumerate(data_views):
         try:
             summary = generator.process_inventory_summary(
@@ -188,6 +191,7 @@ def dispatch_inventory_summary_mode(
                 inventory_order=inventory_order,
                 output_file=output_file,
                 log_to_stderr=bool(getattr(args, "agent_mode", False)),
+                used_file_names=used_file_names,
             )
         except OSError as e:
             print(
@@ -195,7 +199,10 @@ def dispatch_inventory_summary_mode(
                 file=sys.stderr,
             )
             summary = {"error": str(e)}
-        if isinstance(summary, dict) and "error" in summary:
+        # A requested inventory that could not be read is a failure too: its numbers are missing.
+        if isinstance(summary, dict) and (
+            "error" in summary or "failed" in (summary.get("inventory_statuses") or {}).values()
+        ):
             failed = True
         if index < len(data_views) - 1:
             print()
@@ -648,6 +655,10 @@ def _run_batch_mode(
         print()
         print(generator.ConsoleColors.bold(f"Total runtime: {total_runtime:.1f}s"))
 
+    git_steps_ok = True
+    if getattr(args, "git_commit", False) and not quality_report_only:
+        git_steps_ok = _run_batch_git_commits(args, successful_results, data_views=data_views)
+
     if getattr(args, "open", False) and results.get("successful") and not quality_report_only:
         files_to_open = []
         for success_info in results["successful"]:
@@ -666,7 +677,7 @@ def _run_batch_mode(
         "processed_results": processed_results,
         # --continue-on-error keeps processing the remaining data views, but it
         # never hides failures: any failed data view makes the batch exit 1.
-        "overall_failure": bool(results.get("failed")),
+        "overall_failure": bool(results.get("failed")) or not git_steps_ok,
         "processing_failures_detected": bool(results.get("failed")),
         "effective_workers": int(args.workers),
     }
@@ -819,6 +830,32 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> boo
         print(generator.ConsoleColors.error(f"  Git commit failed: {commit_result}"))
         return False
     return True
+
+
+def _run_batch_git_commits(
+    args: argparse.Namespace,
+    successful_results: list[Any],
+    *,
+    data_views: list[str],
+) -> bool:
+    """Run the --git-commit step for each processed data view, one after another.
+
+    Results arrive in the order in which the workers finish, so they are sorted into the
+    order of the command line. A failed step does not stop the others. Returns False when
+    any step failed.
+    """
+    position = {dv_id: index for index, dv_id in enumerate(data_views)}
+    ordered = sorted(successful_results, key=lambda result: position.get(result.data_view_id, len(position)))
+    # Under --agent-mode stdout belongs to machine-readable output.
+    messages = (
+        contextlib.redirect_stdout(sys.stderr) if getattr(args, "agent_mode", False) else contextlib.nullcontext()
+    )
+    all_ok = True
+    with messages:
+        for result in ordered:
+            # The step comes first in the expression, so it also runs after a failed one.
+            all_ok = _handle_single_mode_git_commit(args, result) and all_ok
+    return all_ok
 
 
 def _handle_single_mode_open(args: argparse.Namespace, result: Any) -> None:

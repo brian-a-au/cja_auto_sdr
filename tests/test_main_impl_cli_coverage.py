@@ -2029,6 +2029,25 @@ class TestAdditionalValidation:
         assert exc_info.value.code == 1
         assert "--fail-on-quality is only supported in SDR generation mode" in capsys.readouterr().err
 
+    def test_fail_on_quality_with_inventory_only_exits_1(self, capsys):
+        """No validation runs with --inventory-only, so the gate could never fail."""
+        from cja_auto_sdr import generator as gen
+
+        args = _make_args(fail_on_quality="HIGH", inventory_only=True, include_segments_inventory=True)
+        with pytest.raises(SystemExit) as exc_info:
+            gen._validate_semantic_flag_relationships(args, inferred_mode=gen.RunMode.SDR)
+        assert exc_info.value.code == 1
+        assert "--fail-on-quality cannot be used with --inventory-only" in capsys.readouterr().err
+
+    def test_fail_on_quality_with_inventory_only_quality_report_is_allowed(self):
+        """--quality-report runs the validation itself."""
+        from cja_auto_sdr import generator as gen
+
+        args = _make_args(
+            fail_on_quality="HIGH", inventory_only=True, include_segments_inventory=True, quality_report="json"
+        )
+        gen._validate_semantic_flag_relationships(args, inferred_mode=gen.RunMode.SDR)
+
     @patch("cja_auto_sdr.generator._cli_option_specified", _mock_cli_option_specified)
     def test_fail_on_quality_with_skip_validation_exits_1(self, capsys):
         """Line 13696-13697: --fail-on-quality + --skip-validation conflict."""
