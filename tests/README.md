@@ -196,7 +196,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 10,505 comprehensive tests**
+**Total: 10,620 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -205,16 +205,16 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 10,343 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 10,458 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 123 | 3 | Cross-module integration suites |
 | `e2e` | 23 | 2 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| **Primary Total** | **10,505** | **183** | **unit + integration + e2e + smoke** |
+| **Primary Total** | **10,620** | **183** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 10,343 | 176 | `-m "unit and not slow"` |
+| `test-unit` | 10,458 | 176 | `-m "unit and not slow"` |
 | `test-integration` | 146 | 5 | `-m "integration or e2e or slow"` |
 | `smoke-test` | 16 | 2 | `-m smoke` |
 
@@ -227,7 +227,7 @@ tests/
 | `test_diff_comparison.py` | 192 | Data view diff comparison feature with inventory support |
 | `test_ux_features.py` | 133 | UX features: --open, --stats, --output, --list-dataviews formats, inventory validation, inventory summary, include-all-inventory |
 | `test_org_report.py` | 257 | Org-wide component analysis: config, distribution, similarity, output formats, large org scaling, output path aliases |
-| `test_org_governance_checks.py` | 26 | Governance evaluation statuses, evidence scope, strict exits, and writer contracts |
+| `test_org_governance_checks.py` | 30 | Governance evaluation statuses, evidence scope, strict exits, and writer contracts |
 | `test_org_report_integration.py` | 46 | Org-wide analysis integration tests: end-to-end flows, caching, filtering, governance |
 | `test_cli.py` | 419 | Command-line interface and argument parsing |
 | `test_profiles.py` | 122 | Multi-organization profile support |
@@ -245,7 +245,7 @@ tests/
 | `test_cjapy_retry_interaction.py` | 58 | cjapy retry/status-payload normalization contract |
 | `test_classify_component_payload.py` | 10 | Shared component payload classification helper |
 | `test_utils.py` | 50 | Utility functions and helpers |
-| `test_excel_formatting.py` | 33 | Excel sheet formatting and styling |
+| `test_excel_formatting.py` | 37 | Excel sheet formatting and styling |
 | `test_parallel_api_fetcher.py` | 41 | Parallel API data fetching |
 | `test_api_tuning.py` | 25 | API worker auto-tuning |
 | `test_error_messages.py` | 24 | Enhanced error messages and guidance |
@@ -300,29 +300,29 @@ tests/
 | `test_lazy_forwarding.py` | 73 | Lazy-forwarding infrastructure and make_getattr() |
 | `test_lock_backend_edge_cases.py` | 173 | Lock backend metadata I/O, stale detection, legacy parsing |
 | `test_derived_fields_coverage.py` | 161 | Derived field complexity scoring, logic summary, predicates |
-| `test_org_analyzer_coverage.py` | 186 | Org analyzer governance, naming audit, sampling, memory, drift, clustering |
+| `test_org_analyzer_coverage.py` | 191 | Org analyzer governance, naming audit, sampling, memory, drift, clustering |
 | `test_org_analyzer_metadata_enrichment.py` | 3 | Org analyzer metadata enrichment payload handling |
 | `test_api_coverage.py` | 98 | API cache, quality, fetch, resilience exception paths |
 | `test_diff_coverage.py` | 75 | Diff comparator, models, git integration edge cases |
 | `test_generator_coverage.py` | 161 | Generator utility functions — coercion, normalization, diff formatting |
 | `test_generator_discovery_compat_coverage.py` | 44 | Generator discovery helper parity with extracted list-command implementations |
 | `test_segments_coverage.py` | 78 | Segment comparison operators, container types, sequence variants |
-| `test_diff_inventory_output.py` | 107 | Inventory diff output across all formats (console, JSON, HTML, Excel, MD, CSV) |
+| `test_diff_inventory_output.py` | 110 | Inventory diff output across all formats (console, JSON, HTML, Excel, MD, CSV) |
 | `test_cli_command_handlers.py` | 166 | CLI dispatch for --stats, --org-report, --list-snapshots, discovery inspection, diff config unpacking |
 | `test_profile_management.py` | 57 | Interactive profile creation, import, test, show |
 | `test_snapshot_commands.py` | 94 | Snapshot creation, comparison, name resolution |
 | `test_config_and_resolution.py` | 134 | Config status, validation, stats, name resolution |
 | `test_derived_fields_edge_cases.py` | 37 | Derived fields edge cases and coverage |
 | `test_diff_command_coverage.py` | 70 | Diff command edge cases and coverage |
-| `test_generator_interactive_and_console.py` | 41 | Generator interactive and console tests |
+| `test_generator_interactive_and_console.py` | 57 | Generator interactive and console tests |
 | `test_generator_remaining_coverage.py` | 88 | Generator remaining coverage edge cases |
 | `test_interactive_discovery_coverage.py` | 118 | Interactive discovery and helpers coverage |
 | `test_lock_backends.py` | 51 | Lock backends edge cases and coverage |
-| `test_main_impl_cli_coverage.py` | 100 | _main_impl CLI path coverage |
+| `test_main_impl_cli_coverage.py` | 102 | _main_impl CLI path coverage |
 | `test_main_impl_coverage.py` | 66 | _main_impl coverage edge cases |
 | `test_org_cache_branches.py` | 131 | Org cache branch coverage |
 | `test_org_writer_compat_contracts.py` | 116 | Org writer compatibility boundary contract tests |
-| `test_org_writer_coverage.py` | 166 | Org writer edge cases and coverage |
+| `test_org_writer_coverage.py` | 176 | Org writer edge cases and coverage |
 | `test_output_writer_coverage.py` | 39 | Output writer edge cases and coverage |
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
@@ -343,7 +343,7 @@ tests/
 | `test_cli_diff_contracts.py` | 104 | CLI/diff public API contract tests |
 | `test_list_command_edge_cases.py` | 68 | List command edge cases and coverage |
 | `test_cli_commands_config_coverage.py` | 55 | Config command edge cases and coverage |
-| `test_cli_execution.py` | 72 | CLI execution edge cases and coverage |
+| `test_cli_execution.py` | 81 | CLI execution edge cases and coverage |
 | `test_diff_git_coverage.py` | 34 | Diff/git subprocess error path coverage |
 | `test_generator_trending_coverage.py` | 19 | Generator trending integration coverage |
 | `test_check_pypi_readme_links.py` | 33 | PyPI README link validation |
@@ -366,7 +366,7 @@ tests/
 | `test_quality_edge_cases.py` | 29 | Quality edge-case tests |
 | `test_tuning_edge_cases.py` | 15 | Tuning edge-case tests |
 | `test_fetch_edge_cases.py` | 12 | Fetch edge-case tests |
-| `test_advisories.py` | 54 | Advisory model, builder, and rollup tests |
+| `test_advisories.py` | 55 | Advisory model, builder, and rollup tests |
 | `test_agent_contract_docs.py` | 27 | Agent contract documentation validation tests |
 | `test_agent_contract_samples.py` | 6 | Agent contract sample fixture validation tests |
 | `test_agent_mode.py` | 68 | --agent-mode CLI preset and resolution tests |
@@ -386,18 +386,18 @@ tests/
 | `test_watch_dispatch.py` | 2 | End-to-end dispatch wiring tests |
 | `test_watch_logging.py` | 4 | Structured-log event emission tests |
 | `test_notion_registry.py` | 19 | Notion page ID registry CRUD tests |
-| `test_notion_writer.py` | 98 | Notion block builder + API layer tests |
+| `test_notion_writer.py` | 137 | Notion block builder + API layer tests |
 | `test_ossie_output.py` | 86 | Apache Ossie model and portability report (--format ossie) |
 | `test_cli_notion.py` | 51 | CLI flag wiring for --format notion and --push-to-notion |
-| `test_push_to_notion.py` | 21 | --push-to-notion JSON ingest and error paths |
+| `test_push_to_notion.py` | 22 | --push-to-notion JSON ingest and error paths |
 | `test_cli_notion_database.py` | 34 | CLI flag wiring for --notion-create-database and --notion-database-id |
 | `test_notion_database.py` | 41 | Notion database creation and upsert tests |
 | `test_notion_org_publisher.py` | 13 | --org-report --format notion catalog publisher tests |
-| `test_notion_registry_v2.py` | 13 | Notion registry v2 schema and legacy v1 migration tests |
+| `test_notion_registry_v2.py` | 25 | Notion registry v2 schema and legacy v1 migration tests |
 | `test_cli_notion_prune.py` | 20 | CLI flag wiring for --notion-prune-orphans |
 | `test_cli_notion_repair.py` | 14 | CLI flag wiring for --notion-repair-database and --notion-print-database-schema |
-| `test_org_analyzer_similarity.py` | 42 | Org similarity characterization, streaming parity, thresholds, and dispatch tests |
-| `test_org_writers_csv.py` | 3 | Org components-CSV bucket-lookup characterization test |
+| `test_org_analyzer_similarity.py` | 50 | Org similarity characterization, streaming parity, thresholds, and dispatch tests |
+| `test_org_writers_csv.py` | 4 | Org components-CSV bucket-lookup characterization test |
 | `test_csv_staging.py` | 17 | Staged CSV bundle publication and completion manifest tests |
 | `test_sdr_markdown_escaping.py` | 7 | SDR markdown vectorized cell-escaping characterization test |
 | `test_diff_excel.py` | 13 | Diff Excel row-coloring characterization tests |
@@ -407,7 +407,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 102 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 22 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **10,505** | **Collected via pytest --collect-only** |
+| **Total** | **10,620** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
@@ -866,7 +866,7 @@ the `tests/README.md` inventory tree or count table.
 - [x] Performance benchmarking tests (implemented in test_optimized_validation.py)
 - [x] Tests for output formats including Excel (test_output_formats.py)
 - [x] Tests for batch processing functionality (test_batch_processor.py)
-- [x] Comprehensive test coverage (10,505 tests total)
+- [x] Comprehensive test coverage (10,620 tests total)
 - [x] Org-wide analysis tests (test_org_report.py) - 257 tests (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
 - [x] Org-wide analysis integration tests (test_org_report_integration.py) - 46 tests (end-to-end flows, caching, filtering, governance thresholds)
 - [x] Profile management tests (test_profiles.py) - 122 tests
