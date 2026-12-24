@@ -24,6 +24,7 @@ Complete command-line interface documentation for the CJA SDR Generator.
   - [Reliability & Auto-Tuning](#reliability--auto-tuning)
   - [Inventory Options](#inventory-options)
   - [Agent Integration](#agent-integration)
+  - [Accepted Number Ranges](#accepted-number-ranges)
   - [Environment Variables](#environment-variables)
 - [Usage Examples](#usage-examples)
   - [Single Data View](#single-data-view)
@@ -261,10 +262,10 @@ cja_auto_sdr --list-dataviews
 | `--list-dataviews` | List accessible data views and exit. Supports `--format json/csv` and `--output -` for machine-readable output | False |
 | `--list-connections` | List all accessible connections with their datasets. Falls back to connection IDs derived from data views if the service account lacks product-admin privileges. Supports `--format json/csv` and `--output` | False |
 | `--list-datasets` | List all data views with their backing connections and dataset details. Shows connection names when available, IDs when not. Supports `--format json/csv` and `--output` | False |
-| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`) | - |
+| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`). The pattern is matched against each value on its own, including the values of nested data such as dataset names | - |
 | `--exclude PATTERN` | Exclude discovery results matching regex pattern (also applies to `--org-report`) | - |
 | `--limit N` | Limit discovery results to first N items (also applies to `--org-report`) | - |
-| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id` | - |
+| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id`. A field that the output does not have gives a warning on stderr, and the rows are not sorted | - |
 | `-i, --interactive` | Launch interactive mode for guided SDR generation. Walks through: data view selection, output format, and inventory options. Ideal for new users | False |
 | `--sample-config` | Generate sample config file and exit | False |
 
@@ -743,6 +744,21 @@ Preset flag for running CJA SDR Generator from AI agents, scripts, and automatio
 > **Override behavior:** All three preset values (`--format json`, `--output -`, `--log-format json`) can be overridden by explicitly passing the corresponding flag. For example, `--list-dataviews --agent-mode --format csv` produces CSV on stdout with JSON logs.
 >
 > **Log stream:** With `--agent-mode`, structured JSON logs are written to stderr. Discovery, diff, org-report, and stats commands support machine-readable stdout according to their command-specific formats. Single-SDR generation streams JSON to stdout with the preset; an explicit `--output <file>` writes supported single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Batch generation and multi-file formats keep their artifacts under `--output-dir`.
+
+### Accepted Number Ranges
+
+A value outside the range of its option is a usage error and exits 2.
+
+| Option | Accepted values |
+|--------|-----------------|
+| `--api-min-workers`, `--api-max-workers` | 1 or more, and the minimum must not be above the maximum. The default maximum is 10, so give both options when the minimum is above 10 |
+| `--circuit-failure-threshold` | 1 or more |
+| `--circuit-timeout` | 0 or more. NaN and infinity are rejected. With 0, the next request tries again at once |
+| `--warn-threshold` | 0 or more. NaN and infinity are rejected. With 0, any change exceeds the threshold |
+| `--retry-base-delay`, `--retry-max-delay` | NaN and infinity are rejected. A negative base delay, or a maximum below the base, exits 1 |
+| `--group-by-field-limit`, `--keep-last`, `--watch-threshold`, `--memory-warning` | 0 or more. The option tables above give the meaning of 0 |
+| `--duplicate-threshold` | 0 or more. With 0, any pair exceeds the threshold |
+| `--similarity-max-dvs`, `--cache-max-age`, `--memory-limit` | 0 or more |
 
 ### Environment Variables
 

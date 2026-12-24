@@ -12,7 +12,7 @@
 #
 # Environment variables:
 #   DATA_VIEW_ID    — data view to onboard (required)
-#   REPORT_DIR      — output directory for SDR artifacts and run summary (default: ./reports)
+#   REPORT_DIR      — output directory for the SDR JSON and the run summary (default: ./reports)
 #   SNAPSHOT_DIR    — snapshot directory (default: ./snapshots)
 #   QUALITY_GATE    — quality level for --fail-on-quality (default: MEDIUM)
 #
@@ -71,6 +71,7 @@ echo "$LOG_PREFIX Generating SDR with quality gate: $QUALITY_GATE"
 mkdir -p "$REPORT_DIR" "$SNAPSHOT_DIR"
 
 RUN_SUMMARY_FILE="$REPORT_DIR/${DATA_VIEW_ID}_run_summary.json"
+SDR_FILE="$REPORT_DIR/${DATA_VIEW_ID}_sdr.json"
 
 # Optional: add --json-typed after --agent-mode if you later read nested fields
 # (such as fieldDefinition) from this JSON. See docs/OUTPUT_FORMATS.md.
@@ -84,7 +85,9 @@ exit_on_signal_exit "$SDR_EXIT" "$LOG_PREFIX ERROR: SDR generation interrupted"
 case $SDR_EXIT in
     0)
         echo "$LOG_PREFIX SDR generated successfully"
-        echo "$LOG_PREFIX SDR artifacts written to: $REPORT_DIR"
+        # --agent-mode streams the SDR JSON to stdout, so save the captured output.
+        printf '%s\n' "$SDR_OUTPUT" > "$SDR_FILE"
+        echo "$LOG_PREFIX SDR written to: $SDR_FILE"
         echo "$LOG_PREFIX Run summary written to: $RUN_SUMMARY_FILE"
         ;;
     2)

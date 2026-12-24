@@ -196,7 +196,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 10,620 comprehensive tests**
+**Total: 10,813 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -205,17 +205,17 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 10,458 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 10,651 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 123 | 3 | Cross-module integration suites |
 | `e2e` | 23 | 2 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| **Primary Total** | **10,620** | **183** | **unit + integration + e2e + smoke** |
+| **Primary Total** | **10,813** | **183** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 10,458 | 176 | `-m "unit and not slow"` |
-| `test-integration` | 146 | 5 | `-m "integration or e2e or slow"` |
+| `test-unit` | 10,651 | 176 | `-m "unit and not slow"` |
+| `test-integration` | 162 | 7 | `-m "integration or e2e or slow or smoke"` |
 | `smoke-test` | 16 | 2 | `-m smoke` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
@@ -225,17 +225,17 @@ tests/
 | Test File | Tests | Coverage Area |
 |-----------|-------|---------------|
 | `test_diff_comparison.py` | 192 | Data view diff comparison feature with inventory support |
-| `test_ux_features.py` | 133 | UX features: --open, --stats, --output, --list-dataviews formats, inventory validation, inventory summary, include-all-inventory |
+| `test_ux_features.py` | 148 | UX features: --open, --stats, --output, --list-dataviews formats, inventory validation, inventory summary, include-all-inventory |
 | `test_org_report.py` | 257 | Org-wide component analysis: config, distribution, similarity, output formats, large org scaling, output path aliases |
 | `test_org_governance_checks.py` | 30 | Governance evaluation statuses, evidence scope, strict exits, and writer contracts |
 | `test_org_report_integration.py` | 46 | Org-wide analysis integration tests: end-to-end flows, caching, filtering, governance |
-| `test_cli.py` | 419 | Command-line interface and argument parsing |
+| `test_cli.py` | 465 | Command-line interface and argument parsing |
 | `test_profiles.py` | 122 | Multi-organization profile support |
 | `test_derived_inventory.py` | 64 | Derived fields inventory feature |
 | `test_diff_snapshot_cjapy_payloads.py` | 15 | Diff snapshot cjapy payload classification |
 | `test_inventory_pragma_coverage.py` | 18 | Inventory pragma coverage hardening |
 | `test_inventory_summary_cjapy_payloads.py` | 8 | Inventory summary cjapy payload classification |
-| `test_inventory_utils.py` | 57 | Inventory utilities and helpers |
+| `test_inventory_utils.py` | 61 | Inventory utilities and helpers |
 | `test_segments_inventory.py` | 71 | Segments inventory feature |
 | `test_edge_cases.py` | 35 | Edge cases, configuration dataclasses, custom exceptions |
 | `test_calculated_metrics_inventory.py` | 406 | Calculated metrics inventory feature |
@@ -266,7 +266,7 @@ tests/
 | `test_early_exit.py` | 11 | Early exit optimizations |
 | `test_data_quality.py` | 33 | Data quality validation logic |
 | `test_parallel_validation.py` | 8 | Parallel validation operations |
-| `test_discovery_formatters.py` | 38 | Shared discovery formatters, WorkerArgs dataclass, _exit_error, BANNER_WIDTH |
+| `test_discovery_formatters.py` | 51 | Shared discovery formatters, WorkerArgs dataclass, _exit_error, BANNER_WIDTH |
 | `test_discovery_normalization.py` | 17 | Discovery normalization helpers (missing values, owner extraction, tags) |
 | `test_discovery_payloads.py` | 63 | Discovery payload classification (error detection, component extraction) |
 | `test_discovery_component_consistency.py` | 7 | Discovery component retrieval consistency |
@@ -299,7 +299,7 @@ tests/
 | `test_lock_manager.py` | 68 | Lock manager acquire/release/heartbeat lifecycle |
 | `test_lazy_forwarding.py` | 73 | Lazy-forwarding infrastructure and make_getattr() |
 | `test_lock_backend_edge_cases.py` | 173 | Lock backend metadata I/O, stale detection, legacy parsing |
-| `test_derived_fields_coverage.py` | 161 | Derived field complexity scoring, logic summary, predicates |
+| `test_derived_fields_coverage.py` | 214 | Derived field complexity scoring, logic summary, predicates |
 | `test_org_analyzer_coverage.py` | 191 | Org analyzer governance, naming audit, sampling, memory, drift, clustering |
 | `test_org_analyzer_metadata_enrichment.py` | 3 | Org analyzer metadata enrichment payload handling |
 | `test_api_coverage.py` | 98 | API cache, quality, fetch, resilience exception paths |
@@ -316,9 +316,9 @@ tests/
 | `test_diff_command_coverage.py` | 70 | Diff command edge cases and coverage |
 | `test_generator_interactive_and_console.py` | 57 | Generator interactive and console tests |
 | `test_generator_remaining_coverage.py` | 88 | Generator remaining coverage edge cases |
-| `test_interactive_discovery_coverage.py` | 118 | Interactive discovery and helpers coverage |
+| `test_interactive_discovery_coverage.py` | 132 | Interactive discovery and helpers coverage |
 | `test_lock_backends.py` | 51 | Lock backends edge cases and coverage |
-| `test_main_impl_cli_coverage.py` | 102 | _main_impl CLI path coverage |
+| `test_main_impl_cli_coverage.py` | 107 | _main_impl CLI path coverage |
 | `test_main_impl_coverage.py` | 66 | _main_impl coverage edge cases |
 | `test_org_cache_branches.py` | 131 | Org cache branch coverage |
 | `test_org_writer_compat_contracts.py` | 116 | Org writer compatibility boundary contract tests |
@@ -353,7 +353,7 @@ tests/
 | `test_release_workflow.py` | 73 | release.yml, codeql.yml, and action pin contracts |
 | `test_cli_color_policy_e2e.py` | 7 | End-to-end CLI color policy behavior tests |
 | `test_discovery_exceptions.py` | 6 | Discovery exception classification contracts |
-| `test_orchestrator.py` | 19 | Automation orchestrator wrapper CLI and exit-code handling |
+| `test_orchestrator.py` | 25 | Automation orchestrator wrapper CLI and exit-code handling |
 | `test_pipeline_single.py` | 2 | Modular single-dataview pipeline wrapper tests |
 | `test_processing_execution_policy.py` | 17 | Processing execution-policy derivation tests |
 | `test_github_actions_audit.py` | 7 | GitHub Actions audit workflow helper and manifest staging tests |
@@ -372,16 +372,16 @@ tests/
 | `test_agent_mode.py` | 68 | --agent-mode CLI preset and resolution tests |
 | `test_agent_output_contract.py` | 46 | Centralized agent-output contract resolver tests |
 | `test_agent_playbooks.py` | 38 | Agent playbook structural validation tests |
-| `test_agent_workflows.py` | 69 | Agent workflow shell script validation tests |
+| `test_agent_workflows.py` | 70 | Agent workflow shell script validation tests |
 | `test_manifest_agent_contract.py` | 17 | Manifest vs runtime capability drift tests |
-| `test_tool_manifests.py` | 40 | Tool manifest schema and content tests |
+| `test_tool_manifests.py` | 42 | Tool manifest schema and content tests |
 | `test_watch_duration_parser.py` | 24 | parse_duration_seconds Nh|Nd|Nw grammar tests |
 | `test_redact_text.py` | 4 | redact_text public helper contract tests |
 | `test_watch_events.py` | 8 | cja-watch-event/v1 NDJSON schema conformance tests |
 | `test_watch_pipeline.py` | 11 | Watch pipeline cycle orchestrator tests |
 | `test_watch_cli.py` | 11 | Watch mode argparse acceptance and rejection tests |
 | `test_watch_prevalidation.py` | 57 | Watch flag semantic prevalidation tests |
-| `test_watch_command.py` | 22 | Watch command dispatch and signal handler tests |
+| `test_watch_command.py` | 26 | Watch command dispatch and signal handler tests |
 | `test_watch_signals.py` | 8 | SIGINT/SIGTERM exit-0 contract tests |
 | `test_watch_dispatch.py` | 2 | End-to-end dispatch wiring tests |
 | `test_watch_logging.py` | 4 | Structured-log event emission tests |
@@ -401,13 +401,13 @@ tests/
 | `test_csv_staging.py` | 17 | Staged CSV bundle publication and completion manifest tests |
 | `test_sdr_markdown_escaping.py` | 7 | SDR markdown vectorized cell-escaping characterization test |
 | `test_diff_excel.py` | 13 | Diff Excel row-coloring characterization tests |
-| `test_diff_report_coverage.py` | 28 | Metadata policy and coverage in HTML/CSV/Excel diffs |
+| `test_diff_report_coverage.py` | 30 | Metadata policy and coverage in HTML/CSV/Excel diffs |
 | `test_diff_markdown_escaping.py` | 4 | Diff Markdown and PR comment table-cell escaping |
 | `test_org_snapshot_parse_cache.py` | 3 | Org snapshot JSON parse-cache characterization test |
-| `test_diff_snapshot_retention.py` | 102 | Diff snapshot-retention parse-cache characterization test |
-| `test_diff_comparator_normalize.py` | 22 | Diff field-normalization type-fast-path characterization test |
+| `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
+| `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **10,620** | **Collected via pytest --collect-only** |
+| **Total** | **10,813** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
@@ -545,7 +545,7 @@ uv run pytest --cov=cja_auto_sdr --cov-report=html --cov-report=term
 ### CI Mapping
 
 - Linux unit coverage job: `pytest -m "unit and not slow" --cov=...`
-- Linux integration job: `pytest -m "integration or e2e or slow"`
+- Linux integration job: `pytest -m "integration or e2e or slow or smoke"`
 - macOS/Windows smoke job: `pytest -m smoke` plus direct CLI smoke commands
 - Release-gate focused PR job: targeted contract tests for version sync and CLI color policy
 
@@ -866,7 +866,7 @@ the `tests/README.md` inventory tree or count table.
 - [x] Performance benchmarking tests (implemented in test_optimized_validation.py)
 - [x] Tests for output formats including Excel (test_output_formats.py)
 - [x] Tests for batch processing functionality (test_batch_processor.py)
-- [x] Comprehensive test coverage (10,620 tests total)
+- [x] Comprehensive test coverage (10,813 tests total)
 - [x] Org-wide analysis tests (test_org_report.py) - 257 tests (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
 - [x] Org-wide analysis integration tests (test_org_report_integration.py) - 46 tests (end-to-end flows, caching, filtering, governance thresholds)
 - [x] Profile management tests (test_profiles.py) - 122 tests
@@ -876,10 +876,10 @@ the `tests/README.md` inventory tree or count table.
 - [x] Calculated metrics inventory tests (test_calculated_metrics_inventory.py) - 406 tests
 - [x] Segments inventory tests (test_segments_inventory.py) - 71 tests
 - [x] Derived fields inventory tests (test_derived_inventory.py) - 64 tests
-- [x] Inventory utilities tests (test_inventory_utils.py) - 57 tests
+- [x] Inventory utilities tests (test_inventory_utils.py) - 61 tests
 - [x] Git integration tests (test_git_integration.py) - 62 tests
 - [x] Inventory diff support in snapshot comparisons (test_diff_comparison.py) - 192 tests
-- [x] Inventory summary and include-all-inventory tests (test_ux_features.py) - 133 tests
+- [x] Inventory summary and include-all-inventory tests (test_ux_features.py) - 148 tests
 - [x] Parallel validation tests (test_parallel_validation.py)
 - [x] Validation caching tests (test_validation_cache.py)
 - [x] Early exit optimization tests (test_early_exit.py)

@@ -11,6 +11,8 @@ from typing import Any
 
 import cjapy
 
+from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
+
 __all__ = [
     "_build_inspection_name_resolution_logger",
     "_build_name_resolution_result",
@@ -349,7 +351,7 @@ def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
     return {
         "id": data_view_id,
         "name": generator._display_data_view_name(dv_info.get("name")),
-        "owner": dv_info.get("owner", {}).get("name", "N/A") if isinstance(dv_info.get("owner"), dict) else "N/A",
+        "owner": _extract_owner_name_from_record(dv_info),
         "metrics": metrics_count,
         "dimensions": dimensions_count,
         "total_components": metrics_count + dimensions_count,
@@ -456,7 +458,7 @@ def show_stats(
                 allow_nan=False,
             )
             if is_stdout or not output_file:
-                print(output_data)
+                generator._print_to_stdout(output_data)
             else:
                 generator._emit_output_or_exit(output_data, output_file, is_stdout)
         elif output_format == "csv":
@@ -473,7 +475,7 @@ def show_stats(
                 )
             output_data = "\n".join(lines)
             if is_stdout or not output_file:
-                print(output_data)
+                generator._print_to_stdout(output_data)
             else:
                 generator._emit_output_or_exit(output_data, output_file, is_stdout)
         else:

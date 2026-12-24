@@ -523,6 +523,7 @@ def list_datasets(
             exclude_pattern=exclude_pattern,
             limit=limit,
             sort_expression=sort_expression,
+            quiet=quiet,
         ),
         config_file=config_file,
         output_format=output_format,

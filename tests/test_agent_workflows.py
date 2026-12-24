@@ -936,6 +936,32 @@ def test_onboard_saves_baseline_snapshot(tmp_path: Path) -> None:
     assert any("--snapshot " in c and "dv_new" in c for c in calls), "Must save baseline snapshot"
 
 
+def test_onboard_writes_the_sdr_json_to_the_report_folder(tmp_path: Path) -> None:
+    """--agent-mode streams the SDR to stdout, so the script must save it before it says so."""
+    sdr_json = '{"metadata": {"Data View Name": "100% %s View"}}'
+    env, _log_path = _onboard_env(tmp_path)
+    _install_fake_uv(
+        tmp_path,
+        {
+            "--validate-config": (0, ""),
+            "--describe-dataview": (0, "{}"),
+            "--fail-on-quality": (0, sdr_json),
+        },
+    )
+
+    result = subprocess.run(
+        ["bash", str(WORKFLOWS_DIR / "onboard_dataview.sh")],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    sdr_file = tmp_path / "reports" / "dv_new_sdr.json"
+    assert sdr_file.read_text(encoding="utf-8") == f"{sdr_json}\n"
+    assert f"SDR written to: {sdr_file}" in result.stdout
+
+
 def test_onboard_exits_2_on_quality_gate_breach(tmp_path: Path) -> None:
     describe_json = '{"id":"dv_new"}'
     responses: dict[str, tuple[int, str]] = {

@@ -127,8 +127,8 @@ If you explicitly pass any of these options, your explicit value takes precedenc
 ### Examples by command family
 
 ```bash
-# SDR generation — preset/logging apply, artifact still lands under output_dir
-uv run cja_auto_sdr dv_abc123 --agent-mode --output-dir ./reports
+# SDR generation: the preset streams the SDR JSON to stdout, so save it from there
+uv run cja_auto_sdr dv_abc123 --agent-mode > dv_abc123_sdr.json
 
 # Batch generation — preset/logging apply, artifacts still land under output_dir
 uv run cja_auto_sdr dv_abc123 dv_def456 --agent-mode --continue-on-error --output-dir ./reports
@@ -475,7 +475,7 @@ export NOTION_PARENT_PAGE_ID=<page-id>
 
 ```bash
 # Two-step CI pattern: generate JSON, then push to Notion separately
-uv run cja_auto_sdr dv_12345 --format json --output-dir ./artifacts
+uv run cja_auto_sdr dv_12345 --format json --output ./artifacts/dv_12345_sdr.json
 uv run cja_auto_sdr --push-to-notion ./artifacts/dv_12345_sdr.json
 
 # Single-step: generate detail page and publish

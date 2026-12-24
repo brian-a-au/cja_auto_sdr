@@ -78,6 +78,9 @@ def _parse_multi_selection(selection: str, item_count: int) -> tuple[list[int] |
                 end = int(range_parts[1])
                 if start > end:
                     start, end = end, start
+                # Check the ends first: expanding a range such as 1-9999999 takes seconds and much memory.
+                if start < 1 or end > item_count:
+                    return None, f"Invalid selection(s): {part}. Valid range: 1-{item_count}"
                 for index in range(start, end + 1):
                     selected_indices.add(index)
             except ValueError:

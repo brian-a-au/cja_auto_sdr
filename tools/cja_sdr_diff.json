@@ -27,7 +27,7 @@
       },
       "snapshot": {
         "type": "string",
-        "description": "File path to an existing baseline snapshot JSON file for the 'diff_snapshot' command. New snapshots are only written via auto_snapshot into snapshot_dir."
+        "description": "File path to an existing baseline snapshot JSON file for the 'diff_snapshot' command. This tool has no auto_snapshot parameter. To save a new snapshot, use the snapshot parameter of cja_sdr_generate."
       },
       "format": {
         "type": "string",

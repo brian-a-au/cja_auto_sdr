@@ -41,24 +41,16 @@
       },
       "max_issues": {
         "type": "integer",
-        "description": "Maximum number of quality issues allowed before failing. Only relevant when fail_on_quality is set.",
+        "description": "Limits the list of quality issues in the output to the top N by severity (0 = show all, the default). It is not a gate and does not change the result of fail_on_quality.",
         "minimum": 0
       },
       "snapshot": {
         "type": "string",
-        "description": "File path to write a JSON snapshot of this SDR for later diff comparison."
-      },
-      "snapshot_dir": {
-        "type": "string",
-        "description": "Directory path where auto-generated snapshots are stored. Used with auto_snapshot."
-      },
-      "auto_snapshot": {
-        "type": "boolean",
-        "description": "Automatically save a timestamped snapshot to snapshot_dir after generation."
+        "description": "File path to write a JSON snapshot of the data view for a later diff comparison. This is a mode of its own: the run saves only the snapshot and writes no SDR, so call the tool a second time without it to get the SDR."
       },
       "profile": {
         "type": "string",
-        "description": "Named credential profile to use (as configured via --config). Defaults to the default profile."
+        "description": "Named credential profile to use, i.e. the name of a folder in ~/.cja/orgs/. `cja_auto_sdr --profile-list` lists them. When omitted, the CJA_PROFILE variable and then the other credential sources are used. Cannot be combined with config_file."
       },
       "config_file": {
         "type": "string",
