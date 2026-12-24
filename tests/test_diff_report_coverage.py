@@ -13,7 +13,10 @@ from openpyxl import load_workbook
 from cja_auto_sdr.diff.models import DiffCoverage, DiffResult, DiffSummary, MetadataDiff, coverage_rows
 from cja_auto_sdr.output.diff.csv import write_diff_csv_output
 from cja_auto_sdr.output.diff.excel import write_diff_excel_output
+from cja_auto_sdr.output.diff.grouped import write_diff_grouped_by_field_output
 from cja_auto_sdr.output.diff.html import write_diff_html_output
+from cja_auto_sdr.output.diff.pr_comment import write_diff_pr_comment_output
+from cja_auto_sdr.output.run_summary import build_diff_step_summary
 
 logger = logging.getLogger("test_diff_report_coverage")
 
@@ -290,3 +293,20 @@ def test_grouped_inventory_follows_limit():
     assert "... and 2 more" in out.split("Segments")[1]
     unlimited = write_diff_grouped_by_field_output(_inventory_result(), use_color=False, limit=0)
     assert "more" not in unlimited.split("Segments")[1]
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_short_outputs_report_metadata_changes(include):
+    """The PR comment, the grouped view and the GitHub step summary state metadata changes like the other reports."""
+    renderers = (
+        write_diff_pr_comment_output,
+        lambda result: write_diff_grouped_by_field_output(result, use_color=False),
+        build_diff_step_summary,
+    )
+    suffix = "(counted)" if include else "(not counted; use --include-metadata-changes)"
+    for render in renderers:
+        lines = render(_result(metadata_changes=2, include=include, coverage=None)).splitlines()
+        assert [line.removeprefix("- ") for line in lines if "Metadata changes:" in line] == [
+            f"Metadata changes: 2 {suffix}"
+        ]
+        assert "Metadata changes:" not in render(_result(metadata_changes=0, include=include, coverage=None))

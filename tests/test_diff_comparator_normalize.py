@@ -4,9 +4,22 @@ Validates that _normalize_value correctly normalizes various input types
 for consistent diff comparison.
 """
 
+import ast
+import inspect
+import json
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
+
+from cja_auto_sdr.diff.comparator import DataViewComparator
+from cja_auto_sdr.inventory import calculated_metrics, segments
+from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
+from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
+
+QUIET = logging.getLogger("test_diff_comparator_normalize.quiet")
+QUIET.disabled = True
 
 
 class TestDerivedDefinitions:
@@ -202,6 +215,165 @@ class TestInventoryDefinitions:
             "calculated_metric",
             ("metric_references", "segment_references"),
         )
+
+
+REFERENCE_FIELDS = ("dimension_references", "metric_references", "segment_references")
+
+
+def _builder_references(kind, definition):
+    """Return the reference lists that the inventory builder reads from a definition."""
+    item = {"id": "one", "name": "One", "definition": definition}
+    if kind == "segment":
+        built = SegmentsInventoryBuilder(QUIET)._process_segment(item).to_full_dict()
+        built["segment_references"] = built["other_segment_references"]
+    else:
+        built = CalculatedMetricsInventoryBuilder(QUIET)._process_metric(item).to_full_dict()
+    return {field: built[field] for field in REFERENCE_FIELDS}
+
+
+def _definition_change_is_masked(kind, source, target, ignores=REFERENCE_FIELDS):
+    items = [{"id": "one", "definition_json": json.dumps(definition)} for definition in (source, target)]
+    comparator = DataViewComparator(ignore_fields=list(ignores), logger=QUIET)
+    return "definition_json" not in comparator._find_inventory_changed_fields(*items, kind)
+
+
+def _module_strings(module):
+    """Every text in the source of a module, so also every key and function name that it knows."""
+    tree = ast.parse(inspect.getsource(module))
+    return sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)})
+
+
+class TestReferenceMaskFollowsTheBuilders:
+    """The mask and the inventory builders must read references at the same places.
+
+    The expected result comes from the builder itself: when it reads the changed name as
+    a reference, the mask must hide the change, and when it does not, the change stays.
+    """
+
+    SHAPES = {
+        "segment": [
+            ("dimension_references", lambda n: {"func": "streq", "val": {"func": "attr", "name": n}, "str": "a"}),
+            ("metric_references", lambda n: {"func": "event-exists", "evt": {"func": "event", "name": n}}),
+            (
+                "metric_references",
+                lambda n: {"func": "gt", "val": {"func": "total", "evt": {"func": "event", "name": n}}, "num": 1},
+            ),
+            (
+                "dimension_references",
+                lambda n: {"func": "gt", "val": {"func": "total-distinct", "field": {"func": "attr", "name": n}}},
+            ),
+            (
+                "dimension_references",
+                lambda n: {"func": "dimension-restriction", "attribute": {"func": "attr", "name": n}, "limit": "same"},
+            ),
+            (
+                "metric_references",
+                lambda n: {
+                    "func": "sequence",
+                    "stream": [
+                        {
+                            "func": "container",
+                            "context": "hits",
+                            "pred": {"func": "event-exists", "evt": {"func": "event", "name": n}},
+                        }
+                    ],
+                },
+            ),
+        ],
+        "calculated_metric": [
+            ("metric_references", lambda n: {"func": "col-sum", "cols": [{"func": "metric", "name": n}]}),
+            ("metric_references", lambda n: {"func": "waskr-lift", "success-metric": {"func": "metric", "name": n}}),
+            (
+                "metric_references",
+                lambda n: {"func": "if", "cond": {"func": "gt", "col1": {"func": "metric", "name": n}, "col2": 0}},
+            ),
+            ("dimension_references", lambda n: {"func": "count-distinct-metric", "field": {"func": "attr", "name": n}}),
+            (
+                "segment_references",
+                lambda n: {
+                    "func": "calc-metric",
+                    "formula": {"func": "metric", "name": "metrics/orders"},
+                    "filters": [{"func": "segment-ref", "id": n}],
+                },
+            ),
+            ("metric_references", lambda n: [None, {"func": "metric", "name": n}]),
+            ("metric_references", lambda n: n),
+        ],
+    }
+
+    @staticmethod
+    def _wrap(kind, node):
+        if kind == "segment":
+            return {"func": "segment", "container": {"func": "container", "context": "hits", "pred": node}}
+        return {"func": "calc-metric", "formula": node}
+
+    @pytest.mark.parametrize(
+        ("kind", "field", "shape"), [(kind, *case) for kind, cases in SHAPES.items() for case in cases]
+    )
+    def test_cja_shapes(self, kind, field, shape):
+        source, target = (self._wrap(kind, shape(name)) for name in ("x/old", "x/new"))
+        assert "old" in _builder_references(kind, source)[field]
+        assert _builder_references(kind, source)[field] != _builder_references(kind, target)[field]
+        assert _definition_change_is_masked(kind, source, target, (field,))
+        others = [name for name in REFERENCE_FIELDS if name != field]
+        assert not _definition_change_is_masked(kind, source, target, others)
+
+    def test_filters_beside_the_formula(self):
+        source, target = (
+            {
+                **self._wrap("calculated_metric", {"func": "metric", "name": "metrics/orders"}),
+                "filters": [{"func": "segment-ref", "id": name}],
+            }
+            for name in ("old", "new")
+        )
+        assert _definition_change_is_masked("calculated_metric", source, target, ("segment_references",))
+        assert not _definition_change_is_masked("calculated_metric", source, target, ("metric_references",))
+
+    def test_other_edits_beside_a_masked_reference_stay(self):
+        def segment(name, value):
+            return self._wrap("segment", {"func": "streq", "val": {"func": "attr", "name": name}, "str": value})
+
+        assert _definition_change_is_masked("segment", segment("x/old", "a"), segment("x/new", "a"))
+        assert not _definition_change_is_masked("segment", segment("x/old", "a"), segment("x/new", "b"))
+
+    @pytest.mark.parametrize("kind", ["segment", "calculated_metric"])
+    def test_every_key_and_function_of_the_builder(self, kind):
+        """Try each text of the builder module as a key and as a function name."""
+        references = [
+            lambda n: n,
+            lambda n: {"func": "attr", "name": n},
+            lambda n: {"func": "event", "name": n},
+            lambda n: {"func": "metric", "name": n},
+            lambda n: {"func": "segment", "id": n},
+            lambda n: {"func": "segment-ref", "segment_id": n},
+            lambda n: {"func": "other", "evt": {"func": "event", "name": n}},
+            lambda n: {"func": "other", "val": {"func": "other", "field": {"func": "attr", "name": n}}},
+        ]
+        strings = _module_strings(segments if kind == "segment" else calculated_metrics)
+        shapes = [
+            (f"{key}{'[]' if as_list else ''}/{index}", key, as_list, reference)
+            for key in strings
+            if key not in ("func", "context")
+            for as_list in (False, True)
+            for index, reference in enumerate(references)
+        ]
+        read, wrong = 0, []
+        for label, key, as_list, reference in shapes:
+            nodes = [reference(name) for name in ("x/old", "x/new")]
+            source, target = (self._wrap(kind, {"func": "other", key: [node] if as_list else node}) for node in nodes)
+            is_reference = _builder_references(kind, source) != _builder_references(kind, target)
+            read += is_reference
+            if is_reference != _definition_change_is_masked(kind, source, target):
+                wrong.append(label)
+        for func in strings:
+            for key in ("name", "id", "segment_id"):
+                source, target = (self._wrap(kind, {"func": func, key: name}) for name in ("x/old", "x/new"))
+                is_reference = _builder_references(kind, source) != _builder_references(kind, target)
+                read += is_reference
+                if is_reference != _definition_change_is_masked(kind, source, target):
+                    wrong.append(f"{func}.{key}")
+        assert wrong == []
+        assert read > 20
 
 
 class TestMaskSkipping:

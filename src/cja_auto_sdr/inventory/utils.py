@@ -15,6 +15,7 @@ Version: 1.0.0
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime
 from typing import Any
 
@@ -87,11 +88,17 @@ def extract_tags(tags_data: Any) -> list[str]:
         List of tag name strings
     """
     if isinstance(tags_data, list):
-        return [t.get("name", str(t)) if isinstance(t, dict) else str(t) for t in tags_data]
+        names = [t.get("name") if isinstance(t, dict) else str(t) for t in tags_data]
+        return [str(t) if name is None else name for t, name in zip(tags_data, names, strict=True)]
     return []
 
 
 # ==================== API RESPONSE HANDLING ====================
+
+
+def _is_missing_cell(value: Any) -> bool:
+    """True for the values with which pandas marks a missing cell. None is a real API value and stays."""
+    return value is pd.NA or value is pd.NaT or (isinstance(value, float) and math.isnan(value))
 
 
 def normalize_api_response(
@@ -119,7 +126,11 @@ def normalize_api_response(
         if response.empty:
             log.info(f"No {response_type} found (empty DataFrame)")
             return None
-        return response.to_dict("records")
+        # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
+        return [
+            {key: value for key, value in record.items() if not _is_missing_cell(value)}
+            for record in response.to_dict("records")
+        ]
 
     if isinstance(response, list):
         if not response:

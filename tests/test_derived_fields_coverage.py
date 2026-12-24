@@ -250,6 +250,34 @@ class TestInferOutputType:
         result = b._infer_output_type([{"func": "match", "branches": "bad"}])
         assert result == "unknown"
 
+    @pytest.mark.parametrize("branches", [None, 5, {"pred": {"func": "true"}}])
+    def test_match_branches_of_another_type(self, branches):
+        assert _builder()._infer_output_type([{"func": "match", "branches": branches}]) == "unknown"
+
+    def test_last_function_object_decides(self):
+        """An entry that is not an object is skipped, as in the other readers."""
+        b = _builder()
+        assert b._infer_output_type([{"func": "divide"}, None]) == "numeric"
+        assert b._infer_output_type([None, "text"]) == "unknown"
+
+    @pytest.mark.parametrize(
+        "definition",
+        [
+            [{"func": "raw-field", "id": "a"}, None],
+            [{"func": "raw-field", "id": "a"}, {"func": "match", "branches": None}],
+        ],
+    )
+    def test_malformed_definition_does_not_lose_the_inventory(self, definition):
+        """One malformed field must not remove the other fields from the inventory."""
+        good = [{"func": "raw-field", "id": "a", "label": "1"}, {"func": "lowercase", "field": "1"}]
+        rows = [
+            {"id": f"dimensions/{name}", "name": name, "sourceFieldType": "derived", "fieldDefinition": json.dumps(d)}
+            for name, d in (("bad", definition), ("good", good))
+        ]
+        inventory = _builder().build(pd.DataFrame(), pd.DataFrame(rows), "dv_test", "Test")
+        assert [f.component_name for f in inventory.fields] == ["bad", "good"]
+        assert inventory.fields[1].logic_summary == "Applies lowercase"
+
     def test_unknown_func(self):
         b = _builder()
         assert b._infer_output_type([{"func": "profile"}]) == "unknown"
@@ -649,6 +677,49 @@ class TestDescribePredicate:
     def test_or_non_list_preds_returns_empty(self, b):
         result = b._describe_predicate({"func": "or", "preds": "bad"})
         assert result == ""
+
+    @pytest.mark.parametrize("func", ["starts-with", "starts_with"])
+    def test_starts_with_spellings(self, b, func):
+        """CJA sends the name with a hyphen. The underscore form stays valid."""
+        pred = {"func": func, "field": "1", "val": "https"}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == 'url starts "https"'
+
+    @pytest.mark.parametrize("func", ["ends-with", "ends_with"])
+    def test_ends_with_spellings(self, b, func):
+        pred = {"func": func, "field": "1", "val": ".html"}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == 'url ends ".html"'
+
+    def test_not_wraps_its_predicate(self, b):
+        pred = {"func": "not", "pred": {"func": "isset", "field": "1"}}
+        assert b._describe_predicate(pred, label_map={"1": "url"}) == "NOT (url exists)"
+
+    def test_not_does_not_use_up_the_depth_of_a_group(self, b):
+        negated = {"func": "not", "pred": {"func": "contains", "val": "/beta/"}}
+        group = {"func": "and", "preds": [negated, {"func": "isset"}]}
+        result = b._describe_predicate(group, match_field="url")
+        assert result == 'NOT (url contains "/beta/") AND url exists'
+        negated_group = {"func": "not", "pred": {"func": "or", "preds": [{"func": "isset"}, {"func": "eq", "val": 1}]}}
+        assert b._describe_predicate(negated_group, match_field="url") == "NOT (url exists OR url=1)"
+
+    @pytest.mark.parametrize("pred", [None, "bad", {}, {"func": "is_visitors_first"}])
+    def test_not_without_readable_predicate_returns_empty(self, b, pred):
+        assert b._describe_predicate({"func": "not", "pred": pred}) == ""
+
+    def test_group_counts_the_parts_that_have_no_text(self, b):
+        """A part with no text is counted, so the summary does not look complete."""
+        known = {"func": "streq", "val": "a"}
+        unknown = {"func": "is_visitors_first", "lookback": 5}
+        nested = {"func": "and", "preds": [known, known]}
+
+        def describe(func, *preds):
+            return b._describe_predicate({"func": func, "preds": list(preds)}, match_field="url")
+
+        assert describe("or", known, unknown) == 'url="a" OR +1 more'
+        assert describe("and", nested, known) == 'url="a" AND +1 more'
+        assert describe("or", unknown, known, unknown, known) == 'url="a" OR +3 more'
+        assert describe("or", unknown) == "1 condition"
+        assert describe("and", nested, nested) == "2 conditions"
+        assert describe("and") == ""
 
     def test_unknown_func_returns_empty(self, b):
         result = b._describe_predicate({"func": "unknown_op", "val": "x"})
@@ -1078,6 +1149,48 @@ class TestCountPredicateOperatorsNonDict:
         assert depth == 0
 
 
+class TestCountPredicateOperators:
+    """Every operator that CJA sends counts once."""
+
+    @pytest.mark.parametrize(
+        "func",
+        [
+            "starts-with",
+            "ends-with",
+            "starts_with",
+            "ends_with",
+            "streq",
+            "strne",
+            "ge",
+            "le",
+            "gte",
+            "lte",
+            "contains",
+        ],
+    )
+    def test_comparison_counts_once(self, func):
+        assert _builder()._count_predicate_operators({"func": func, "field": "1", "val": "x"}) == (1, 0)
+
+    def test_not_counts_itself_and_its_predicate(self):
+        group = {"func": "or", "preds": [{"func": "streq", "val": "a"}, {"func": "ends-with", "val": "b"}]}
+        count = _builder()._count_predicate_operators
+        assert count({"func": "not", "pred": {"func": "isset"}}) == (2, 0)
+        assert count({"func": "not", "pred": group}) == (4, 1)
+        assert count({"func": "not", "pred": "bad"}) == (1, 0)
+
+    def test_every_operator_with_text_is_counted(self):
+        """The counter and the describer must know the same operators."""
+        builder = _builder()
+        names = (
+            "eq streq ne strne gt gte ge lt lte le contains starts-with starts_with ends-with ends_with "
+            "isset regex_match true"
+        ).split()
+        for func in names:
+            pred = {"func": func, "field": "1", "val": "x"}
+            assert builder._describe_predicate(pred), func
+            assert builder._count_predicate_operators(pred) == (1, 0), func
+
+
 # ==================== _get_field_short_name() empty field_id ====================
 
 
@@ -1371,6 +1484,30 @@ class TestDescribeMathLogic:
         )
         assert result == "Math: total - discount"
 
+    RAW = [
+        {"func": "raw-field", "id": "commerce.orders", "label": "o"},
+        {"func": "raw-field", "id": "web.visits", "label": "v"},
+        {"func": "raw-field", "id": "web.hits", "label": "h"},
+    ]
+
+    @pytest.mark.parametrize(
+        ("func", "fields", "expected"),
+        [
+            ("divide", ["v", "o"], "Math: visits / orders"),
+            ("subtract", ["h", "v"], "Math: hits - visits"),
+            ("add", ["h", "o", "v"], "Math: hits + orders + visits"),
+            ("add", ["h", "o", "v", "h", "o"], "Math: hits + orders + visits + 2 more"),
+            ("multiply", ["v", 100], "Math: visits x 100"),
+        ],
+    )
+    def test_operands_come_from_the_function(self, func, fields, expected):
+        """The order of the raw fields does not decide the order of the operands."""
+        assert _build_one([*self.RAW, {"func": func, "fields": fields}]).logic_summary == expected
+
+    def test_unknown_operand_is_not_replaced_by_another_field(self):
+        summary = _build_one([*self.RAW, {"func": "divide", "fields": ["v", "gone"]}]).logic_summary
+        assert summary == "Math: Math (Division)"
+
     def test_math_no_fields_returns_empty(self):
         """Math functions with fewer than 2 schema fields returns empty."""
         builder = _builder()
@@ -1569,3 +1706,128 @@ class TestLogicSummaryMatchClassifyRuleNames:
         parsed = builder._parse_definition(functions)
         summary = builder._generate_logic_summary(functions, parsed, "Test")
         assert "lookup" in summary.lower() or "classify" in summary.lower()
+
+
+# ==================== Case When with the operator names that CJA sends ====================
+
+
+def test_case_when_shows_and_counts_every_condition():
+    """A rule with "starts with", "ends with" or a negation keeps all its conditions."""
+    field = _build_one(
+        [
+            {"func": "raw-field", "id": "web.pageURL", "label": "1"},
+            {
+                "func": "match",
+                "field": "1",
+                "branches": [
+                    {
+                        "pred": {
+                            "func": "or",
+                            "preds": [
+                                {"func": "contains", "field": "1", "val": "/beta/"},
+                                {"func": "starts-with", "field": "1", "val": "app"},
+                            ],
+                        },
+                        "map-to": "Test page",
+                    },
+                    {"pred": {"func": "not", "pred": {"func": "isset"}}, "map-to": "Missing"},
+                    {"pred": {"func": "true"}, "map-to": "Other"},
+                ],
+            },
+        ],
+    )
+    assert field.logic_summary == (
+        'Case When (3): pageURL contains "/beta/" OR pageURL starts "app"→"Test page"; '
+        'NOT (pageURL exists)→"Missing"; default→"Other"'
+    )
+    # Three branches, plus or/contains/starts-with, plus not/isset, plus true.
+    assert field.operator_count == 9
+
+
+# ==================== Key names that CJA sends ====================
+
+
+class TestCjaFunctionKeys:
+    """The summaries read the keys of real payloads. The older keys stay as a fallback."""
+
+    RAW = {"func": "raw-field", "id": "web.webPageDetails.name", "label": "1"}
+
+    def _summary(self, *functions):
+        return _build_one([self.RAW, *functions]).logic_summary
+
+    def _regex(self, **keys):
+        return {"func": "regex-replace", "field": "1", "case-sensitive": False, **keys}
+
+    def test_regex_replace(self):
+        assert self._summary(self._regex(regex="^/old/", **{"output-format": "/new/"})) == ('Regex: /^/old// → "/new/"')
+        assert self._summary(self._regex(regex="^/old/", **{"output-format": ""})) == "Regex: remove /^/old//"
+
+    def test_regex_replace_counts_in_the_score(self):
+        real = _build_one([self.RAW, self._regex(regex="a+", **{"output-format": "b"})])
+        old = _build_one([self.RAW, self._regex(pattern="a+", replacement="b")])
+        none = _build_one([self.RAW, self._regex()])
+        assert real.logic_summary == old.logic_summary == 'Regex: /a+/ → "b"'
+        assert real.complexity_score == old.complexity_score == none.complexity_score + 1.0
+
+    @pytest.mark.parametrize(
+        ("offset", "context", "expected"),
+        [
+            (1, "session", "Next value of name (session)"),
+            (-1, "session", "Previous value of name (session)"),
+            (2, "person", "Next value of name (person, offset 2)"),
+            (-3, None, "Previous value of name (offset 3)"),
+            (0, "session", "Sequential value lookup"),
+            (None, "session", "Sequential value lookup"),
+        ],
+    )
+    def test_shift_field_values(self, offset, context, expected):
+        node = {"func": "shift-field-values", "bead-field": "1", "include-repeats": False, "shift-offset": offset}
+        if context:
+            node["strand-container"] = {"context": context}
+        assert self._summary(node) == expected
+
+    def test_shift_field_values_without_a_known_field(self):
+        assert self._summary({"func": "shift-field-values", "bead-field": "9", "shift-offset": 1}) == (
+            "Next value lookup"
+        )
+
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [
+            (
+                {"container": {"context": "session"}, "selection-criteria": "last"},
+                "Deduplicate name per session (keep last)",
+            ),
+            (
+                {"container": {"context": "person"}, "selection-criteria": "first"},
+                "Deduplicate name per person (keep first)",
+            ),
+            ({"container": {"context": "session"}}, "Deduplicate name per session"),
+            ({"scope": "session"}, "Deduplicate name per session"),
+            ({"container": None}, "Deduplicate name"),
+        ],
+    )
+    def test_deduplicate(self, keys, expected):
+        assert self._summary({"func": "deduplicate", "field": "1", **keys}) == expected
+
+    def test_input_can_be_a_component_reference(self):
+        reference = {"func": "field-def-reference", "id": "metrics/orders", "namespace": "aa", "label": "2"}
+        assert self._summary(reference, {"func": "deduplicate", "field": "2"}) == "Deduplicate orders"
+
+    def test_event_depth(self):
+        node = {
+            "func": "depth",
+            "bead-container": {"context": "event"},
+            "strand-container": {"context": "session"},
+            "pred": {"func": "true"},
+        }
+        assert self._summary(node) == "Counts event depth per session"
+        node["pred"] = {"func": "streq", "field": "1", "val": "home"}
+        assert self._summary(node) == 'Counts event depth per session where name="home"'
+        node["pred"] = {"func": "is_visitors_first", "lookback": 5}
+        assert self._summary(node) == "Counts event depth per session with a condition"
+        del node["pred"], node["strand-container"]
+        assert self._summary(node) == "Counts event depth"
+        assert self._summary({"func": "depth", "strand-container": {"context": "session"}}) == (
+            "Counts depth per session"
+        )
