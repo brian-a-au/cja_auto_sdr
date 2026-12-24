@@ -4811,7 +4811,9 @@ def run_dry_run(
 
         # Test API with getDataViews call (with retry for transient errors)
         available_dvs = make_api_call_with_retry(
-            cja.getDataViews,
+            list_data_views,
+            cja,
+            logger,
             logger=logger,
             operation_name="getDataViews (dry-run)",
         )
@@ -4821,11 +4823,9 @@ def run_dry_run(
             print(f"  ✓ Found {dv_count} accessible data view(s)")
         elif available_dvs is None:
             print("  ⚠ API connection returned None - may be unstable")
-            available_dvs = []
         else:
             detail = _describe_unexpected_probe_payload(available_dvs)
             print(f"  ⚠ API connection returned unexpected payload ({detail})")
-            available_dvs = []
     except (KeyboardInterrupt, SystemExit):
         print()
         print(ConsoleColors.warning("Dry-run cancelled."))
@@ -4841,16 +4841,6 @@ def run_dry_run(
     # Step 3: Validate each data view
     print()
     print(f"[3/3] Validating {len(data_views)} data view(s)...")
-
-    # Build set of available data view IDs for quick lookup
-    available_ids = set()
-    if available_dvs is not None and (
-        (isinstance(available_dvs, pd.DataFrame) and not available_dvs.empty)
-        or (not isinstance(available_dvs, pd.DataFrame) and available_dvs)
-    ):
-        for dv in available_dvs:
-            if isinstance(dv, dict):
-                available_ids.add(dv.get("id", ""))
 
     valid_count = 0
     invalid_count = 0
