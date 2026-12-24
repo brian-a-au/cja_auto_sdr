@@ -547,6 +547,32 @@ class TestDispatchInventorySummaryMode:
 
         assert code == 1
 
+    def test_unwritable_output_is_an_error_line_and_exit_1(self, capsys):
+        """A summary file that cannot be written must not end in a traceback; later views still run."""
+        args = _make_args(format="json")
+        denied = PermissionError(13, "Permission denied", "ro/x.json")
+        gen = SimpleNamespace(
+            ConsoleColors=_ConsoleColors,
+            process_inventory_summary=MagicMock(side_effect=[denied, {}]),
+        )
+        run_state = {}
+        with patch("cja_auto_sdr.cli.execution._generator_module", return_value=gen):
+            with pytest.raises(SystemExit) as exc_info:
+                dispatch_inventory_summary_mode(
+                    args,
+                    data_views=["dv_1", "dv_2"],
+                    effective_log_level="INFO",
+                    inventory_order=["segments"],
+                    run_state=run_state,
+                )
+
+        assert exc_info.value.code == 1
+        assert gen.process_inventory_summary.call_count == 2
+        assert run_state["details"] == {"operation_success": False}
+        err = capsys.readouterr().err
+        assert "ERROR: Failed to write the inventory summary of dv_1" in err
+        assert "ro/x.json" in err
+
 
 class TestExecuteSdrProcessingModesQualityOnly:
     """Tests for execute_sdr_processing_modes() and _run_single_mode() quality-report-only path."""

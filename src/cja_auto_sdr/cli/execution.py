@@ -165,22 +165,29 @@ def dispatch_inventory_summary_mode(
 
     failed = False
     for index, dv_id in enumerate(data_views):
-        summary = generator.process_inventory_summary(
-            data_view_id=dv_id,
-            config_file=args.config_file,
-            output_dir=args.output_dir,
-            log_level=effective_log_level,
-            log_format=args.log_format,
-            output_format=summary_format,
-            quiet=args.quiet,
-            profile=getattr(args, "profile", None),
-            include_derived=getattr(args, "include_derived_inventory", False),
-            include_calculated=getattr(args, "include_calculated_metrics", False),
-            include_segments=getattr(args, "include_segments_inventory", False),
-            inventory_order=inventory_order,
-            output_file=output_file,
-            log_to_stderr=bool(getattr(args, "agent_mode", False)),
-        )
+        try:
+            summary = generator.process_inventory_summary(
+                data_view_id=dv_id,
+                config_file=args.config_file,
+                output_dir=args.output_dir,
+                log_level=effective_log_level,
+                log_format=args.log_format,
+                output_format=summary_format,
+                quiet=args.quiet,
+                profile=getattr(args, "profile", None),
+                include_derived=getattr(args, "include_derived_inventory", False),
+                include_calculated=getattr(args, "include_calculated_metrics", False),
+                include_segments=getattr(args, "include_segments_inventory", False),
+                inventory_order=inventory_order,
+                output_file=output_file,
+                log_to_stderr=bool(getattr(args, "agent_mode", False)),
+            )
+        except OSError as e:
+            print(
+                generator.ConsoleColors.error(f"ERROR: Failed to write the inventory summary of {dv_id}: {e}"),
+                file=sys.stderr,
+            )
+            summary = {"error": str(e)}
         if isinstance(summary, dict) and "error" in summary:
             failed = True
         if index < len(data_views) - 1:
@@ -760,11 +767,15 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> boo
     snapshot = refetched
 
     print(f"Saving snapshot to: {git_dir}")
-    generator.save_git_friendly_snapshot(
-        snapshot=snapshot,
-        output_dir=git_dir,
-        quality_issues=result.dq_issues if hasattr(result, "dq_issues") else None,
-    )
+    try:
+        generator.save_git_friendly_snapshot(
+            snapshot=snapshot,
+            output_dir=git_dir,
+            quality_issues=result.dq_issues if hasattr(result, "dq_issues") else None,
+        )
+    except OSError as e:
+        print(generator.ConsoleColors.error(f"  Git commit failed: Could not save the snapshot: {e}"))
+        return False
 
     commit_success, commit_result = generator.git_commit_snapshot(
         snapshot_dir=git_dir,
