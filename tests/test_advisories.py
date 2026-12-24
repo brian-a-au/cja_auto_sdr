@@ -347,6 +347,20 @@ class TestOrgReportAdvisoryBuilder:
         }
         assert finding.recommended_actions == ["review_drift_activity", "compare_recent_reports"]
 
+    def test_drift_activity_message_counts_all_drifting_data_views(self):
+        from cja_auto_sdr.core.advisory_builders import build_org_report_advisories
+        from cja_auto_sdr.org.models import OrgReportTrending
+
+        scores = {f"dv{i:02d}": i / 100 for i in range(38)}  # dv00 did not drift.
+        trending = OrgReportTrending(drift_scores=scores, window_size=5)
+
+        summary = build_org_report_advisories(_make_minimal_org_result(), trending=trending)
+
+        finding = next(f for f in summary.findings if f.type == "drift_activity")
+        assert finding.message == "Drift activity detected across 37 data view(s) over a 5-snapshot window."
+        assert len(finding.details["top_drift_scores"]) == 10
+        assert finding.details["top_drift_scores"][0] == {"data_view_id": "dv37", "score": 0.37}
+
     def test_drift_activity_ignores_zero_only_scores(self):
         from cja_auto_sdr.core.advisory_builders import build_org_report_advisories
         from cja_auto_sdr.org.models import OrgReportTrending

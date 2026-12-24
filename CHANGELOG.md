@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A CSV org report no longer keeps tables of an earlier run:** some files, e.g., `org_report_similarity.csv`, are written only when the run has rows for them. In a second run into the same folder, the old file stayed beside the new ones. The run now first removes the six optional files of the report by name. Other files in the folder are not touched.
 - **A sampled org report now says so in Markdown, HTML and CSV and with `--org-stats`:** before, only the console, Excel and JSON output named the sample, so a shared file looked like a report on the full organization. The Markdown and HTML output now have the line `Sampled from` with the number of available data views, and `--org-stats` prints the same number. `org_report_summary.csv` has two new columns at the end, `Is Sampled` and `Total Available Data Views`, in every report. Markdown and HTML reports without a sample do not change.
 - **The headers of the period deltas are separated:** in the console output of `--trending-window` with 3 or more snapshots, the column headers ran together, e.g., `Dec 23 → Dec 24Dec 24 → Dec 25`.
+- **The drift advisory counts all data views that drifted:** the message of `drift_activity` never named more than 10 data views, because it counted the entries of the list `top_drift_scores`. It now gives the full number. The list still has the 10 highest scores.
 
 ## [3.17.0] - 2026-12-22
 
