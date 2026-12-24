@@ -147,7 +147,6 @@ class TestInventoryDefinitions:
         assert {item.change_type for item in diffs} == {ChangeType.ADDED, ChangeType.REMOVED}
 
     def test_reference_masks_preserve_unrelated_fields_and_shape(self):
-        import json
         from copy import deepcopy
 
         cases = [

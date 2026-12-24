@@ -94,10 +94,9 @@ def test_run_fails_only_when_every_data_view_failed(summaries, org_stats, expect
         patch.object(generator, "cjapy"),
         patch.object(generator, "OrgComponentAnalyzer", return_value=analyzer),
     ):
-        success, exceeded = generator.run_org_report(
-            "config.json", "json", str(output), str(tmp_path), config, quiet=True
-        )
-    assert (success, exceeded) == (expected, False)
+        outcome = generator.run_org_report("config.json", "json", str(output), str(tmp_path), config, quiet=True)
+    # The second value tells whether a governance threshold was exceeded.
+    assert outcome == (expected, False)
     assert output.exists()
     printed = "".join(capsys.readouterr())
     assert ("None of the 3 data views could be fetched" in printed) is not expected

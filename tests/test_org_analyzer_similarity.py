@@ -171,14 +171,13 @@ def test_similarity_only_does_not_materialize_rejected_distances(monkeypatch):
     every_pair_once = list(combinations(range(40), 2))
     assert analyzer._compute_similarity_matrix(summaries) == []
     assert computed_pairs == every_pair_once
-    assert set_intersections == []
 
     computed_pairs.clear()
     accepted = analyzer._compute_similarity_matrix([_dv(str(i), ["shared"], []) for i in range(40)])
     assert len(accepted) == 40 * 39 // 2
     assert all(pair.shared_count == pair.union_count == 1 for pair in accepted)
     assert computed_pairs == every_pair_once
-    # The count comes with the pair, so an accepted pair is not intersected a second time.
+    # The count comes with the pair, so neither run intersects the sets of a pair again.
     assert set_intersections == []
 
 
