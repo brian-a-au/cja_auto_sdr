@@ -460,6 +460,7 @@ class DataViewComparator:
 
         json.loads supplies private copies; neither snapshots nor output data are changed.
         Reference dictionaries and lists keep their shape and all unused fields.
+        TestReferenceMaskFollowsTheBuilders fails when a builder reads a path that is missing here.
         """
         reference_keys = (
             ("id", "name", "dimension", "metric", "segment", "value", "val")
@@ -490,6 +491,34 @@ class DataViewComparator:
                 parent, key = parent[key], next_key
             parent[key] = None
 
+        def mask_operand(node: Any, depth: int = 0) -> bool:
+            """Mask the attr/event node that SegmentsInventoryBuilder._reference_from_node finds."""
+            if not isinstance(node, dict) or depth > 3:
+                return False
+            func = normalize_func_name(node.get("func"))
+            if func in ("attr", "event"):
+                if reference_path(node.get("name")) is None:
+                    return False
+                logical = "dimension_references" if func == "attr" else "metric_references"
+                if logical in self.ignore_fields:
+                    mask(node, "name")
+                return True
+            return any(mask_operand(node.get(key), depth + 1) for key in ("evt", "val", "field"))
+
+        def mask_plain_formula(parent: Any, key: Any) -> bool:
+            """Mask a formula that is a metric ID or a list. The builder reads the first usable entry of a list."""
+            node = parent[key]
+            if isinstance(node, dict):
+                traverse(node)
+                return True
+            if isinstance(node, list):
+                return any(mask_plain_formula(node, index) for index in range(len(node)))
+            if isinstance(node, str):
+                if "/" in node and "metric_references" in self.ignore_fields and reference_path(node) is not None:
+                    parent[key] = None
+                return bool(node.strip())
+            return node is not None
+
         def traverse(node: Any) -> None:
             if not isinstance(node, dict):
                 return
@@ -502,13 +531,17 @@ class DataViewComparator:
                     field = primary if primary in node else fallback
                     if logical in self.ignore_fields and node.get(field):
                         mask(node, field)
+                for key in ("val", "evt", "attribute"):
+                    mask_operand(node.get(key))
                 child_keys = ("pred", "container", "exclude")
-                list_keys = ("preds", "checkpoints")
+                list_keys = ("preds", "checkpoints", "stream")
             else:
                 func = normalize_func_name(node.get("func"))
                 if func == "metric" and "metric_references" in self.ignore_fields and "name" in node:
                     mask(node, "name")
-                if func == "segment" and "segment_references" in self.ignore_fields:
+                if func == "attr" and "dimension_references" in self.ignore_fields and "name" in node:
+                    mask(node, "name")
+                if func in ("segment", "segment-ref") and "segment_references" in self.ignore_fields:
                     field = "segment_id" if "segment_id" in node else "id"
                     if field in node:
                         mask(node, field)
@@ -524,12 +557,15 @@ class DataViewComparator:
                     "left",
                     "right",
                     "condition",
+                    "cond",
+                    "field",
                     "value",
                     "operand",
                     "dividend",
                     "divisor",
+                    "success-metric",
                 )
-                list_keys = ("operands", "values", "metrics", "columns")
+                list_keys = ("operands", "values", "metrics", "columns", "cols", "filters")
             for key in child_keys:
                 traverse(node.get(key))
             for key in list_keys:
@@ -539,6 +575,10 @@ class DataViewComparator:
                         traverse(child)
 
         traverse(definition)
+        if inventory_type == "calculated_metric" and isinstance(definition, dict):
+            formula = definition.get("formula")
+            if isinstance(formula, (str, list)):
+                mask_plain_formula(definition, "formula")
 
     def _apply_show_only_filter(self, diffs: list[_DiffT]) -> list[_DiffT]:
         if not self.show_only:
