@@ -6432,11 +6432,12 @@ def run_org_report(
 
         cja = cjapy.CJA()
 
-        # Create cache if caching enabled
+        # Create cache if caching enabled. --refresh-cache alone needs it too, to clear it;
+        # the analyzer reads and writes entries only with use_cache.
         cache = None
-        if org_config.use_cache:
+        if org_config.use_cache or org_config.clear_cache:
             cache = OrgReportCache()
-            if not quiet:
+            if org_config.use_cache and not quiet:
                 stats = cache.get_stats()
                 if stats["entries"] > 0:
                     _status_print(f"Cache: {stats['entries']} entries available")

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The headers of the period deltas are separated:** in the console output of `--trending-window` with 3 or more snapshots, the column headers ran together, e.g., `Dec 23 → Dec 24Dec 24 → Dec 25`.
 - **The drift advisory counts all data views that drifted:** the message of `drift_activity` never named more than 10 data views, because it counted the entries of the list `top_drift_scores`. It now gives the full number. The list still has the 10 highest scores.
 - **The trending note names the right reason after a failed fetch:** when one data view could not be fetched, `--trending-window` said that the report had no full similarity analysis. The note now says that a report with failed or incomplete data views is left out of the trending history.
+- **`--refresh-cache` without `--use-cache` now clears the org report cache:** before, the run fetched fresh data but left the old entries in the cache, so the next run with `--use-cache` still read them.
 
 ### Changed
 

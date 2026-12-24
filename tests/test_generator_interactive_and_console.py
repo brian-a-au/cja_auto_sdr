@@ -1663,6 +1663,20 @@ def test_trending_note_names_a_failed_data_view(run_real_org_report):
     assert "similarity" not in note
 
 
+def test_refresh_cache_without_use_cache_clears_the_cache(run_real_org_report, tmp_path):
+    def cached_ids():
+        cache = OrgReportCache(cache_dir=tmp_path / "cache")
+        return sorted(dv_id for dv_id in ("dv_1", "dv_2") if cache.has_valid_entry(dv_id))
+
+    run_real_org_report(use_cache=True)
+    assert cached_ids() == ["dv_1", "dv_2"]
+
+    out, _err = run_real_org_report(clear_cache=True)
+    # The run clears the cache and does not write to it.
+    assert cached_ids() == []
+    assert "entries available" not in out
+
+
 @pytest.mark.parametrize(
     ("baseline", "current", "expected"),
     [

@@ -280,6 +280,8 @@ cja_auto_sdr --org-report --use-cache
 cja_auto_sdr --org-report --use-cache --refresh-cache
 ```
 
+Without `--use-cache`, `--refresh-cache` clears the cache and the run does not write to it.
+
 > **Note:** Smart cache validation (`--validate-cache`) compares modification
 > timestamps from the data view listing, without requiring `--include-metadata`.
 > Unchanged data views reuse cached components; changed data views are refreshed
