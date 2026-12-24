@@ -559,10 +559,10 @@ class TestVersionUpdated:
     """Test that version is correct"""
 
     def test_version_is_3_15_0(self):
-        """Test that version is 3.17.0"""
+        """Test that version is 3.18.0"""
         from cja_auto_sdr.generator import __version__
 
-        assert __version__ == "3.17.0"
+        assert __version__ == "3.18.0"
 
 
 class TestFormatAutoDetection:

@@ -1,6 +1,6 @@
 # Quick Reference Card
 
-Single-page command cheat sheet for CJA SDR Generator v3.17.0.
+Single-page command cheat sheet for CJA SDR Generator v3.18.0.
 
 ## Main Modes
 
