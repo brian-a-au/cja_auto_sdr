@@ -250,6 +250,34 @@ class TestInferOutputType:
         result = b._infer_output_type([{"func": "match", "branches": "bad"}])
         assert result == "unknown"
 
+    @pytest.mark.parametrize("branches", [None, 5, {"pred": {"func": "true"}}])
+    def test_match_branches_of_another_type(self, branches):
+        assert _builder()._infer_output_type([{"func": "match", "branches": branches}]) == "unknown"
+
+    def test_last_function_object_decides(self):
+        """An entry that is not an object is skipped, as in the other readers."""
+        b = _builder()
+        assert b._infer_output_type([{"func": "divide"}, None]) == "numeric"
+        assert b._infer_output_type([None, "text"]) == "unknown"
+
+    @pytest.mark.parametrize(
+        "definition",
+        [
+            [{"func": "raw-field", "id": "a"}, None],
+            [{"func": "raw-field", "id": "a"}, {"func": "match", "branches": None}],
+        ],
+    )
+    def test_malformed_definition_does_not_lose_the_inventory(self, definition):
+        """One malformed field must not remove the other fields from the inventory."""
+        good = [{"func": "raw-field", "id": "a", "label": "1"}, {"func": "lowercase", "field": "1"}]
+        rows = [
+            {"id": f"dimensions/{name}", "name": name, "sourceFieldType": "derived", "fieldDefinition": json.dumps(d)}
+            for name, d in (("bad", definition), ("good", good))
+        ]
+        inventory = _builder().build(pd.DataFrame(), pd.DataFrame(rows), "dv_test", "Test")
+        assert [f.component_name for f in inventory.fields] == ["bad", "good"]
+        assert inventory.fields[1].logic_summary == "Applies lowercase"
+
     def test_unknown_func(self):
         b = _builder()
         assert b._infer_output_type([{"func": "profile"}]) == "unknown"
@@ -1698,7 +1726,7 @@ def test_case_when_shows_and_counts_every_condition():
 class TestCjaFunctionKeys:
     """The summaries read the keys of real payloads. The older keys stay as a fallback."""
 
-    RAW = {"func": "raw-field", "id": "web.webPageDetails.name", "label": "1"}  # noqa: RUF012
+    RAW = {"func": "raw-field", "id": "web.webPageDetails.name", "label": "1"}
 
     def _summary(self, *functions):
         return _build_one([self.RAW, *functions]).logic_summary

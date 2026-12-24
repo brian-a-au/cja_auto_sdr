@@ -718,10 +718,12 @@ class DerivedFieldInventoryBuilder:
 
     def _infer_output_type(self, functions: list[dict[str, Any]]) -> str:
         """Infer the output type of the derived field."""
-        if not functions:
+        # The definition can hold entries that are not objects
+        function_dicts = list(self._iter_function_dicts(functions))
+        if not function_dicts:
             return "unknown"
 
-        last_func = functions[-1]
+        last_func = function_dicts[-1]
         func_type = self._normalize_func_name(last_func.get("func", ""))
 
         # Math operations produce numeric output
@@ -731,6 +733,8 @@ class DerivedFieldInventoryBuilder:
         # Check match branches for output type
         if func_type == "match":
             branches = last_func.get("branches", [])
+            if not isinstance(branches, list):
+                branches = []
             numeric_outputs = 0
             string_outputs = 0
 
