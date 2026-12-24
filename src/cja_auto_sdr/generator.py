@@ -1103,7 +1103,11 @@ def _resolve_required_component_endpoints(
 ) -> frozenset[str]:
     """Resolve component endpoints that must fail-closed for this run."""
     if quality_report_only:
-        return STANDARD_COMPONENT_ENDPOINTS
+        # The report covers only the requested family, so only that family is required.
+        return _resolve_standard_component_requirements(
+            metrics_only=metrics_only,
+            dimensions_only=dimensions_only,
+        )
     if include_derived_inventory:
         # Derived inventory always depends on both component payloads.
         return STANDARD_COMPONENT_ENDPOINTS

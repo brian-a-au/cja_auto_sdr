@@ -2615,3 +2615,35 @@ def test_quality_step_summary_escapes_pipe_in_data_view_name(builder_path):
 
     row = next(line for line in summary.splitlines() if "`dv_1`" in line)
     assert row == "| Prod \\| EU | `dv_1` | 0 | NONE |"
+
+
+@pytest.mark.parametrize("family", ["metrics", "dimensions"])
+def test_quality_report_does_not_need_the_filtered_out_family(tmp_path, family):
+    """--quality-report --metrics-only works on a data view with no dimensions, as the SDR does."""
+    import pandas as pd
+
+    from cja_auto_sdr import generator
+
+    frame = pd.DataFrame([{"id": f"{family}/a", "name": "A", "type": "int", "description": ""}])
+    frames = (frame, pd.DataFrame()) if family == "metrics" else (pd.DataFrame(), frame)
+    fetcher = MagicMock()
+    fetcher.fetch_all_data.return_value = (*frames, {"id": "dv_test", "name": "Store"})
+    fetcher.get_tuner_statistics.return_value = None
+    fetcher.get_fetch_statuses.return_value = {}
+    with (
+        patch.object(generator, "initialize_cja", return_value=MagicMock()),
+        patch.object(generator, "ParallelAPIFetcher", return_value=fetcher),
+    ):
+        result = generator.process_single_dataview(
+            "dv_test",
+            output_dir=str(tmp_path),
+            output_format="json",
+            quiet=True,
+            log_level="ERROR",
+            quality_report_only=True,
+            metrics_only=family == "metrics",
+            dimensions_only=family == "dimensions",
+        )
+
+    assert result.success, result.error_message
+    assert result.dq_issues
