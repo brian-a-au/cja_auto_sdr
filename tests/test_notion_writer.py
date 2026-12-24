@@ -883,6 +883,349 @@ def test_writer_falls_back_to_query_when_registry_missing(tmp_path, monkeypatch)
     assert fake_client.pages.update.call_args.kwargs["page_id"] == "existing-row-id"
 
 
+class _FakeNotion:
+    """In-memory Notion with several databases. A data source ID is "ds-" plus the database ID."""
+
+    def __init__(self, **_kwargs):
+        self.rows: dict[str, dict[str, dict]] = {}  # data source ID -> row ID -> properties
+        self.queries: list[str] = []
+        self.row_writes: list[tuple[str, dict]] = []  # ("create" or "update", properties)
+        self._ids = 0
+        self.blocks = MagicMock()
+        self.blocks.children.list.return_value = {"results": [], "has_more": False}
+        self.databases = types.SimpleNamespace(
+            retrieve=self._database,
+            create=lambda **_kw: self._database(self._new_id("db")),
+        )
+        self.data_sources = types.SimpleNamespace(
+            retrieve=lambda data_source_id: {"id": data_source_id, "properties": dict(DATABASE_SCHEMA)},
+            query=self._query,
+        )
+        self.pages = types.SimpleNamespace(create=self._create, update=self._update)
+
+    def _new_id(self, prefix):
+        self._ids += 1
+        return f"{prefix}-{self._ids}"
+
+    def _database(self, database_id):
+        self.rows.setdefault(f"ds-{database_id}", {})
+        return {"id": database_id, "data_sources": [{"id": f"ds-{database_id}"}]}
+
+    def _query(self, *, data_source_id, page_size, **query):
+        self.queries.append(data_source_id)
+        wanted = query["filter"]["rich_text"]["equals"]
+        matches = [
+            {"id": row_id}
+            for row_id, props in self.rows[data_source_id].items()
+            if props["Data View ID"]["rich_text"][0]["text"]["content"] == wanted
+        ]
+        return {"results": matches[:page_size]}
+
+    def _create(self, *, parent, properties):
+        if "data_source_id" not in parent:
+            return {"id": self._new_id("page")}
+        row_id = self._new_id("row")
+        self.rows[parent["data_source_id"]][row_id] = dict(properties)
+        self.row_writes.append(("create", properties))
+        return {"id": row_id}
+
+    def _update(self, *, page_id, properties):
+        for rows in self.rows.values():
+            if page_id in rows:
+                rows[page_id].update(properties)
+                self.row_writes.append(("update", properties))
+                return {"id": page_id}
+        raise AssertionError(f"update of an unknown row {page_id}")
+
+
+@pytest.fixture
+def fake_notion(monkeypatch):
+    """One fake Notion for the SDR writer and the org publisher, which imports the loader by name."""
+    client = _FakeNotion()
+    monkeypatch.setenv("NOTION_TOKEN", "fake-token")
+    monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "parent-page")
+    for module in ("writers.notion", "notion_org_publisher"):
+        monkeypatch.setattr(f"cja_auto_sdr.output.{module}._require_notion_client", lambda: lambda **_kw: client)
+    return client
+
+
+def _publish(tmp_path, **kwargs):
+    from cja_auto_sdr.output.writers.notion import write_notion_output
+
+    return write_notion_output(
+        kwargs.pop("data_dict", {"Metrics": pd.DataFrame([{"a": 1}])}),
+        {"Data View ID": "dv1", "Data View Name": "X"},
+        "X",
+        tmp_path,
+        MagicMock(),
+        **kwargs,
+    )
+
+
+def test_writer_creates_the_row_in_a_new_database(tmp_path, fake_notion):
+    """A stored row ID of database A must not receive the row meant for database B."""
+    _publish(tmp_path, database_id="A")
+    before = dict(fake_notion.rows["ds-A"])
+
+    _publish(tmp_path, database_id="B")
+
+    assert len(fake_notion.rows["ds-B"]) == 1
+    assert [op for op, _ in fake_notion.row_writes] == ["create", "create"]
+    assert fake_notion.rows["ds-A"] == before
+
+
+def test_writer_fills_each_created_database(tmp_path, fake_notion):
+    _publish(tmp_path, create_database=True)
+    _publish(tmp_path, create_database=True)
+
+    assert [len(rows) for rows in fake_notion.rows.values()] == [1, 1]
+
+
+def test_writer_reuses_the_stored_row_without_a_query(tmp_path, fake_notion):
+    _publish(tmp_path, database_id="A")
+    fake_notion.queries.clear()
+
+    _publish(tmp_path, database_id="A")
+
+    assert fake_notion.queries == []
+    assert len(fake_notion.rows["ds-A"]) == 1
+
+
+def test_writer_looks_up_the_row_for_a_registry_of_an_older_release(tmp_path, fake_notion):
+    """An entry without a data source is checked once, then used again."""
+    import json
+
+    _publish(tmp_path, database_id="A")
+    reg = tmp_path / ".notion_pages.json"
+    entry = json.loads(reg.read_text())["dv1"]
+    keys = ("page_id", "database_row_id", "orphaned_page_ids")
+    reg.write_text(json.dumps({"dv1": {key: entry[key] for key in keys}}))
+    fake_notion.queries.clear()
+
+    _publish(tmp_path, database_id="A")
+    _publish(tmp_path, database_id="A")
+
+    assert fake_notion.queries == ["ds-A"]
+    assert len(fake_notion.rows["ds-A"]) == 1
+
+
+def test_org_catalog_creates_the_row_in_a_new_database(tmp_path, fake_notion):
+    from cja_auto_sdr.output.notion_org_publisher import publish_org_report_catalog_to_notion
+
+    summary = types.SimpleNamespace(
+        data_view_id="dv1", data_view_name="X", metric_count=3, dimension_count=5, has_error=False
+    )
+    report = types.SimpleNamespace(data_view_summaries=[summary], timestamp="2026-06-19T00:00:00Z")
+    for database_id in ("A", "B", "B"):
+        publish_org_report_catalog_to_notion(
+            report, output_dir=tmp_path, logger=MagicMock(), database_id=database_id, create_database=False
+        )
+
+    assert [op for op, _ in fake_notion.row_writes] == ["create", "create", "update"]
+    assert len(fake_notion.rows["ds-A"]) == len(fake_notion.rows["ds-B"]) == 1
+
+
+_COUNTS = ("Metrics", "Dimensions", "Segments", "Calculated Metrics", "Derived Fields")
+_LEFT_OUT = object()
+
+
+def _row_values(properties) -> dict:
+    """The counts and the quality status of one row write; ``_LEFT_OUT`` for an absent property."""
+    values = {name: properties.get(f"{name} Count", {"number": _LEFT_OUT})["number"] for name in _COUNTS}
+    values["Data Quality"] = properties["Data Quality"]["select"]["name"]
+    return values
+
+
+def _run_sdr(tmp_path, *, output_format="notion", cja=None, **config):
+    """Run the real single data view pipeline with 3 metrics and 5 dimensions."""
+    from cja_auto_sdr.generator import ProcessingConfig, process_single_dataview
+
+    def frame(prefix, count):
+        return pd.DataFrame(
+            [
+                {"id": f"{prefix}/{i}", "name": f"{prefix} {i}", "type": "string", "description": "d", "title": "t"}
+                for i in range(count)
+            ]
+        )
+
+    fetcher = MagicMock()
+    fetcher.fetch_all_data.return_value = (frame("metrics", 3), frame("variables", 5), {"id": "dv1", "name": "X"})
+    fetcher.get_fetch_statuses.return_value = {}
+    if cja is None:
+        cja = MagicMock()
+        for name in ("getFilters", "getSegments", "getCalculatedMetrics"):
+            getattr(cja, name).return_value = pd.DataFrame()
+    with (
+        patch("cja_auto_sdr.generator.setup_logging", return_value=logging.getLogger("test")),
+        patch("cja_auto_sdr.generator.initialize_cja", return_value=cja),
+        patch("cja_auto_sdr.generator.ParallelAPIFetcher", return_value=fetcher),
+    ):
+        result = process_single_dataview(
+            "dv1",
+            processing_config=ProcessingConfig(
+                output_dir=str(tmp_path), output_format=output_format, notion_database_id="A", **config
+            ),
+        )
+    assert result.success, result.error_message
+    return result
+
+
+_ALL_INVENTORIES = {
+    "include_segments_inventory": True,
+    "include_calculated_metrics": True,
+    "include_derived_inventory": True,
+}
+
+
+def _failing_cja():
+    cja = MagicMock()
+    for name in ("getFilters", "getSegments"):
+        getattr(cja, name).side_effect = RuntimeError("boom")
+    return cja
+
+
+# Each case: run options, values that the run measured. Every other count is unknown.
+_ROW_CASES = [
+    pytest.param({}, {"Metrics": 3, "Dimensions": 5}, "healthy", id="default"),
+    pytest.param({"skip_validation": True}, {"Metrics": 3, "Dimensions": 5}, "unknown", id="skip-validation"),
+    pytest.param(
+        _ALL_INVENTORIES,
+        {"Metrics": 3, "Dimensions": 5, "Segments": 0, "Calculated Metrics": 0, "Derived Fields": 0},
+        "healthy",
+        id="empty-inventories",
+    ),
+    pytest.param({"metrics_only": True}, {"Metrics": 3}, "healthy", id="metrics-only"),
+    pytest.param(
+        {"inventory_only": True, "include_segments_inventory": True}, {"Segments": 0}, "unknown", id="inventory-only"
+    ),
+    pytest.param(
+        {"include_segments_inventory": True, "cja": _failing_cja},
+        {"Metrics": 3, "Dimensions": 5},
+        "healthy",
+        id="segments-failed",
+    ),
+]
+
+
+@pytest.mark.parametrize(("config", "measured", "quality"), _ROW_CASES)
+def test_registry_row_states_only_what_the_run_measured(tmp_path, fake_notion, config, measured, quality):
+    """A new row has null for an unknown count. An update leaves it out, so an older count stays."""
+    config = dict(config)
+    cja = config.pop("cja", lambda: None)
+
+    _run_sdr(tmp_path, cja=cja(), **config)
+    _run_sdr(tmp_path, cja=cja(), **config)
+
+    (created, new_row), (updated, changes) = fake_notion.row_writes
+    assert (created, updated) == ("create", "update")
+    assert _row_values(new_row) == {**dict.fromkeys(_COUNTS), **measured, "Data Quality": quality}
+    assert _row_values(changes) == {**dict.fromkeys(_COUNTS, _LEFT_OUT), **measured, "Data Quality": quality}
+
+
+def test_narrower_run_keeps_the_older_counts(tmp_path, fake_notion):
+    cja = MagicMock()
+    predicate = {"func": "streq", "str": "Home", "val": {"func": "attr", "name": "variables/web.page"}}
+    definition = {
+        "func": "segment",
+        "version": [1, 0, 0],
+        "container": {"func": "container", "context": "hits", "pred": predicate},
+    }
+    segments = [{"id": "s1", "name": "S1", "definition": definition, "dataId": "dv1"}]
+    cja.getFilters.return_value = cja.getSegments.return_value = pd.DataFrame(segments)
+    _run_sdr(tmp_path, cja=cja, include_segments_inventory=True)
+    _run_sdr(tmp_path, dimensions_only=True, skip_validation=True)
+
+    (row,) = fake_notion.rows["ds-A"].values()
+    assert _row_values(row) == {
+        "Metrics": 3,
+        "Dimensions": 5,
+        "Segments": 1,
+        "Calculated Metrics": None,
+        "Derived Fields": None,
+        "Data Quality": "unknown",
+    }
+
+
+@pytest.mark.parametrize("json_typed", [False, True])
+@pytest.mark.parametrize(("config", "measured", "quality"), _ROW_CASES)
+def test_push_uses_the_coverage_of_the_saved_run(
+    tmp_path, fake_notion, monkeypatch, config, measured, quality, json_typed
+):
+    """The row and the Coverage table of a pushed file match those of a direct publish."""
+    from cja_auto_sdr.generator import _push_to_notion_from_json
+
+    config = dict(config)
+    cja = config.pop("cja", lambda: None)
+    result = _run_sdr(tmp_path, output_format="json", cja=cja(), json_typed=json_typed, **config)
+
+    _push_to_notion_from_json(result.output_file, output_dir=str(tmp_path), database_id="A")
+
+    ((operation, new_row),) = fake_notion.row_writes
+    assert operation == "create"
+    assert _row_values(new_row) == {**dict.fromkeys(_COUNTS), **measured, "Data Quality": quality}
+    pushed = _coverage_table(fake_notion)
+    assert [row[0] for row in pushed[1:]] == [
+        "Metrics",
+        "Dimensions",
+        "Derived Fields",
+        "Calculated Metrics",
+        "Segments",
+        "Data Quality",
+    ]
+    if "inventory_only" not in config:  # a direct --inventory-only page has no Coverage table
+        _run_sdr(tmp_path, cja=cja(), **config)
+        assert _coverage_table(fake_notion) == pushed
+
+
+def _coverage_table(client) -> list[list[str]]:
+    """Cells of the Coverage table in the last page upload."""
+    blocks = client.blocks.children.append.call_args.kwargs["children"]
+    position = next(
+        i
+        for i, block in enumerate(blocks)
+        if block["type"] == "heading_2" and "Coverage" in block["heading_2"]["rich_text"][0]["text"]["content"]
+    )
+    rows = blocks[position + 1]["table"]["children"]
+    return [[cell[0]["text"]["content"] for cell in row["table_row"]["cells"]] for row in rows]
+
+
+_FAMILY = {"family": "metrics", "state": "collected", "count": 7, "detail": "Collected"}
+_QUALITY = {"state": "ran", "detail": "ok", "issue_count": 0}
+
+
+@pytest.mark.parametrize(
+    "coverage",
+    [
+        None,
+        [],
+        {},
+        {"families": "metrics", "quality": _QUALITY},
+        {"families": ["metrics"], "quality": _QUALITY},
+        {"families": [{**_FAMILY, "state": "maybe"}], "quality": _QUALITY},
+        {"families": [{**_FAMILY, "state": ["collected"]}], "quality": _QUALITY},
+        {"families": [{**_FAMILY, "count": None}], "quality": _QUALITY},
+        {"families": [{**_FAMILY, "count": "7"}], "quality": _QUALITY},
+        {"families": [_FAMILY], "quality": None},
+        {"families": [_FAMILY], "quality": {"state": "maybe"}},
+    ],
+)
+def test_push_without_usable_coverage_counts_the_sections(tmp_path, fake_notion, coverage):
+    """Files of older releases have no coverage object. They are published as before."""
+    import json
+
+    from cja_auto_sdr.generator import _push_to_notion_from_json
+
+    path = tmp_path / "sdr.json"
+    payload = {"metadata": {"Data View ID": "dv1"}, "metrics": [{"id": "m1"}], "coverage": coverage}
+    path.write_text(json.dumps(payload))
+
+    _push_to_notion_from_json(str(path), output_dir=str(tmp_path), database_id="A")
+
+    ((_, row),) = fake_notion.row_writes
+    assert _row_values(row) == {**dict.fromkeys(_COUNTS, 0), "Metrics": 1, "Data Quality": "healthy"}
+    assert "Coverage" not in _all_text(fake_notion.blocks.children.append.call_args.kwargs["children"])
+
+
 def test_writer_logs_created_database_id(tmp_path, monkeypatch):
     """--notion-create-database surfaces the newly created database id via the logger."""
     from cja_auto_sdr.output.writers.notion import write_notion_output
@@ -1561,3 +1904,38 @@ def test_notion_dotenv_loading_tolerates_undecodable_env_file(tmp_path, monkeypa
     monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "parent")
 
     assert resolve_notion_credentials() == ("tok", "parent")
+
+
+def _callout_text(block) -> str:
+    return block["callout"]["rich_text"][0]["text"]["content"]
+
+
+def test_dq_callout_with_many_components_keeps_the_short_fields():
+    """The Notion limit of 2,000 characters must cut the list of IDs, not the facts about the issue."""
+    names = ", ".join(f"Metric number {i}" for i in range(1500))
+    issue = {
+        "Severity": "LOW",
+        "Category": "Missing Descriptions",
+        "Type": "Metrics",
+        "Item Name": names,
+        "Issue": "1500 items without descriptions",
+        "Details": f"Items: {names}",
+        "Rule ID": "dq.missing_description.v1",
+        "Component IDs": ", ".join(f"metrics/metric_{i:04d}" for i in range(1500)),
+        "Occurrences": 1500,
+        "Unaddressable IDs": 2,
+    }
+
+    text = _callout_text(_dq_callout_blocks(pd.DataFrame([issue]))[0])
+
+    assert text.startswith(
+        "[LOW] | Category: Missing Descriptions | Type: Metrics | Issue: 1500 items without descriptions | "
+        "Rule ID: dq.missing_description.v1 | Occurrences: 1500 | Unaddressable IDs: 2 | Item Name: Metric number 0, "
+    )
+    assert len(text) == 2000
+    assert text.endswith("…")
+
+
+@pytest.mark.parametrize(("length", "expected"), [(1999, "x" * 1999), (2000, "x" * 2000), (2001, "x" * 1999 + "…")])
+def test_callout_marks_only_a_cut_text(length, expected):
+    assert _callout_text(_callout_block("x" * length)) == expected

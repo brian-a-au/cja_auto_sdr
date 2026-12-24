@@ -131,7 +131,7 @@ The Excel output includes a dedicated "Data Quality" sheet with these columns:
 | Issue | Clear description of the problem |
 | Details | Additional context and affected items |
 | Rule ID | Stable, versioned identity of the rule that raised the issue (see below) |
-| Component IDs | IDs of the affected components, sorted and unique. JSON output keeps this as a list. Excel, CSV, HTML and Markdown show it as a comma-separated string |
+| Component IDs | IDs of the affected components, sorted and unique. JSON output keeps this as a list. Excel, CSV, HTML and Markdown show it as a comma-separated string. An Excel cell holds at most 32,767 characters, so a longer list ends with a note that says how many IDs are left out |
 | Occurrences | Number of affected rows or values behind the issue |
 | Unaddressable IDs | Number of affected values that have no usable ID (missing, blank, or not a string or integer). IDs are never guessed from names |
 

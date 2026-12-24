@@ -59,11 +59,11 @@
       },
       "filter_pattern": {
         "type": "string",
-        "description": "Regex or glob pattern to include only matching data views in the org report."
+        "description": "Regular expression to include only the data views whose name matches. It ignores case and matches anywhere in the name. Glob patterns do not work, e.g. use '^Prod' and not 'Prod*'."
       },
       "exclude_pattern": {
         "type": "string",
-        "description": "Regex or glob pattern to exclude matching data views from the org report."
+        "description": "Regular expression to exclude the data views whose name matches. It ignores case and matches anywhere in the name. Glob patterns do not work."
       },
       "limit": {
         "type": "integer",

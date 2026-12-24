@@ -429,28 +429,32 @@ def parse_retention_period(period_str: str) -> int | None:
     - '2w' or '2W' - 2 weeks (14 days)
     - '1m' or '1M' - 1 month (30 days)
     - '30' - 30 days (plain number)
+
+    Returns None for invalid input, and for a period so long that it has no start date.
     """
     if not period_str:
         return None
 
     period_str = period_str.strip().lower()
 
-    if period_str.isdigit():
-        return int(period_str)
-
     try:
-        if period_str.endswith("d"):
-            return int(period_str[:-1])
-        if period_str.endswith("w"):
-            return int(period_str[:-1]) * 7
-        if period_str.endswith("m"):
-            return int(period_str[:-1]) * 30
-    except ValueError:
-        # The text before the unit is not a whole number, so the period is
-        # not valid and None is returned below.
-        pass
+        if period_str.isdigit():
+            days = int(period_str)
+        elif period_str.endswith("d"):
+            days = int(period_str[:-1])
+        elif period_str.endswith("w"):
+            days = int(period_str[:-1]) * 7
+        elif period_str.endswith("m"):
+            days = int(period_str[:-1]) * 30
+        else:
+            return None
+        # The retention code subtracts the period from today, so the result must be a valid date.
+        datetime.now(UTC) - timedelta(days=days)
+    except (ValueError, OverflowError):
+        # The text is not a whole number, or the period starts before the first valid date.
+        return None
 
-    return None
+    return days
 
 
 def parse_positive_retention_period(period_str: str) -> int | None:

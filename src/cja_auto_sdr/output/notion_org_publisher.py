@@ -95,7 +95,7 @@ def publish_org_report_catalog_to_notion(
                 tool_version=__version__,
                 captured_at=org_report.timestamp,
             )
-            existing_row_id = lookup_database_row_id(registry_path, dv_id)
+            existing_row_id = lookup_database_row_id(registry_path, dv_id, data_source_id=ds_id)
             if existing_row_id is None:
                 existing_row_id = find_existing_row_id(
                     client,
@@ -108,7 +108,7 @@ def publish_org_report_catalog_to_notion(
                 existing_row_id=existing_row_id,
                 properties=props,
             )
-            store_database_row_id(registry_path, dv_id, row_id)
+            store_database_row_id(registry_path, dv_id, row_id, data_source_id=ds_id)
             cataloged.append(dv_id)
         except Exception as exc:
             if continue_on_error:

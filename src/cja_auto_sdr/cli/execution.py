@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +128,12 @@ def _warn_output_ignored(output_file: str | None, *, scope: str, hint: str) -> N
     _impl(output_file, scope=scope, hint=hint)
 
 
+def _warn_git_commit_ignored(args: argparse.Namespace, *, scope: str) -> None:
+    from cja_auto_sdr.generator import _warn_git_commit_ignored as _impl
+
+    _impl(args, scope=scope)
+
+
 def dispatch_inventory_summary_mode(
     args: argparse.Namespace,
     *,
@@ -164,24 +172,37 @@ def dispatch_inventory_summary_mode(
         run_state["details"] = {"operation_success": True}
 
     failed = False
+    # Shared by the data views of this run, so that equal names do not write the same file.
+    used_file_names: set[str] = set()
     for index, dv_id in enumerate(data_views):
-        summary = generator.process_inventory_summary(
-            data_view_id=dv_id,
-            config_file=args.config_file,
-            output_dir=args.output_dir,
-            log_level=effective_log_level,
-            log_format=args.log_format,
-            output_format=summary_format,
-            quiet=args.quiet,
-            profile=getattr(args, "profile", None),
-            include_derived=getattr(args, "include_derived_inventory", False),
-            include_calculated=getattr(args, "include_calculated_metrics", False),
-            include_segments=getattr(args, "include_segments_inventory", False),
-            inventory_order=inventory_order,
-            output_file=output_file,
-            log_to_stderr=bool(getattr(args, "agent_mode", False)),
-        )
-        if isinstance(summary, dict) and "error" in summary:
+        try:
+            summary = generator.process_inventory_summary(
+                data_view_id=dv_id,
+                config_file=args.config_file,
+                output_dir=args.output_dir,
+                log_level=effective_log_level,
+                log_format=args.log_format,
+                output_format=summary_format,
+                quiet=args.quiet,
+                profile=getattr(args, "profile", None),
+                include_derived=getattr(args, "include_derived_inventory", False),
+                include_calculated=getattr(args, "include_calculated_metrics", False),
+                include_segments=getattr(args, "include_segments_inventory", False),
+                inventory_order=inventory_order,
+                output_file=output_file,
+                log_to_stderr=bool(getattr(args, "agent_mode", False)),
+                used_file_names=used_file_names,
+            )
+        except OSError as e:
+            print(
+                generator.ConsoleColors.error(f"ERROR: Failed to write the inventory summary of {dv_id}: {e}"),
+                file=sys.stderr,
+            )
+            summary = {"error": str(e)}
+        # A requested inventory that could not be read is a failure too: its numbers are missing.
+        if isinstance(summary, dict) and (
+            "error" in summary or "failed" in (summary.get("inventory_statuses") or {}).values()
+        ):
             failed = True
         if index < len(data_views) - 1:
             print()
@@ -619,7 +640,10 @@ def _run_batch_mode(
         notion_create_database=getattr(args, "notion_create_database", False),
         json_typed=getattr(args, "json_typed", False),
         fail_on_quality=getattr(args, "fail_on_quality", None),
-        log_to_stderr=bool(getattr(args, "agent_mode", False)),
+        # Workers are separate processes: main()'s redirect of stdout does not reach them, so
+        # their logs must go to stderr when stdout carries the run summary.
+        log_to_stderr=bool(getattr(args, "agent_mode", False))
+        or getattr(args, "run_summary_json", None) in ("-", "stdout"),
     )
 
     results = processor.process_batch(data_views)
@@ -630,6 +654,10 @@ def _run_batch_mode(
     if not args.quiet:
         print()
         print(generator.ConsoleColors.bold(f"Total runtime: {total_runtime:.1f}s"))
+
+    git_steps_ok = True
+    if getattr(args, "git_commit", False) and not quality_report_only:
+        git_steps_ok = _run_batch_git_commits(args, successful_results, data_views=data_views)
 
     if getattr(args, "open", False) and results.get("successful") and not quality_report_only:
         files_to_open = []
@@ -649,10 +677,14 @@ def _run_batch_mode(
         "processed_results": processed_results,
         # --continue-on-error keeps processing the remaining data views, but it
         # never hides failures: any failed data view makes the batch exit 1.
-        "overall_failure": bool(results.get("failed")),
+        "overall_failure": bool(results.get("failed")) or not git_steps_ok,
         "processing_failures_detected": bool(results.get("failed")),
         "effective_workers": int(args.workers),
     }
+
+
+def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> int | str:
+    return "unavailable" if statuses.get(inv_type) == "failed" else count
 
 
 def _print_single_mode_inventory_summary(
@@ -668,21 +700,24 @@ def _print_single_mode_inventory_summary(
     if not (include_segments or include_calculated or include_derived):
         return
 
+    # A failed inventory is unknown, not empty, so it must not read as a count of 0.
+    statuses = getattr(result, "inventory_statuses", None) or {}
+
     inv_parts: list[str] = []
     inv_order = inventory_order or ["segments", "calculated", "derived"]
     for inv_type in inv_order:
         if inv_type == "segments" and include_segments:
-            seg_str = f"Segments: {result.segments_count}"
+            seg_str = f"Segments: {_inventory_count(statuses, inv_type, result.segments_count)}"
             if result.segments_high_complexity > 0:
                 seg_str += f" ({result.segments_high_complexity} high-complexity)"
             inv_parts.append(seg_str)
         elif inv_type == "calculated" and include_calculated:
-            calc_str = f"Calculated Metrics: {result.calculated_metrics_count}"
+            calc_str = f"Calculated Metrics: {_inventory_count(statuses, inv_type, result.calculated_metrics_count)}"
             if result.calculated_metrics_high_complexity > 0:
                 calc_str += f" ({result.calculated_metrics_high_complexity} high-complexity)"
             inv_parts.append(calc_str)
         elif inv_type == "derived" and include_derived:
-            derived_str = f"Derived Fields: {result.derived_fields_count}"
+            derived_str = f"Derived Fields: {_inventory_count(statuses, inv_type, result.derived_fields_count)}"
             if result.derived_fields_high_complexity > 0:
                 derived_str += f" ({result.derived_fields_high_complexity} high-complexity)"
             inv_parts.append(derived_str)
@@ -757,11 +792,15 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> boo
     snapshot = refetched
 
     print(f"Saving snapshot to: {git_dir}")
-    generator.save_git_friendly_snapshot(
-        snapshot=snapshot,
-        output_dir=git_dir,
-        quality_issues=result.dq_issues if hasattr(result, "dq_issues") else None,
-    )
+    try:
+        generator.save_git_friendly_snapshot(
+            snapshot=snapshot,
+            output_dir=git_dir,
+            quality_issues=result.dq_issues if hasattr(result, "dq_issues") else None,
+        )
+    except OSError as e:
+        print(generator.ConsoleColors.error(f"  Git commit failed: Could not save the snapshot: {e}"))
+        return False
 
     commit_success, commit_result = generator.git_commit_snapshot(
         snapshot_dir=git_dir,
@@ -791,6 +830,32 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> boo
         print(generator.ConsoleColors.error(f"  Git commit failed: {commit_result}"))
         return False
     return True
+
+
+def _run_batch_git_commits(
+    args: argparse.Namespace,
+    successful_results: list[Any],
+    *,
+    data_views: list[str],
+) -> bool:
+    """Run the --git-commit step for each processed data view, one after another.
+
+    Results arrive in the order in which the workers finish, so they are sorted into the
+    order of the command line. A failed step does not stop the others. Returns False when
+    any step failed.
+    """
+    position = {dv_id: index for index, dv_id in enumerate(data_views)}
+    ordered = sorted(successful_results, key=lambda result: position.get(result.data_view_id, len(position)))
+    # Under --agent-mode stdout belongs to machine-readable output.
+    messages = (
+        contextlib.redirect_stdout(sys.stderr) if getattr(args, "agent_mode", False) else contextlib.nullcontext()
+    )
+    all_ok = True
+    with messages:
+        for result in ordered:
+            # The step comes first in the expression, so it also runs after a failed one.
+            all_ok = _handle_single_mode_git_commit(args, result) and all_ok
+    return all_ok
 
 
 def _handle_single_mode_open(args: argparse.Namespace, result: Any) -> None:
@@ -831,6 +896,9 @@ def _run_single_mode(
     def _note(*print_args: Any, **print_kwargs: Any) -> None:
         print_kwargs.setdefault("file", report_stream)
         print(*print_args, **print_kwargs)
+
+    if stdout_mode:
+        _warn_git_commit_ignored(args, scope="when the SDR goes to stdout")
 
     if not args.quiet:
         _note(generator.ConsoleColors.info(f"Processing data view: {data_views[0]}"))

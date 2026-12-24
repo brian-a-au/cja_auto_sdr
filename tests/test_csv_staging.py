@@ -15,6 +15,7 @@ from cja_auto_sdr.output import csv_staging
 from cja_auto_sdr.output.csv_staging import (
     CSV_MANIFEST_NAME,
     CSV_MANIFEST_VERSION,
+    csv_bundle_size,
     csv_member_name,
     publish_csv_bundle,
 )
@@ -174,3 +175,12 @@ def test_cleanup_error_does_not_mask_primary(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(csv_staging.shutil, "rmtree", boom)
     with pytest.raises(OSError, match="primary failure"):
         publish_csv_bundle({"Metrics": _frame("m")}, tmp_path)
+
+
+def test_bundle_size_leaves_out_files_of_an_earlier_run(tmp_path: Path) -> None:
+    publish_csv_bundle({"Metrics": _frame("m"), "Segments": _frame("s", rows=500)}, tmp_path)
+    publish_csv_bundle({"Metrics": _frame("m")}, tmp_path)
+
+    current = (tmp_path / CSV_MANIFEST_NAME).stat().st_size + (tmp_path / "metrics.csv").stat().st_size
+    assert (tmp_path / "segments.csv").exists()
+    assert csv_bundle_size(tmp_path) == current

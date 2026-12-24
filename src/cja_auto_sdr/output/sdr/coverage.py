@@ -316,6 +316,33 @@ def build_sdr_coverage(
     return SdrCoverage(rows=tuple(rows), quality=quality)
 
 
+def coverage_frame_from_json(value: Any) -> pd.DataFrame | None:
+    """Rebuild the ``Coverage`` sheet from the ``coverage`` object of a saved SDR JSON file.
+
+    Returns ``None`` when *value* is absent or does not have the shape that
+    :meth:`SdrCoverage.to_json` writes. Families that this version does not know are left out.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    families, quality = value.get("families"), value.get("quality")
+    if not isinstance(families, list) or not isinstance(quality, Mapping):
+        return None
+    if quality.get("state") not in list(QualityState):
+        return None
+    records: list[tuple[Any, ...]] = []
+    for row in families:
+        if not isinstance(row, Mapping) or row.get("state") not in list(CoverageState):
+            return None
+        collected = row["state"] in (CoverageState.COLLECTED, CoverageState.COLLECTED_EMPTY)
+        if collected and type(row.get("count")) is not int:
+            return None
+        heading = FAMILY_HEADINGS.get(str(row.get("family")))
+        if heading is not None:
+            records.append((heading, row["state"], row.get("count"), row.get("detail")))
+    records.append((DATA_QUALITY_SECTION, quality["state"], quality.get("issue_count"), quality.get("detail")))
+    return pd.DataFrame(records, columns=list(COVERAGE_COLUMNS), dtype=object)
+
+
 def coverage_section_labels(data_dict: Mapping[str, pd.DataFrame]) -> dict[str, str]:
     """Map section names to their coverage detail, read from the ``Coverage`` sheet.
 

@@ -764,6 +764,29 @@ class TestGitPushFailureReporting:
             handled = _handle_single_mode_git_commit(args, result)
         return handled, capsys.readouterr().out
 
+    def test_snapshot_folder_that_cannot_be_written_fails_the_git_step(self, tmp_path, capsys):
+        """The SDR was already written, so the run must go on and report the Git step as failed."""
+        from types import SimpleNamespace
+
+        from cja_auto_sdr import generator
+        from cja_auto_sdr.cli.execution import _handle_single_mode_git_commit
+
+        # A file where the folder of the data view belongs, so that mkdir() really fails.
+        (tmp_path / "DV_dv_1").write_text("in the way", encoding="utf-8")
+        args = SimpleNamespace(git_commit=True, git_dir=str(tmp_path), config_file="config.json", profile=None)
+        result = SimpleNamespace(data_view_id="dv_1", data_view_name="DV", metrics_count=1, dimensions_count=1)
+        snapshot = generator.DataViewSnapshot(data_view_id="dv_1", data_view_name="DV", metrics=[], dimensions=[])
+        with (
+            patch("cja_auto_sdr.generator.git_repository_state", return_value="repo"),
+            patch("cja_auto_sdr.generator._refetch_git_snapshot_for_commit", return_value=snapshot),
+            patch("cja_auto_sdr.generator.git_commit_snapshot") as commit,
+        ):
+            handled = _handle_single_mode_git_commit(args, result)
+
+        assert handled is False
+        assert "Git commit failed: Could not save the snapshot" in capsys.readouterr().out
+        commit.assert_not_called()
+
     def test_git_push_failure_prints_warning(self, capsys):
         handled, out = self._run("abc12345 (push failed: no remote)", capsys)
         assert handled is True

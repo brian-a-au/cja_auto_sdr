@@ -127,8 +127,8 @@ If you explicitly pass any of these options, your explicit value takes precedenc
 ### Examples by command family
 
 ```bash
-# SDR generation — preset/logging apply, artifact still lands under output_dir
-uv run cja_auto_sdr dv_abc123 --agent-mode --output-dir ./reports
+# SDR generation: the preset streams the SDR JSON to stdout, so save it from there
+uv run cja_auto_sdr dv_abc123 --agent-mode > dv_abc123_sdr.json
 
 # Batch generation — preset/logging apply, artifacts still land under output_dir
 uv run cja_auto_sdr dv_abc123 dv_def456 --agent-mode --continue-on-error --output-dir ./reports
@@ -475,7 +475,7 @@ export NOTION_PARENT_PAGE_ID=<page-id>
 
 ```bash
 # Two-step CI pattern: generate JSON, then push to Notion separately
-uv run cja_auto_sdr dv_12345 --format json --output-dir ./artifacts
+uv run cja_auto_sdr dv_12345 --format json --output ./artifacts/dv_12345_sdr.json
 uv run cja_auto_sdr --push-to-notion ./artifacts/dv_12345_sdr.json
 
 # Single-step: generate detail page and publish
@@ -486,7 +486,7 @@ Page IDs are tracked in `.notion_pages.json` so re-runs update the existing page
 
 **SDR Registry database pattern (v3.8.0):**
 
-The registry database maintains one row per data view in a "CJA SDR Registry" Notion database, keyed by Data View ID. It has 14 properties covering counts, data quality, timezone, currency, and a link to the detail page.
+The registry database maintains one row per data view in a "CJA SDR Registry" Notion database, keyed by Data View ID. It has 14 properties, which include counts, data quality and a link to the detail page. The Currency and Timezone columns are always empty.
 
 ```bash
 # One-time: create the registry database on your first publish

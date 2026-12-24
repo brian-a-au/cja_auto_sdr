@@ -374,3 +374,74 @@ class TestApplyDiscoveryFiltersAndSort:
             default_sort_field="id",
         )
         assert [row["id"] for row in sorted_rows] == ["a", "c", "b"]
+
+    @pytest.mark.parametrize(
+        ("filter_pattern", "exclude_pattern", "expected"),
+        [
+            # "name" and "id" are JSON key names of the nested dataset, not values.
+            ("name", None, []),
+            (None, "name|\\bid\\b", ["conn_1", "conn_2"]),
+            # Anchors apply to each nested value.
+            ("^Web$", None, ["conn_1"]),
+            ("^ds_2$", None, ["conn_2"]),
+            (None, "^Web$", ["conn_2"]),
+        ],
+    )
+    def test_nested_fields_match_values_not_json_keys(self, filter_pattern, exclude_pattern, expected):
+        """A nested list is searched by its values, one at a time, and never by its key names."""
+        rows = [
+            {
+                "id": "conn_1",
+                "name": "Main",
+                "datasets": [{"id": "ds_1", "name": "Web"}, {"id": "ds_9", "name": "App"}],
+            },
+            {"id": "conn_2", "name": "Other", "datasets": [{"id": "ds_2", "name": "Web Archive"}]},
+        ]
+        filtered = _apply_discovery_filters_and_sort(
+            rows,
+            filter_pattern=filter_pattern,
+            exclude_pattern=exclude_pattern,
+            searchable_fields=["id", "name", "datasets"],
+            default_sort_field="id",
+        )
+        assert [row["id"] for row in filtered] == expected
+
+    def test_nested_dict_field_matches_values_not_json_keys(self):
+        """The connection of a --list-datasets row is a dict, and only its values are searched."""
+        rows = [{"id": "dv_1", "name": "Store", "connection": {"id": "dg_1", "name": None}, "datasets": []}]
+        fields = ["id", "name", "connection", "datasets"]
+        for pattern, expected in (("name", 0), ("^dg_1$", 1)):
+            result = _apply_discovery_filters_and_sort(rows, filter_pattern=pattern, searchable_fields=fields)
+            assert len(result) == expected, pattern
+
+    @pytest.mark.parametrize("sort_expression", ["bogus", "-bogus"])
+    def test_unknown_sort_field_warns_on_stderr(self, sort_expression, capsys):
+        """An unknown --sort field keeps the order of the API and says so."""
+        rows = [{"id": "b", "name": "B"}, {"id": "a", "name": "A"}]
+        result = _apply_discovery_filters_and_sort(rows, sort_expression=sort_expression)
+        assert [row["id"] for row in result] == ["b", "a"]
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "--sort field 'bogus' is not in this output" in captured.err
+        assert "id, name" in captured.err
+
+    def test_unknown_sort_field_warning_is_json_in_machine_mode(self, capsys):
+        """Machine-readable discovery keeps stderr as JSON."""
+        rows = [{"id": "b", "name": "B"}]
+        _apply_discovery_filters_and_sort(rows, sort_expression="bogus", is_machine_readable=True)
+        payload = json.loads(capsys.readouterr().err)
+        assert payload["warning_type"] == "unknown_sort_field"
+        assert "'bogus'" in payload["warning"]
+
+    @pytest.mark.parametrize(
+        ("rows", "sort_expression"),
+        [
+            ([{"id": "a", "name": None}], "name"),
+            ([{"id": "a"}, {"id": "b", "extra": 1}], "-extra"),
+            ([], "bogus"),
+            ([{"id": "a"}], None),
+        ],
+    )
+    def test_known_or_untestable_sort_field_does_not_warn(self, rows, sort_expression, capsys):
+        _apply_discovery_filters_and_sort(rows, sort_expression=sort_expression)
+        assert capsys.readouterr().err == ""

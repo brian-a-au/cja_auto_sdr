@@ -18,7 +18,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -29,6 +29,9 @@ from cja_auto_sdr.output.notion_registry import (
     lookup_page_id,
     store_page_id,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.output.sdr.coverage import SdrCoverage
 
 __all__ = [
     "NotionAPIError",
@@ -68,6 +71,13 @@ _DQ_SEVERITY_ICONS = {
     "LOW": "ℹ️",
     "INFO": "ℹ️",
 }
+
+# Quality columns that can hold a long list. They come last in the callout, so that the
+# text limit of a Notion block cuts them and not the short facts about the issue.
+_DQ_LONG_COLUMNS = ("Item Name", "Details", "Component IDs")
+
+# Longest text that Notion accepts in one rich text object.
+_MAX_TEXT_CHARS = 2000
 
 # Notion's API caps the ``children`` array of a single block (including a
 # ``table`` block's row children) at 100 entries per request. Reserve one slot
@@ -135,6 +145,8 @@ def _paragraph_block(content: str) -> dict:
 
 
 def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict:
+    if len(content) > _MAX_TEXT_CHARS:
+        content = content[: _MAX_TEXT_CHARS - 1] + "…"
     return {
         "object": "block",
         "type": "callout",
@@ -212,11 +224,12 @@ def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
     if dq_df is None or dq_df.empty:
         return []
     blocks = []
+    columns = sorted(dq_df.columns, key=lambda col: col in _DQ_LONG_COLUMNS)
     for _, row in dq_df.iterrows():
         severity = str(row.get("Severity", "INFO")).upper()
         emoji = _DQ_SEVERITY_ICONS.get(severity, "ℹ️")
         parts = [f"[{severity}]"]
-        for col in dq_df.columns:
+        for col in columns:
             if col != "Severity":
                 val = row.get(col, "")
                 if _has_value(val):
@@ -534,6 +547,7 @@ def write_notion_output(
     force_new: bool = False,
     database_id: str | None = None,
     create_database: bool = False,
+    coverage: SdrCoverage | None = None,
 ) -> str:
     """Publish SDR data to a Notion page (and optionally a DB row).
 
@@ -544,7 +558,9 @@ def write_notion_output(
 
     When ``database_id`` is provided (or ``create_database`` is True and the
     env var ``NOTION_DATABASE_ID`` is unset), also upserts a row in the SDR
-    Registry database keyed by ``Data View ID``.
+    Registry database keyed by ``Data View ID``. ``coverage`` tells which counts of
+    that row the run measured. Without it the ``Coverage`` sheet in ``data_dict`` is
+    used, if there is one.
 
     Raises NotionConfigurationError / NotionDependencyError / NotionAPIError —
     callers (CLI dispatcher) are responsible for converting these to exit codes.
@@ -601,29 +617,32 @@ def write_notion_output(
                     "  Reuse it with --notion-database-id %s (or set NOTION_DATABASE_ID).",
                     db_id,
                 )
-            properties = build_row_properties(
-                data_dict,
-                metadata_dict,
-                page_id,
-                tool_version=__version__,
-            )
             # Prefer the local registry, but fall back to querying the database by
             # Data View ID so a missing/stale registry (fresh checkout, different
             # --output-dir) does not create a duplicate row for the same data view.
-            existing_row_id = lookup_database_row_id(registry_path, data_view_id)
+            # A row ID stored for another database is not used.
+            existing_row_id = lookup_database_row_id(registry_path, data_view_id, data_source_id=ds_id)
             if existing_row_id is None:
                 existing_row_id = find_existing_row_id(
                     client,
                     data_source_id=ds_id,
                     data_view_id=data_view_id,
                 )
+            properties = build_row_properties(
+                data_dict,
+                metadata_dict,
+                page_id,
+                tool_version=__version__,
+                coverage=data_dict.get("Coverage") if coverage is None else coverage.to_frame(),
+                for_update=existing_row_id is not None,
+            )
             row_id = upsert_database_row(
                 client,
                 data_source_id=ds_id,
                 existing_row_id=existing_row_id,
                 properties=properties,
             )
-            store_database_row_id(registry_path, data_view_id, row_id)
+            store_database_row_id(registry_path, data_view_id, row_id, data_source_id=ds_id)
             logger.info("✓ Notion DB row upserted: %s", row_id)
     except Exception as exc:
         if _is_notion_api_error(exc):

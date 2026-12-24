@@ -17,8 +17,8 @@ The generator includes multiple optimization features:
 | Production logging mode | 5-10% faster |
 | Name resolution caching | 5-minute API cache for data view listings |
 | Snapshot comparison | No API calls (instant for large datasets) |
-| API auto-tuning | Adaptive worker scaling based on response times |
-| Circuit breaker | Prevents cascading failures, fast recovery |
+| API auto-tuning | No speed gain; logs a suggested number of API workers and sets limits for each data view |
+| Circuit breaker | No speed gain; counts failed API requests of one data view |
 | Shared validation cache | Cross-process cache sharing for batch operations |
 | Startup fast-path | ~9x faster `--version` / `--exit-codes` (v3.3.1+) |
 
@@ -255,30 +255,36 @@ Attempt 4: API call fails
 
 ### API Worker Auto-Tuning
 
-Automatically adjust worker count based on API response times:
+Measure API response times, log a suggested number of API workers, and limit the workers for one data view:
 
 ```bash
-# Enable auto-tuning (scales 1-10 workers based on response times)
+# Measure response times and log the suggestion
 cja_auto_sdr dv_12345 --api-auto-tune
 
-# Custom bounds
-cja_auto_sdr dv_12345 --api-auto-tune --api-min-workers 2 --api-max-workers 8
+# Send the requests of each data view one after another
+cja_auto_sdr dv_12345 --api-auto-tune --api-max-workers 1
 ```
 
-**How it works:**
+**Scope and effect:** The scope is one data view. A data view needs three API requests: the metrics, the dimensions and the data view itself. The tool starts them together, before the first response time is known, and each data view starts again with the same number of workers. For this reason the suggestion does not change the run, although the log can say `scaling UP 3 → 4 workers`. Only the two limits have an effect:
+
+- `--api-max-workers 1` or `2` lets fewer of the three requests run at the same time.
+- A value above 3 for either limit has no further effect.
+
+Neither option changes the number of batch workers. Use `--workers` for that.
+
+**How the suggestion is made:**
 - Tracks rolling average of last 5 API response times
 - Scales up when responses are fast (< 200ms default)
 - Scales down when responses are slow (> 2000ms default)
 - 10-second cooldown between adjustments
 
 **When to use:**
-- Variable API performance environments
-- Long-running batch operations
-- When optimal worker count is unknown
+- To see how fast the API answers
+- To lower the number of requests at the same time for one data view, with `--api-max-workers`
 
 ### Circuit Breaker Pattern
 
-Prevent cascading failures by automatically stopping requests to failing services:
+Count the failed API requests of one data view, and reject new requests after repeated failures:
 
 ```bash
 # Enable circuit breaker with defaults
@@ -288,6 +294,8 @@ cja_auto_sdr dv_12345 --circuit-breaker
 cja_auto_sdr dv_12345 --circuit-breaker --circuit-failure-threshold 3 --circuit-timeout 60
 ```
 
+**Scope and effect:** Each data view gets its own circuit breaker, which covers three API requests. The tool starts them together, so all three are normally on their way before the first one fails. With the default threshold of 5 the breaker cannot open at all. A lower threshold can open it, but normally no request is left to reject. The breaker does not stop the requests of the other data views in a batch. During an outage or rate limiting, use fewer `--workers` and longer waits (`--retry-base-delay`, `--retry-max-delay`) instead. Without `--continue-on-error`, a batch stops after the first data view that fails.
+
 **State transitions:**
 ```
 CLOSED (normal) → [5 failures] → OPEN (reject all)
@@ -295,11 +303,6 @@ OPEN → [30s timeout] → HALF_OPEN (test recovery)
 HALF_OPEN → [2 successes] → CLOSED
 HALF_OPEN → [1 failure] → OPEN
 ```
-
-**When to use:**
-- Unstable API environments
-- Protection against rate limiting
-- Graceful degradation requirements
 
 ### Shared Validation Cache
 

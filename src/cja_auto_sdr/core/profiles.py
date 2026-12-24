@@ -596,7 +596,11 @@ def add_profile_interactive(profile_name: str) -> bool:
     if os.path.exists(profile_path):
         print(f"Profile '{profile_name}' already exists at: {profile_path}")
         print()
-        response = input("Overwrite? [y/N]: ").strip().lower()
+        try:
+            response = input("Overwrite? [y/N]: ").strip().lower()
+        except EOFError:
+            print("\nAborted.")
+            return False
         if response != "y":
             print("Aborted.")
             return False

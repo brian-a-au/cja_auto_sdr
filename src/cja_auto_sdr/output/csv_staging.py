@@ -21,6 +21,17 @@ CSV_MANIFEST_NAME: Final = "_manifest.json"
 CSV_MANIFEST_VERSION: Final = "1.0"
 
 
+def csv_bundle_size(folder: str | Path) -> int:
+    """Return the size in bytes of the manifest and of the files that it lists.
+
+    Files that an earlier run left in the folder are not counted.
+    """
+    manifest_path = Path(folder) / CSV_MANIFEST_NAME
+    manifest_data = manifest_path.read_bytes()
+    entries = json.loads(manifest_data)["files"]
+    return len(manifest_data) + sum(entry["bytes"] for entry in entries)
+
+
 def csv_member_name(sheet_name: str) -> str:
     """Return the CSV file name for a sheet, rejecting names that could escape the bundle."""
     name = sheet_name.replace(" ", "_").lower() + ".csv"

@@ -90,7 +90,7 @@ uv run cja_auto_sdr --sample-config
 | Exit Code | Meaning | Common Causes |
 |-----------|---------|---------------|
 | `0` | Success | Command completed successfully (diff: no changes found) |
-| `1` | General Error | Configuration errors, missing arguments, validation failures |
+| `1` | General Error | Configuration errors, missing arguments, validation failures. Also when the reader of a list closes the pipe early, e.g., `cja_auto_sdr --list-dataviews \| head`. This case prints no message |
 | `2` | Policy Threshold Exceeded or Invalid Usage | Diff changes found, quality gate failed (`--fail-on-quality`), org governance threshold failed (`--fail-on-threshold`), or invalid command-line usage (unknown or malformed option) |
 | `3` | Diff: Threshold Exceeded | Changes exceeded `--warn-threshold` percentage |
 
@@ -2288,7 +2288,9 @@ Get-Content (Get-ChildItem logs\*.log | Sort-Object LastWriteTime -Descending | 
 | `--cache-size must be at least 1` | Invalid cache size | Use positive integer |
 | `--cache-ttl must be at least 1 second` | Invalid TTL | Use positive integer |
 | `--max-retries cannot be negative` | Invalid retry count | Use 0 or positive |
-| `--retry-max-delay must be >= --retry-base-delay` | Invalid delay config | Ensure max >= base |
+| `argument --keep-last: must be at least 0, got -1` | A number below the range of its option (exit 2) | See [Accepted Number Ranges](CLI_REFERENCE.md#accepted-number-ranges) |
+| `--api-min-workers (12) must not be above --api-max-workers (10)` | The minimum is above the maximum, whose default is 10 (exit 2) | Give both options |
+| `--retry-max-delay must be >= --retry-base-delay (30.0 is less than 60.0). From the environment: RETRY_BASE_DELAY=60` | Invalid delay config. The part after the values names the environment variables that set them, if any | Ensure max >= base, in the flags or in `RETRY_BASE_DELAY` and `RETRY_MAX_DELAY` |
 
 ### Diff Comparison Errors
 

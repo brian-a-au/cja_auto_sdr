@@ -101,6 +101,8 @@ def write_org_report_markdown(
     lines.append("| Metric | Value |")
     lines.append("|--------|-------|")
     lines.append(f"| Data Views Analyzed | {result.successful_data_views} / {result.total_data_views} |")
+    if result.is_sampled:
+        lines.append(f"| Sampled From | {result.total_available_data_views} available data views |")
     lines.append(f"| Data View Fetch Failures | {result.failed_data_views} |")
     lines.append(f"| Total Unique Metrics | {result.total_unique_metrics:,} |")
     lines.append(f"| Total Unique Dimensions | {result.total_unique_dimensions:,} |")

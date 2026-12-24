@@ -349,7 +349,7 @@ cja_auto_sdr --list-dataviews  # Uses client-a
 | `--metrics-only` | Include/compare metrics only (exclude dimensions) | SDR + Diff |
 | `--dimensions-only` | Include/compare dimensions only (exclude metrics) | SDR + Diff |
 | `--continue-on-error` | Don't stop on failures in batch mode (still exits 1 if any view failed) | SDR only |
-| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (requires validation; incompatible with `--skip-validation`) | SDR only |
+| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (requires validation; incompatible with `--skip-validation` and `--inventory-only`) | SDR only |
 | `--quality-report FORMAT` | Generate standalone quality issues report (`json` or `csv`) without SDR files (requires validation; incompatible with `--skip-validation`) | SDR only |
 | `--allow-partial` | Opt-in exploratory SDR mode: continue on required component fetch or validation runtime failures (not supported with `--quality-report` or `--fail-on-quality`) | SDR only |
 | `--quality-policy PATH` | Load quality defaults from JSON (`fail_on_quality`, `quality_report`, `max_issues`, `allow_partial`); explicit CLI flags take precedence | SDR only |

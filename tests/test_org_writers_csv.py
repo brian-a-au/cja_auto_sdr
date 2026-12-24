@@ -80,3 +80,64 @@ def test_org_csv_with_no_components_writes_headers(tmp_path, rich_org_report_res
 
     body = (Path(returned) / "org_report_components.csv").read_text(encoding="utf-8")
     assert body == EXPECTED_COMPONENTS_CSV.splitlines(keepends=True)[0]
+
+
+def test_csv_rerun_removes_only_its_own_optional_files(tmp_path, rich_org_report_result):
+    """A rerun into the same folder must not leave tables of the earlier run beside the new ones."""
+    import dataclasses
+
+    from cja_auto_sdr.org.models import OrgReportTrending, SimilarityPair, TrendingDelta, TrendingSnapshot
+
+    logger = logging.getLogger("test_org_writers_csv")
+    first = dataclasses.replace(
+        rich_org_report_result,
+        similarity_pairs=[SimilarityPair("dv_001", "A", "dv_003", "B", 0.95, 19, 20)],
+        recommendations=[{"type": "governance", "severity": "low", "reason": "Review the names"}],
+        governance_checks=[
+            {
+                "type": "duplicate_threshold_exceeded",
+                "status": "pass",
+                "threshold": 3,
+                "actual": 1,
+                "denominator": 1,
+                "denominator_type": "data_view_pairs",
+                "reason": None,
+                "scope": {
+                    "selected_data_views": 3,
+                    "successful_data_views": 2,
+                    "failed_data_views": 1,
+                    "total_available_data_views": 3,
+                    "is_sampled": False,
+                },
+            }
+        ],
+    )
+    trending = OrgReportTrending(
+        snapshots=[TrendingSnapshot(timestamp="2026-01-01T00:00:00Z"), TrendingSnapshot("2026-02-01T00:00:00Z")],
+        deltas=[TrendingDelta(from_timestamp="2026-01-01T00:00:00Z", to_timestamp="2026-02-01T00:00:00Z")],
+        drift_scores={"dv_001": 0.5},
+        window_size=2,
+    )
+    target = tmp_path / "report"
+    always = {f"org_report_{name}.csv" for name in ("summary", "data_views", "components", "distribution")}
+    optional = {
+        f"org_report_{name}.csv"
+        for name in (
+            "similarity",
+            "recommendations",
+            "governance_checks",
+            "trending",
+            "trending_deltas",
+            "trending_drift",
+        )
+    }
+
+    write_org_report_csv(first, target, str(tmp_path), logger, trending=trending)
+    assert {path.name for path in target.iterdir()} == always | optional
+
+    # Files of the user stay, also when their name starts like the ones of the report.
+    (target / "org_report_similarity_reviewed.csv").write_text("mine", encoding="utf-8")
+    (target / "notes.csv").write_text("mine", encoding="utf-8")
+    second = dataclasses.replace(first, similarity_pairs=[], recommendations=[], governance_checks=[])
+    write_org_report_csv(second, target, str(tmp_path), logger)
+    assert {path.name for path in target.iterdir()} == always | {"org_report_similarity_reviewed.csv", "notes.csv"}

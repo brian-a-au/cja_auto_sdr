@@ -117,6 +117,7 @@ def build_diff_step_summary(diff_result: DiffResult) -> str:
         f"- Source: `{diff_result.metadata_diff.source_id}` ({_display_name(diff_result.metadata_diff.source_name)})",
         f"- Target: `{diff_result.metadata_diff.target_id}` ({_display_name(diff_result.metadata_diff.target_name)})",
         f"- Total changes: {summary.total_changes}",
+        *([f"- {summary.metadata_summary_line}"] if summary.metadata_summary_line else []),
         "",
         "| Type | Source | Target | Added | Removed | Modified | Unchanged |",
         "|---|---:|---:|---:|---:|---:|---:|",

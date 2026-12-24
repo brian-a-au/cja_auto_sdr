@@ -639,7 +639,9 @@ def setup_logging(
         if batch_mode:
             log_file = log_dir / f"SDR_Batch_Generation_{timestamp}.log"
         else:
-            log_file = log_dir / f"SDR_Generation_{data_view_id}_{timestamp}.log"
+            # An ID with a "/" or another special character must not change the path.
+            safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(data_view_id))
+            log_file = log_dir / f"SDR_Generation_{safe_id}_{timestamp}.log"
     else:
         log_file = None
 
@@ -666,8 +668,20 @@ def setup_logging(
     # clean for machine-readable output such as --output stdout)
     handlers = [logging.StreamHandler(stream if stream is not None else sys.stdout)]
     if log_file is not None:
-        # Use RotatingFileHandler to prevent unbounded log growth
-        handlers.append(RotatingFileHandler(log_file, maxBytes=LOG_FILE_MAX_BYTES, backupCount=LOG_FILE_BACKUP_COUNT))
+        # Use RotatingFileHandler to prevent unbounded log growth. The file is always UTF-8,
+        # because the locale encoding (e.g. on Windows) cannot hold every character we log.
+        try:
+            handlers.append(
+                RotatingFileHandler(
+                    log_file,
+                    maxBytes=LOG_FILE_MAX_BYTES,
+                    backupCount=LOG_FILE_BACKUP_COUNT,
+                    encoding="utf-8",
+                )
+            )
+        except OSError as e:
+            print(f"Warning: Cannot open the log file: {e}. Logging to console only.", file=sys.stderr)
+            log_file = None
 
     # Validate log format (mirror the log level fallback so an invalid value,
     # e.g. from the LOG_FORMAT environment variable, does not silently pass through)

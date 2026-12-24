@@ -118,6 +118,29 @@ class TestToolManifests:
         assert "standalone" in quality_report_desc
         assert "without sdr files" in quality_report_desc
 
+    def test_generate_manifest_describes_options_as_the_cli_does(self):
+        """Agents choose options from these texts, so each one must say what the option does."""
+        props = json.loads((TOOLS_DIR / "cja_sdr_generate.json").read_text())["parameters"]["properties"]
+
+        # --max-issues limits the list. It is not a gate.
+        assert "before failing" not in props["max_issues"]["description"]
+        assert "fail_on_quality" in props["max_issues"]["description"]
+        # --snapshot is a mode of its own and writes no SDR.
+        assert "no SDR" in props["snapshot"]["description"]
+        # A profile is a folder in ~/.cja/orgs, not something that --config sets.
+        assert "--config)" not in props["profile"]["description"]
+        assert "--profile-list" in props["profile"]["description"]
+        # --auto-snapshot works only with the diff commands, and --snapshot-dir only with it.
+        assert "auto_snapshot" not in props
+        assert "snapshot_dir" not in props
+
+    def test_governance_manifest_filters_are_regex_only(self):
+        props = json.loads((TOOLS_DIR / "cja_sdr_governance.json").read_text())["parameters"]["properties"]
+        for name in ("filter_pattern", "exclude_pattern"):
+            description = props[name]["description"]
+            assert "Regular expression" in description
+            assert "or glob" not in description
+
     def test_diff_snapshot_params_are_file_paths(self):
         manifest = json.loads((TOOLS_DIR / "cja_sdr_diff.json").read_text())
         props = manifest["parameters"]["properties"]

@@ -6,6 +6,7 @@ import os
 import sys
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 import cja_auto_sdr.pipeline.dry_run as pipeline_dry_run
@@ -97,6 +98,17 @@ class TestDryRunMode:
 
         result = run_dry_run(data_views=["dv_12345"], config_file=valid_config_file, logger=logger)
         assert result is True
+
+    @patch("cja_auto_sdr.generator.cjapy")
+    def test_dry_run_counts_more_than_one_hundred_data_views(self, mock_cjapy, valid_config_file, logger, capsys):
+        """cjapy returns only the first 100 data views with its default limit."""
+        listing = [{"id": f"dv_{n}", "name": f"View {n}"} for n in range(150)]
+        cja = mock_cjapy.CJA.return_value
+        cja.getDataViews.side_effect = lambda limit=100: pd.DataFrame(listing[:limit])
+        cja.getDataView.return_value = {"id": "dv_1", "name": "View 1"}
+
+        assert run_dry_run(data_views=["dv_1"], config_file=valid_config_file, logger=logger) is True
+        assert "Found 150 accessible data view(s)" in capsys.readouterr().out
 
     @patch("cja_auto_sdr.generator.cjapy")
     def test_dry_run_fails_with_invalid_data_view(self, mock_cjapy, valid_config_file, logger):

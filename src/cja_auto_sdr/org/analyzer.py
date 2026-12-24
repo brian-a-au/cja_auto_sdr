@@ -62,8 +62,9 @@ ORG_REPORT_COMPONENT_EXPANSION = "type,sourceFieldType"
 # Pre-compiled regex patterns for stale component detection.
 # Shared by _audit_naming_conventions and _detect_stale_components so that
 # both code paths use the same unified set of keywords.
+# "/" is a left boundary because component IDs look like "metrics/test_orders".
 _STALE_KEYWORDS_RE = re.compile(
-    r"(^|[_\-\s])(test|old|temp|tmp|backup|copy|deprecated|legacy|archive|obsolete|unused)([_\-\s]|$)",
+    r"(^|[/_\-\s])(test|old|temp|tmp|backup|copy|deprecated|legacy|archive|obsolete|unused)([_\-\s]|$)",
     re.IGNORECASE,
 )
 _VERSION_SUFFIX_RE = re.compile(r"[_\-]v\d+$", re.IGNORECASE)
@@ -834,7 +835,13 @@ class OrgComponentAnalyzer:
                             summaries.append(summary)
 
                             # Store in cache if enabled (batch to reduce disk writes)
-                            if self.config.use_cache and self.cache and not summary.has_error:
+                            # A failed metadata lookup is not cached, so the next run tries it again.
+                            if (
+                                self.config.use_cache
+                                and self.cache
+                                and not summary.has_error
+                                and not summary.metadata_lookup_failed
+                            ):
                                 pending_cache.append(summary)
 
                             if summary.has_error:
@@ -1024,6 +1031,7 @@ class OrgComponentAnalyzer:
             modified = None
             description = None
             has_description = False
+            metadata_lookup_failed = False
 
             listing_metadata = self._listing_metadata(dv) if self.config.include_metadata else None
             if listing_metadata is not None:
@@ -1031,6 +1039,7 @@ class OrgComponentAnalyzer:
                 owner, owner_id, created, modified, description = listing_metadata
                 has_description = bool(description and description.strip())
             elif self.config.include_metadata:
+                metadata_lookup_failed = True
                 try:
                     raw_dv_details = cja.getDataView(dv_id)
                 except Exception as e:  # Intentional: metadata enrichment is optional and best-effort only.
@@ -1045,6 +1054,7 @@ class OrgComponentAnalyzer:
                         and metadata_assessment.reason in TOLERATED_LEGACY_LOOKUP_REASONS
                     )
                     if metadata_assessment.is_valid or tolerated_legacy_metadata:
+                        metadata_lookup_failed = False
                         dv_details = metadata_assessment.payload or raw_dv_details
                         owner, owner_id = extract_owner(dv_details.get("owner"))
                         created = dv_details.get("created") or dv_details.get("createdDate")
@@ -1080,6 +1090,7 @@ class OrgComponentAnalyzer:
                 modified=modified,
                 description=description,
                 has_description=has_description,
+                metadata_lookup_failed=metadata_lookup_failed,
             )
 
         except Exception as e:  # Intentional: preserve per-data-view resilience by returning an error summary.
@@ -1101,6 +1112,8 @@ class OrgComponentAnalyzer:
             Dict mapping component ID to ComponentInfo (with names if include_names=True)
         """
         index: dict[str, ComponentInfo] = {}
+        # A cached summary can hold names from an earlier run with --include-names.
+        include_names = self.config.include_names
 
         for summary in summaries:
             if summary.has_error:
@@ -1111,7 +1124,7 @@ class OrgComponentAnalyzer:
                 if metric_id not in index:
                     # Get name from summary if available (first encountered wins)
                     metric_name = None
-                    if summary.metric_names:
+                    if include_names and summary.metric_names:
                         metric_name = summary.metric_names.get(metric_id)
                     index[metric_id] = ComponentInfo(
                         component_id=metric_id,
@@ -1126,7 +1139,7 @@ class OrgComponentAnalyzer:
                 if dim_id not in index:
                     # Get name from summary if available (first encountered wins)
                     dim_name = None
-                    if summary.dimension_names:
+                    if include_names and summary.dimension_names:
                         dim_name = summary.dimension_names.get(dim_id)
                     index[dim_id] = ComponentInfo(
                         component_id=dim_id,
@@ -1294,14 +1307,27 @@ class OrgComponentAnalyzer:
     def _iter_pairwise_jaccard(
         component_sets: list[set[str]],
     ) -> Iterator[tuple[tuple[int, int], float, int, int]]:
-        """Yield exact scores in input pair order without retaining rejected distances."""
-        for i in range(len(component_sets)):
-            set_i = component_sets[i]
-            len_i = len(set_i)
-            for j in range(i + 1, len(component_sets)):
-                set_j = component_sets[j]
-                intersection = len(set_i & set_j)
-                union = len_i + len(set_j) - intersection  # no `set_i | set_j` allocation
+        """Yield exact scores in input pair order without retaining rejected distances.
+
+        Each component gets one bit position, and each view becomes one integer.
+        The number of shared components is then the bit count of ``a & b``.
+        """
+        positions: dict[str, int] = {}
+        masks: list[int] = []
+        for component_ids in component_sets:
+            bits = bytearray((len(positions) + len(component_ids)) // 8 + 1)
+            for component_id in component_ids:
+                position = positions.setdefault(component_id, len(positions))
+                bits[position >> 3] |= 1 << (position & 7)
+            masks.append(int.from_bytes(bits, "little"))
+        sizes = [len(component_ids) for component_ids in component_sets]
+
+        for i in range(len(masks)):
+            mask_i = masks[i]
+            size_i = sizes[i]
+            for j in range(i + 1, len(masks)):
+                intersection = (mask_i & masks[j]).bit_count()
+                union = size_i + sizes[j] - intersection
                 yield (i, j), intersection / union if union > 0 else 0.0, intersection, union
 
     def _compute_similarity_matrix(
@@ -1676,8 +1702,8 @@ class OrgComponentAnalyzer:
                     # and this data view gets no stale recommendation.
                     pass
 
-            # Missing descriptions
-            successful_summaries = [s for s in summaries if not s.has_error]
+            # Missing descriptions (unknown, not missing, where the metadata lookup failed)
+            successful_summaries = [s for s in summaries if not s.has_error and not s.metadata_lookup_failed]
             no_desc_count = len([s for s in successful_summaries if not s.has_description])
             if successful_summaries and no_desc_count > 0 and no_desc_count >= len(successful_summaries) * 0.3:
                 recommendations.append(
@@ -1736,6 +1762,10 @@ class OrgComponentAnalyzer:
         violations = []
         scope = scope or {}
         if self.config.duplicate_threshold is not None:
+            # Zero pairs is no evidence when not one data view could be fetched.
+            if scope.get("successful_data_views") == 0 and scope.get("failed_data_views"):
+                similarity_pairs = None
+                similarity_unavailable_reason = similarity_unavailable_reason or "no_data_views"
             actual = (
                 sum(p.jaccard_similarity >= GOVERNANCE_MAX_OVERLAP_THRESHOLD for p in similarity_pairs)
                 if similarity_pairs is not None

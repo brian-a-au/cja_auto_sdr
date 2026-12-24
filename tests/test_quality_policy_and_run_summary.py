@@ -2615,3 +2615,134 @@ def test_quality_step_summary_escapes_pipe_in_data_view_name(builder_path):
 
     row = next(line for line in summary.splitlines() if "`dv_1`" in line)
     assert row == "| Prod \\| EU | `dv_1` | 0 | NONE |"
+
+
+@pytest.mark.parametrize("family", ["metrics", "dimensions"])
+def test_quality_report_does_not_need_the_filtered_out_family(tmp_path, family):
+    """--quality-report --metrics-only works on a data view with no dimensions, as the SDR does."""
+    import pandas as pd
+
+    from cja_auto_sdr import generator
+
+    frame = pd.DataFrame([{"id": f"{family}/a", "name": "A", "type": "int", "description": ""}])
+    frames = (frame, pd.DataFrame()) if family == "metrics" else (pd.DataFrame(), frame)
+    fetcher = MagicMock()
+    fetcher.fetch_all_data.return_value = (*frames, {"id": "dv_test", "name": "Store"})
+    fetcher.get_tuner_statistics.return_value = None
+    fetcher.get_fetch_statuses.return_value = {}
+    with (
+        patch.object(generator, "initialize_cja", return_value=MagicMock()),
+        patch.object(generator, "ParallelAPIFetcher", return_value=fetcher),
+    ):
+        result = generator.process_single_dataview(
+            "dv_test",
+            output_dir=str(tmp_path),
+            output_format="json",
+            quiet=True,
+            log_level="ERROR",
+            quality_report_only=True,
+            metrics_only=family == "metrics",
+            dimensions_only=family == "dimensions",
+        )
+
+    assert result.success, result.error_message
+    assert result.dq_issues
+
+
+def test_csv_size_leaves_out_files_of_an_earlier_run(tmp_path):
+    """The CSV folder keeps files of an earlier run; the reported size covers this run only."""
+    full = _run_family_scoped_quality(tmp_path / "reused", output_format="csv")
+    again = _run_family_scoped_quality(tmp_path / "reused", dimensions_only=True, output_format="csv")
+    clean = _run_family_scoped_quality(tmp_path / "clean", dimensions_only=True, output_format="csv")
+
+    assert full.success
+    assert again.success
+    assert clean.success
+    folder = Path(again.output_file)
+    listed = json.loads((folder / "_manifest.json").read_text(encoding="utf-8"))["files"]
+    assert len(list(folder.iterdir())) > len(listed) + 1
+    assert again.file_size_bytes == sum(
+        (folder / name).stat().st_size for name in ["_manifest.json", *(entry["name"] for entry in listed)]
+    )
+    assert abs(again.file_size_bytes - clean.file_size_bytes) < 50
+
+
+_FAKE_CJAPY = '''
+"""Stands in for cjapy in the CLI process and in its worker processes. No network."""
+
+import pandas as pd
+
+
+def configure(*args, **kwargs):
+    pass
+
+
+importConfigFile = configure
+
+
+class CJA:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def getDataViews(self, *args, **kwargs):
+        return pd.DataFrame([{"id": "dv_ok", "name": "Good"}, {"id": "dv_bad", "name": "Bad"}])
+
+    def getDataView(self, data_view_id, *args, **kwargs):
+        return {"id": data_view_id, "name": data_view_id, "owner": {"name": "o"}, "description": "x"}
+
+    def _components(self, kind):
+        return pd.DataFrame(
+            [{"id": f"{kind}/a", "name": "A", "type": "int", "title": "A", "description": "d", "dataSetType": "event"}]
+        )
+
+    def getMetrics(self, data_view_id, *args, **kwargs):
+        if data_view_id == "dv_bad":
+            return {"statusCode": 400, "message": "boom"}
+        return self._components("metrics")
+
+    def getDimensions(self, data_view_id, *args, **kwargs):
+        return self._components("variables")
+'''
+
+
+@pytest.mark.run_summary_contract
+@pytest.mark.parametrize(
+    ("argv", "expected_code", "expected_on_stderr"),
+    [
+        (["dv_ok", "dv_bad", "--continue-on-error"], 1, "Component fetch failed"),
+        (["dv_ok", "--show-timings"], 0, "PERFORMANCE SUMMARY"),
+    ],
+    ids=["failed-data-view", "timings"],
+)
+def test_batch_workers_keep_the_run_summary_on_stdout_clean(tmp_path, argv, expected_code, expected_on_stderr):
+    """Batch workers are real processes, so main()'s stdout redirect does not reach them."""
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "cjapy.py").write_text(_FAKE_CJAPY, encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(fake),
+        "HOME": str(tmp_path),
+        "ORG_ID": "X@AdobeOrg",
+        "CLIENT_ID": "a" * 32,
+        "SECRET": "s" * 32,
+        "SCOPES": "openid,AdobeID,additional_info.projectedProductContext",
+        "MAX_RETRIES": "0",
+    }
+
+    result = subprocess.run(
+        [sys.executable, "-m", "cja_auto_sdr", "--batch", *argv, "--format", "json", "--run-summary-json", "-"],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == expected_code, result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["exit_code"] == expected_code
+    assert expected_on_stderr in result.stderr

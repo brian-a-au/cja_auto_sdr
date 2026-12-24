@@ -47,7 +47,7 @@ Use `--ignore-fields` to exclude specific fields from comparison (e.g., ignore d
 
 ### Metadata Changes and Coverage
 
-Data view name, owner, and description changes are always reported (`summary.metadata_changes` in JSON, a `Metadata changes: N` line in console and Markdown output), but by default they do not count as changes: `has_changes`, the exit code, and `--quiet-diff` ignore them. Add `--include-metadata-changes` to count them. Counts of added, removed, and modified components, and `--warn-threshold`, always stay component-only.
+Data view name, owner, and description changes are always reported (`summary.metadata_changes` in JSON, a `Metadata changes: N` line in console, Markdown, PR comment and GitHub step summary output), but by default they do not count as changes: `has_changes`, the exit code, and `--quiet-diff` ignore them. Add `--include-metadata-changes` to count them. Counts of added, removed, and modified components, and `--warn-threshold`, always stay component-only.
 
 JSON output also carries a top-level `coverage` object that states what was compared: `compare_fields` (after `--ignore-fields`), `ignored_fields`, `component_types`, `inventories`, `metadata_fields`, `metadata_policy` (`reported` or `included`), `show_only`, and `limitations`. Limitation codes:
 
@@ -63,32 +63,23 @@ HTML, CSV, and Excel reports show the same information. All three always state t
 
 ### Extended Fields
 
-Use `--extended-fields` to include additional fields in comparison:
+Use `--extended-fields` to compare these fields of a metric or dimension as well:
 
 | Field | Description |
 |-------|-------------|
 | `hidden` | Whether the component is hidden |
 | `hideFromReporting` | Hide from reporting UI |
 | `precision` | Decimal precision for numeric values |
-| `format` | Display format configuration |
 | `segmentable` | Can be used in segments |
-| `reportable` | Can be used in reports |
-| `componentType` | Component classification |
-| `attribution` | Attribution settings object |
-| `attributionModel` | Attribution model type |
-| `lookbackWindow` | Attribution lookback period |
-| `dataType` | Underlying data type |
 | `hasData` | Whether component has data |
 | `approved` | Approval status |
-| `bucketing` | Bucketing configuration |
-| `bucketingSetting` | Bucketing settings object |
-| `persistence` | Persistence configuration |
-| `persistenceSetting` | Persistence settings object |
-| `allocation` | Allocation method |
-| `formula` | Calculated metric formula |
-| `isCalculated` | Whether metric is calculated |
-| `derivedFieldId` | Linked derived field ID |
+| `bucketingSetting` | Bucketing settings object (dimensions) |
+| `persistenceSetting` | Persistence settings object (dimensions) |
 | `fieldDefinition` | Captured derived-field rules and literal values |
+
+**Names that have no effect with current CJA data.** The comparison also accepts `format`, `reportable`, `componentType`, `attribution`, `attributionModel`, `lookbackWindow`, `dataType`, `bucketing`, `persistence`, `allocation`, `formula`, `isCalculated` and `derivedFieldId`. The tool does not request these names from CJA, so a snapshot normally does not hold them and they never show a change. They are compared only when both snapshots, or one of them, contain them. `coverage.compare_fields` in the JSON output lists them all the same.
+
+**Settings that are saved but not compared.** A snapshot also holds `attributionSetting`, `includeExcludeSetting`, `noValueOptionsSetting`, `defaultDimensionSort`, `sourceFieldId` and `tags` when CJA sends them. No diff mode compares them. For example, a change of the attribution model of a metric, or of the "no value" option of a dimension, is not reported. To check these settings, compare the snapshot files with another tool, e.g., `git diff`.
 
 Derived-field logic changes require `--extended-fields`. Python callers can also select
 `DataViewComparator(compare_fields=["fieldDefinition"])`; default comparison fields remain unchanged.
@@ -371,33 +362,36 @@ This hides added, removed, and unchanged items—useful for reviewing what chang
 
 ### Modified with Extended Fields
 
-With `--extended-fields`, modification detection expands to 20+ additional fields:
+With `--extended-fields`, modification detection also covers the fields listed under [Extended Fields](#extended-fields):
 
 ```bash
 cja_auto_sdr --diff dv_12345 dv_67890 --extended-fields --show-only modified
 ```
 
-Example output showing attribution changes:
+Example output:
 
 ```
 METRICS CHANGES (2)
-  [~] metrics/revenue    attribution: {'model': 'lastTouch'} -> {'model': 'linear'}
-  [~] metrics/orders     lookbackWindow: '30' -> '90'
+  [~] metrics/revenue    precision: '0' -> '2'
+  [~] metrics/orders     hidden: 'False' -> 'True'
 ```
 
 ### Nested Structure Comparison
 
-Extended fields like `attribution`, `bucketing`, and `persistence` contain nested objects. The comparison handles these recursively:
+Extended fields like `persistenceSetting` and `bucketingSetting` contain nested objects. The comparison handles these recursively:
 
 ```
-Source attribution:                    Target attribution:
+Source persistenceSetting:             Target persistenceSetting:
 {                                      {
-  "model": "lastTouch",        →         "model": "linear",
-  "lookbackWindow": 30                   "lookbackWindow": 30
+  "enabled": true,                       "enabled": true,
+  "allocationModel": {                   "allocationModel": {
+    "func":                      →         "func":
+      "allocation-firstKnown_dim",           "allocation-lastKnown_dim",
+    "context": "sessions"                  "context": "sessions"
+  }                                      }
 }                                      }
 
-Result: attribution field marked as MODIFIED
-        Shows: {'model': 'lastTouch', ...} -> {'model': 'linear', ...}
+Result: persistenceSetting field marked as MODIFIED
 ```
 
 ### Ignoring Specific Field Modifications
@@ -453,7 +447,7 @@ METRICS CHANGES (3)
 $ cja_auto_sdr --diff "Before Migration" "After Migration" --extended-fields --show-only modified
 
 METRICS CHANGES (5)
-  [~] metrics/revenue       attribution: {'model': 'lastTouch'} -> {'model': 'linear'}
+  [~] metrics/revenue       schemaPath: 'commerce.revenue' -> 'commerce.order.priceTotal'
   [~] metrics/orders        type: 'int' -> 'decimal', precision: '0' -> '2'
 ```
 
@@ -558,7 +552,7 @@ cja_auto_sdr "Production Analytics" --compare-with-prev --extended-fields
 **Workflow:**
 ```bash
 # First time: create initial snapshot with auto-snapshot
-cja_auto_sdr dv_12345 --diff dv_12345 dv_12345 --auto-snapshot
+cja_auto_sdr --diff dv_12345 dv_12345 --auto-snapshot
 
 # Later: quick comparison against that snapshot
 cja_auto_sdr dv_12345 --compare-with-prev
@@ -674,7 +668,7 @@ To minimize API calls during name resolution, data view listings are cached for 
 | `--show-only TYPES` | Filter by change type: added, removed, modified, unchanged (comma-separated). |
 | `--metrics-only` | Only compare metrics (exclude dimensions). |
 | `--dimensions-only` | Only compare dimensions (exclude metrics). |
-| `--extended-fields` | Include extended fields (attribution, format, bucketing, etc.). |
+| `--extended-fields` | Include extended fields (visibility, precision, persistence, bucketing, derived-field logic, etc.). See [Extended Fields](#extended-fields). |
 | `--include-metadata-changes` | Count data view name, owner, and description changes as changes for exit codes and change detection (default: reported but not counted). |
 | `--side-by-side` | Show side-by-side comparison view for modified items. |
 | `--no-color` | Disable ANSI color codes in console output (global). |
@@ -1198,7 +1192,7 @@ Example side-by-side console output:
 
 ### Extended Field Comparison
 
-Compare additional fields including attribution, format, and bucketing settings:
+Compare additional fields such as visibility, precision, persistence and bucketing settings:
 
 ```bash
 # Include extended fields in comparison
@@ -1218,15 +1212,13 @@ By default, the following fields are compared for changes:
 - `schemaPath` - Schema mapping
 
 With `--extended-fields`, additional fields are compared:
-- `attribution`, `attributionModel`, `lookbackWindow` - Attribution settings
-- `format`, `precision` - Display formatting
 - `hidden`, `hideFromReporting` - Visibility settings
-- `bucketing`, `bucketingSetting` - Bucketing configuration
-- `persistence`, `persistenceSetting`, `allocation` - Persistence settings
-- `formula`, `isCalculated`, `derivedFieldId` - Calculated metric settings
+- `precision` - Decimal precision
+- `bucketingSetting`, `persistenceSetting` - Bucketing and persistence settings of a dimension
 - `fieldDefinition` - Captured derived-field logic
-- `segmentable`, `reportable`, `componentType` - Component capabilities
-- `dataType`, `hasData`, `approved` - Data and status fields
+- `segmentable`, `hasData`, `approved` - Component capabilities and status
+
+Attribution settings are not compared. [Extended Fields](#extended-fields) lists the names that have no effect and the settings that are not compared.
 
 Use `--ignore-fields` to exclude any of these from comparison.
 
@@ -1357,7 +1349,7 @@ SEGMENTS CHANGES (7)
 
 Full segment and calculated metric definitions are compared for shared IDs when both snapshots contain nonempty `definition_json`. Object key order and JSON whitespace are ignored; list order, operators, predicate values, types, and unknown fields are preserved. Definition-only edits now produce exit code 2 and add `definition_json` to `changed_fields` with the original serialized values.
 
-Logical reference ignores mask only the recognized reference leaves, preserving other edits in the same definition. `--ignore-fields definition_json` skips definition parsing and comparison entirely. Inventory opt-out also skips parsing. Added and removed items are classified without parsing definitions. If either shared item lacks a definition or has an empty string, existing summary comparison continues and a limitation warning goes to stderr. Invalid nonempty JSON in a compared pair produces input failure (exit code 1); legacy valid JSON scalars and arrays remain supported.
+Logical reference ignores (`metric_references`, `dimension_references` and `segment_references`) mask only the recognized reference leaves, preserving other edits in the same definition. The recognized leaves are the ones that the inventory reads as references. CJA can store the display name of a component as a `description` next to the reference. That text is not masked, so an item whose reference and stored name both changed is still reported through `definition_json`. `--ignore-fields definition_json` skips definition parsing and comparison entirely. Inventory opt-out also skips parsing. Added and removed items are classified without parsing definitions. If either shared item lacks a definition or has an empty string, existing summary comparison continues and a limitation warning goes to stderr. Invalid nonempty JSON in a compared pair produces input failure (exit code 1); legacy valid JSON scalars and arrays remain supported.
 
 Each inventory type compares fields appropriate to its purpose:
 

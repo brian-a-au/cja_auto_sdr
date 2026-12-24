@@ -67,6 +67,8 @@ Shows example condition→value pairs and default values:
 - `'Case When: channel="email"→"Email"; channel="paid"→"Paid"; ..., else: "Other"'`
 - `'Case When (12): eVar1 contains "promo"→"Promotion"; eVar1 starts "aff"→"Affiliate"; ...'`
 
+A negated condition is shown as `NOT (pageURL exists)`. When an "and" or "or" group has more than three conditions, or a condition that the summary cannot describe, it ends with a count: `'pageURL="a" OR +1 more'`. When none of its conditions can be described, only the count is shown, e.g., `2 conditions`.
+
 ### Lookup Fields
 Shows the key-to-value mapping and dataset:
 - `'Lookup: productId → productName from products_lookup'`
@@ -91,9 +93,10 @@ Shows which component is extracted and from which field:
 ### Sequential Values
 - `'Next value of purchaseId (session)'`
 - `'Previous value of pageCategory'`
+- `'Next value of pageCategory (session, offset 2)'`, for the second value after the current one
 
 ### Deduplication
-- `'Deduplicate orderId per session'`
+- `'Deduplicate orderId per session (keep last)'`
 - `'Deduplicate visitorId per person'`
 
 ### Transformations
@@ -115,7 +118,7 @@ Appended to other summaries when applied:
 - `'Removes "/index.html" from pagePath'`
 
 ### Path Analysis
-- `'Counts depth of pagePath'`
+- `'Counts event depth per session'`
 
 ### Profile Attributes
 - `'References profile attribute loyaltyTier'`
@@ -259,6 +262,7 @@ The inventory translates internal function names to human-readable display names
 | concatenate        | Concatenate           |
 | url-parse          | URL Parse             |
 | regex-replace      | Regex Replace         |
+| shift-field-values | Shift Field Values    |
 | next               | Next Value            |
 | previous           | Previous Value        |
 | summarize          | Summarize             |
@@ -285,7 +289,7 @@ The inventory translates internal function names to human-readable display names
 Derived field changes are tracked through the standard Metrics/Dimensions diff:
 
 - **Standard diff**: compares `name`, `title`, `description`, `type`, `schemaPath`
-- **Extended diff** (`--extended-fields`): adds `hidden`, `format`, `precision`, `attribution`, `persistence`, `bucketing`, `derivedFieldId`, etc.
+- **Extended diff** (`--extended-fields`): adds `fieldDefinition` (the logic of the derived field), `hidden`, `precision`, `persistenceSetting`, `bucketingSetting`, etc.
 
 ### Example: Tracking Derived Field Changes
 

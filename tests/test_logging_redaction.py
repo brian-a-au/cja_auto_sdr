@@ -8,6 +8,7 @@ context logger adapter, and logging setup helpers.
 import json
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1181,6 +1182,82 @@ class TestSetupLoggingPermissionError:
         assert logger is not None
         has_json = any(isinstance(h.formatter, JSONFormatter) for h in logging.root.handlers)
         assert has_json
+
+
+class TestSetupLoggingLogFile:
+    """The log file must never stop a run, and must hold every character."""
+
+    @pytest.mark.skipif(
+        os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+        reason="needs a folder this user cannot write",
+    )
+    @pytest.mark.parametrize("batch_mode", [False, True])
+    def test_unwritable_logs_folder_logs_to_console_only(self, batch_mode, tmp_path, monkeypatch, capsys):
+        from cja_auto_sdr.core.logging import setup_logging
+
+        monkeypatch.chdir(tmp_path)
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        logs.chmod(0o555)
+        try:
+            logger = setup_logging("dv_abc", batch_mode=batch_mode, log_level="INFO")
+        finally:
+            logs.chmod(0o755)
+
+        logger.info("still logging")
+        captured = capsys.readouterr()
+        assert "Warning: Cannot open the log file" in captured.err
+        assert "Logging to console only." in captured.err
+        assert "Console output only." in captured.out
+        assert "still logging" in captured.out
+        assert list(logs.iterdir()) == []
+
+    def test_data_view_id_with_a_slash_gives_a_safe_file_name(self, tmp_path, monkeypatch, capsys):
+        from cja_auto_sdr.core.logging import setup_logging
+
+        monkeypatch.chdir(tmp_path)
+        setup_logging("dv_abc/../x y", log_level="INFO")
+
+        names = [path.name for path in (tmp_path / "logs").iterdir()]
+        assert len(names) == 1
+        assert names[0].startswith("SDR_Generation_dv_abc_.._x_y_")
+        assert "Warning" not in capsys.readouterr().err
+
+    def test_ordinary_data_view_id_is_unchanged_in_the_file_name(self, tmp_path, monkeypatch):
+        from cja_auto_sdr.core.logging import setup_logging
+
+        monkeypatch.chdir(tmp_path)
+        setup_logging("dv_62ba17d5-A.b", log_level="INFO")
+
+        (path,) = (tmp_path / "logs").iterdir()
+        assert path.name.startswith("SDR_Generation_dv_62ba17d5-A.b_")
+
+    def test_log_file_is_utf8_when_the_locale_is_not(self, tmp_path):
+        code = (
+            "import sys\n"
+            "from cja_auto_sdr.core.logging import setup_logging\n"
+            "logger = setup_logging('dv_abc', log_level='INFO', stream=open(sys.argv[1], 'w', encoding='utf-8'))\n"
+            "logger.info('\\u2713 fetch completed for \\u58f2\\u4e0a')\n"
+        )
+        env = {
+            key: value for key, value in os.environ.items() if not key.startswith(("LC_", "LANG", "PYTHONIOENCODING"))
+        }
+        env.update(LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
+
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(tmp_path / "console.txt")],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert "--- Logging error ---" not in result.stderr
+        (log_file,) = (tmp_path / "logs").iterdir()
+        assert "\u2713 fetch completed for \u58f2\u4e0a" in log_file.read_text(encoding="utf-8")
 
 
 class TestLoggingMiscBranches:
