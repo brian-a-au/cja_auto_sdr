@@ -7764,7 +7764,20 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     if args.retry_base_delay < 0:
         _exit_error("--retry-base-delay cannot be negative")
     if args.retry_max_delay < args.retry_base_delay:
-        _exit_error("--retry-max-delay must be >= --retry-base-delay")
+        # Each option takes its default from a variable, so the user may have given no flag at all.
+        from_environment = [
+            f"{variable}={os.environ[variable]}"
+            for option, variable, value in (
+                ("--retry-base-delay", "RETRY_BASE_DELAY", args.retry_base_delay),
+                ("--retry-max-delay", "RETRY_MAX_DELAY", args.retry_max_delay),
+            )
+            if _safe_env_number(variable, float("nan"), float) == value and not _cli_option_specified(option)
+        ]
+        origin = f" From the environment: {', '.join(from_environment)}" if from_environment else ""
+        _exit_error(
+            "--retry-max-delay must be >= --retry-base-delay "
+            f"({args.retry_max_delay} is less than {args.retry_base_delay}).{origin}"
+        )
 
     # Track whether retention flags were explicitly provided so auto-prune
     # defaults don't override intentional values like --keep-last 0.

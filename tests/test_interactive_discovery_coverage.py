@@ -32,6 +32,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pandas as pd
 import pytest
 
+from cja_auto_sdr.cli.interactive import _parse_multi_selection
 from cja_auto_sdr.core.exceptions import APIError, ConfigurationError
 from cja_auto_sdr.generator import (
     _apply_discovery_filters_and_sort,
@@ -399,8 +400,8 @@ class TestEmitOutput:
         class _ShortLimitPopen(real_popen):
             """Shorten any time limit, so that a limit of minutes shows in a test of one second."""
 
-            def communicate(self, input=None, timeout=None):
-                return super().communicate(input, None if timeout is None else 0.1)
+            def communicate(self, data=None, timeout=None):
+                return super().communicate(data, None if timeout is None else 0.1)
 
         long_text = "\n".join(f"line {i}" for i in range(50))
         with (
@@ -1568,3 +1569,21 @@ class TestRunListCommandAdditional:
                 config_file="config.json",
                 output_format="json",
             )
+
+
+class TestParseMultiSelection:
+    """Tests for the list selections of the interactive picker, e.g. ``1,3-5``."""
+
+    @pytest.mark.parametrize("selection", ["1-9999999999999", "9999999999999-1", "0-2", "2-4", "1,3-4"])
+    def test_range_outside_the_list_is_rejected_without_expanding_it(self, selection):
+        """A huge range gives a short error at once instead of a list of every invalid number."""
+        indices, error = _parse_multi_selection(selection, 3)
+        assert indices is None
+        assert error == f"Invalid selection(s): {selection.split(',')[-1]}. Valid range: 1-3"
+
+    @pytest.mark.parametrize(
+        ("selection", "expected"),
+        [("1-3", [1, 2, 3]), ("3-1", [1, 2, 3]), ("2-2", [2]), ("1,2-3", [1, 2, 3]), ("all", [1, 2, 3])],
+    )
+    def test_ranges_inside_the_list_are_accepted(self, selection, expected):
+        assert _parse_multi_selection(selection, 3) == (expected, None)

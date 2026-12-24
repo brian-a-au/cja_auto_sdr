@@ -2288,7 +2288,7 @@ Get-Content (Get-ChildItem logs\*.log | Sort-Object LastWriteTime -Descending | 
 | `--cache-size must be at least 1` | Invalid cache size | Use positive integer |
 | `--cache-ttl must be at least 1 second` | Invalid TTL | Use positive integer |
 | `--max-retries cannot be negative` | Invalid retry count | Use 0 or positive |
-| `--retry-max-delay must be >= --retry-base-delay` | Invalid delay config | Ensure max >= base |
+| `--retry-max-delay must be >= --retry-base-delay (30.0 is less than 60.0). From the environment: RETRY_BASE_DELAY=60` | Invalid delay config. The part after the values names the environment variables that set them, if any | Ensure max >= base, in the flags or in `RETRY_BASE_DELAY` and `RETRY_MAX_DELAY` |
 
 ### Diff Comparison Errors
 

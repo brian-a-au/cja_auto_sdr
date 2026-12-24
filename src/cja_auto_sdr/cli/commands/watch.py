@@ -145,7 +145,7 @@ def _resolve_cja_client(args: Any) -> Any:
 def run_watch(args: Any, *, cja: Any | None = None) -> int:
     """Run the watch loop. Returns the process exit code (always 0 on clean exit)."""
     # Imported lazily to avoid a circular import with generator → cli.commands.watch.
-    from cja_auto_sdr.generator import _exit_error
+    from cja_auto_sdr.generator import RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS, _exit_error
 
     interval_seconds = parse_duration_seconds(args.watch_interval)
     if interval_seconds is None:
@@ -171,6 +171,11 @@ def run_watch(args: Any, *, cja: Any | None = None) -> int:
             cja = _resolve_cja_client(args)
         except RuntimeError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        except RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as exc:
+            # cjapy signs in while it builds the client, so bad credentials or an
+            # unreachable host end up here.
+            print(f"ERROR: Failed to connect to CJA API: {exc}", file=sys.stderr)
             return 1
 
     snapshot_manager = SnapshotManager(logger=_logger)

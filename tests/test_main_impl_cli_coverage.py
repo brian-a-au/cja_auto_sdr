@@ -18,6 +18,7 @@ Targets the following uncovered blocks:
 """
 
 import argparse
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -302,6 +303,40 @@ class TestWorkerValidation:
                 _main_impl()
         assert exc_info.value.code == 1
         assert "--retry-max-delay must be >= --retry-base-delay" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("environment", "argv", "origin"),
+        [
+            ({"RETRY_BASE_DELAY": "60"}, [], " From the environment: RETRY_BASE_DELAY=60"),
+            ({"RETRY_MAX_DELAY": "0.5"}, [], " From the environment: RETRY_MAX_DELAY=0.5"),
+            (
+                {"RETRY_BASE_DELAY": "60", "RETRY_MAX_DELAY": "5"},
+                [],
+                " From the environment: RETRY_BASE_DELAY=60, RETRY_MAX_DELAY=5",
+            ),
+            # A flag wins over its variable, so the variable is not the cause.
+            (
+                {"RETRY_BASE_DELAY": "2", "RETRY_MAX_DELAY": "5"},
+                ["--retry-base-delay", "60"],
+                " From the environment: RETRY_MAX_DELAY=5",
+            ),
+            # A value that is not a number is not used, so it is not the cause either.
+            ({"RETRY_MAX_DELAY": "soon"}, ["--retry-base-delay=60"], ""),
+        ],
+    )
+    def test_retry_delay_error_names_the_environment_variable(self, environment, argv, origin, monkeypatch, capsys):
+        """RETRY_BASE_DELAY alone can cause this error, so the message says where a value comes from."""
+        for name in ("RETRY_BASE_DELAY", "RETRY_MAX_DELAY"):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(sys, "argv", ["cja_auto_sdr", "--list-dataviews", *argv])
+        with pytest.raises(SystemExit) as exc_info:
+            _main_impl()
+        assert exc_info.value.code == 1
+        error = capsys.readouterr().err
+        assert "--retry-max-delay must be >= --retry-base-delay (" in error
+        assert error.rstrip().endswith(f").{origin}")
 
     @patch("cja_auto_sdr.generator._cli_option_specified", _mock_cli_option_specified)
     def test_org_sample_size_zero_exits_1(self, capsys):

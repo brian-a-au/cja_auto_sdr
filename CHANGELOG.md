@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unknown `--sort` field:** a field that the output does not have was ignored without notice. The tool now prints a warning on stderr that lists the fields. The exit code does not change. The help no longer names `dataview_count`, a field that only one fallback list has.
 - **Long output in the pager:** the tool stopped the pager after five minutes, printed the full text again, and could leave the terminal without echo. The pager now stays open until you quit it.
 - **A closed pipe:** `--list-dataviews --format json | head` printed `Failed to write output to 'None'`, and a short output printed a Python message and exited 120. The discovery, inspection, snapshot list and `--stats` output now stop with no message when the reader closes the pipe. The exit code is 1, because not all of the output was read.
+- **`--watch` with a failed sign-in:** bad credentials or an unreachable sign-in host ended the watch command with a Python traceback. It now prints one `ERROR: Failed to connect to CJA API: ...` line on stderr. The exit code is still 1.
+- **Retry delays from the environment:** with `RETRY_BASE_DELAY=60` and no flag, every command stopped with an error that named only the two flags. The error now shows both values and names the environment variables that set them.
+- **Large ranges in the interactive picker:** a range such as `1-9999999` was expanded in full, which took seconds and more than 1 GB of memory, and the error listed every number. The ends of the range are now checked first, and the error names the range.
 
 ## [3.17.0] - 2026-12-22
 
