@@ -124,6 +124,8 @@ export NOTION_DATABASE_ID=abc123def456abc123def456abc123de
 
 From then on, every `cja_auto_sdr <data_view_id> --format notion` run also upserts that data view's row in the registry, keyed by the data view ID, alongside publishing the detail page. If you change `NOTION_DATABASE_ID` to another database, the next publish of a data view creates or updates its row in the new database. The row in the old database stays as it was.
 
+The Segments, Calculated Metrics and Derived Fields counts need `--include-segments`, `--include-calculated` and `--include-derived`. Without the flag, the count stays empty in a new row, and an existing row keeps the count of an earlier run.
+
 ### Attach an existing database
 
 If you already created the database in a previous run, pass its ID instead of bootstrapping a new one:
@@ -216,7 +218,7 @@ If you already generated an SDR as a JSON file, you can publish it to Notion wit
 cja_auto_sdr --push-to-notion path/to/sdr.json
 ```
 
-This reads the saved artifact and writes the detail page (and the registry row, if a database is configured).
+This reads the saved artifact and writes the detail page (and the registry row, if a database is configured). The page has the Coverage section when the file has a `coverage` object.
 
 ## 10. Troubleshooting
 

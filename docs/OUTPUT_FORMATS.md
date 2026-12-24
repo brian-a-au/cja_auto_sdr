@@ -357,6 +357,7 @@ Every SDR report says what it collected, so an empty section is never confused w
 - An empty component section prints its coverage state instead of a generic "no data" message. HTML keeps empty sections instead of dropping them.
 - With `--skip-validation`, the Data Quality section says the audit was skipped and why.
 - With `--inventory-only`, the standard sections (including Coverage) are left out of Excel, CSV, Markdown, and HTML as before. JSON still carries `coverage`.
+- `--push-to-notion` publishes the Coverage section from the `coverage` object of the JSON file, if the file has one.
 - With `--fail-on-quality`, the Metadata section gains `Quality Gate Verdict` (`PASS`, `FAIL`, or `NOT_EVALUATED`) and `Quality Gate Threshold` rows.
 
 JSON output (default and `--json-typed`) gains two additive top-level keys after the existing ones. The schema version stays `cja-auto-sdr.sdr-typed/1`:
@@ -549,6 +550,8 @@ When `NOTION_DATABASE_ID` is set (or `--notion-database-id` is passed), every `-
 | Derived Fields Count | Number | Total derived fields in the data view |
 | Data Quality | Select | Worst data-quality severity as a status (`healthy`, `degraded`, `partial`, `unknown`) |
 
+> **Counts and Data Quality state only what the run measured.** Segments, Calculated Metrics and Derived Fields are counted only with `--include-segments`, `--include-calculated` and `--include-derived`. When a run did not request a component type, left it out (e.g., with `--metrics-only`), or could not fetch it, a new row has an empty count and an existing row keeps its older count. A count of 0 means that the run looked and found none. Data Quality is `unknown` when no quality audit ran, e.g., with `--skip-validation`, also on an existing row. `--push-to-notion` follows the same rules when the JSON file has a `coverage` object. For a file without it, the tool counts the sections in the file, so a section that is not there counts as 0.
+>
 > **`SDR Page` is a URL string, not a Notion relation.** The property holds `notion://pages/<id>` as plain text. This avoids permission constraints that would prevent cross-database relations in most Notion workspace configurations.
 >
 > **Registry file v1 → v2 migration:** `.notion_pages.json` previously stored a plain page ID string per data view. From v3.8.0 it stores `{"page_id": "...", "database_row_id": "..."}`. Legacy v1 entries are read transparently and rewritten to v2 format on the next sync — no manual migration is needed.

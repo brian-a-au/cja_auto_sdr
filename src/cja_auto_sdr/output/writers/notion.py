@@ -18,7 +18,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -29,6 +29,9 @@ from cja_auto_sdr.output.notion_registry import (
     lookup_page_id,
     store_page_id,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.output.sdr.coverage import SdrCoverage
 
 __all__ = [
     "NotionAPIError",
@@ -534,6 +537,7 @@ def write_notion_output(
     force_new: bool = False,
     database_id: str | None = None,
     create_database: bool = False,
+    coverage: SdrCoverage | None = None,
 ) -> str:
     """Publish SDR data to a Notion page (and optionally a DB row).
 
@@ -544,7 +548,9 @@ def write_notion_output(
 
     When ``database_id`` is provided (or ``create_database`` is True and the
     env var ``NOTION_DATABASE_ID`` is unset), also upserts a row in the SDR
-    Registry database keyed by ``Data View ID``.
+    Registry database keyed by ``Data View ID``. ``coverage`` tells which counts of
+    that row the run measured. Without it the ``Coverage`` sheet in ``data_dict`` is
+    used, if there is one.
 
     Raises NotionConfigurationError / NotionDependencyError / NotionAPIError —
     callers (CLI dispatcher) are responsible for converting these to exit codes.
@@ -601,12 +607,6 @@ def write_notion_output(
                     "  Reuse it with --notion-database-id %s (or set NOTION_DATABASE_ID).",
                     db_id,
                 )
-            properties = build_row_properties(
-                data_dict,
-                metadata_dict,
-                page_id,
-                tool_version=__version__,
-            )
             # Prefer the local registry, but fall back to querying the database by
             # Data View ID so a missing/stale registry (fresh checkout, different
             # --output-dir) does not create a duplicate row for the same data view.
@@ -618,6 +618,14 @@ def write_notion_output(
                     data_source_id=ds_id,
                     data_view_id=data_view_id,
                 )
+            properties = build_row_properties(
+                data_dict,
+                metadata_dict,
+                page_id,
+                tool_version=__version__,
+                coverage=data_dict.get("Coverage") if coverage is None else coverage.to_frame(),
+                for_update=existing_row_id is not None,
+            )
             row_id = upsert_database_row(
                 client,
                 data_source_id=ds_id,
