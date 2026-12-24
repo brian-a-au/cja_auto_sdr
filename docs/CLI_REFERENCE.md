@@ -1570,6 +1570,8 @@ Publication requires write access to the destination directory. Existing regular
 - **Single mode**: `logs/SDR_Generation_[DataViewID]_[Timestamp].log`
 - **Batch mode**: `logs/SDR_Batch_Generation_[Timestamp].log`
 
+The files are UTF-8. When the tool cannot write to `logs/`, it prints a warning and logs to the console only.
+
 ## Expected Output
 
 ### Single Data View
