@@ -514,7 +514,8 @@ cja_auto_sdr dv_12345 --format notion --notion-create-database
 
 **Block layout:**
 - Metadata callout (data view name, ID, timestamp, version)
-- Data Quality callouts (one per issue, severity-coded; omitted if none)
+- Coverage table (see [Coverage and quality status](#coverage-and-quality-status); not with `--inventory-only`)
+- Data Quality callouts (one per issue, severity-coded; omitted if none). The affected items come last, and a text over the Notion limit of 2,000 characters ends with `…`
 - Heading + inline table for Metrics, Dimensions, Segments, Calculated Metrics, Derived Fields
 - Empty sections are omitted automatically
 - Footer paragraph with tool version

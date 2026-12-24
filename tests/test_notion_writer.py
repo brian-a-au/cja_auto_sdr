@@ -1904,3 +1904,38 @@ def test_notion_dotenv_loading_tolerates_undecodable_env_file(tmp_path, monkeypa
     monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "parent")
 
     assert resolve_notion_credentials() == ("tok", "parent")
+
+
+def _callout_text(block) -> str:
+    return block["callout"]["rich_text"][0]["text"]["content"]
+
+
+def test_dq_callout_with_many_components_keeps_the_short_fields():
+    """The Notion limit of 2,000 characters must cut the list of IDs, not the facts about the issue."""
+    names = ", ".join(f"Metric number {i}" for i in range(1500))
+    issue = {
+        "Severity": "LOW",
+        "Category": "Missing Descriptions",
+        "Type": "Metrics",
+        "Item Name": names,
+        "Issue": "1500 items without descriptions",
+        "Details": f"Items: {names}",
+        "Rule ID": "dq.missing_description.v1",
+        "Component IDs": ", ".join(f"metrics/metric_{i:04d}" for i in range(1500)),
+        "Occurrences": 1500,
+        "Unaddressable IDs": 2,
+    }
+
+    text = _callout_text(_dq_callout_blocks(pd.DataFrame([issue]))[0])
+
+    assert text.startswith(
+        "[LOW] | Category: Missing Descriptions | Type: Metrics | Issue: 1500 items without descriptions | "
+        "Rule ID: dq.missing_description.v1 | Occurrences: 1500 | Unaddressable IDs: 2 | Item Name: Metric number 0, "
+    )
+    assert len(text) == 2000
+    assert text.endswith("…")
+
+
+@pytest.mark.parametrize(("length", "expected"), [(1999, "x" * 1999), (2000, "x" * 2000), (2001, "x" * 1999 + "…")])
+def test_callout_marks_only_a_cut_text(length, expected):
+    assert _callout_text(_callout_block("x" * length)) == expected

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--push-to-notion` publishes the Coverage section.** The JSON file has the data, but the page did not show it, so a reader could not see that a component type was left out or that the quality audit was skipped.
 
+- **Long data quality issues show that they are cut.** A Notion callout holds 2,000 characters, and an issue with many components lost its `Occurrences` and `Rule ID` without a sign. The callout now has the short fields first, `Item Name`, `Details` and `Component IDs` at the end, and `…` where a text is cut. An Excel cell holds 32,767 characters, and `Component IDs` was cut in the middle of an ID. It now ends after a whole ID with a note such as `… (+720 more; see the JSON output)`. Shorter cells do not change.
+
 - **A damaged `.notion_pages.json` is no longer replaced without a word.** When the file was cut off or was not valid JSON, the next publish saved a new file with one entry, and the IDs of all other pages, rows and orphan pages were lost. The tool now renames the damaged file to `.notion_pages.json.corrupt` first (`.corrupt.1` and so on when that name is taken) and logs a warning that names both files. When the file cannot be read because of a permission or disk error, the tool leaves it as it is and the publish ends with an error.
 
 ## [3.17.0] - 2026-12-22

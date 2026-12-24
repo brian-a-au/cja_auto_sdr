@@ -72,6 +72,13 @@ _DQ_SEVERITY_ICONS = {
     "INFO": "ℹ️",
 }
 
+# Quality columns that can hold a long list. They come last in the callout, so that the
+# text limit of a Notion block cuts them and not the short facts about the issue.
+_DQ_LONG_COLUMNS = ("Item Name", "Details", "Component IDs")
+
+# Longest text that Notion accepts in one rich text object.
+_MAX_TEXT_CHARS = 2000
+
 # Notion's API caps the ``children`` array of a single block (including a
 # ``table`` block's row children) at 100 entries per request. Reserve one slot
 # for the header row and cap data rows at 99 so each emitted table fits in a
@@ -138,6 +145,8 @@ def _paragraph_block(content: str) -> dict:
 
 
 def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict:
+    if len(content) > _MAX_TEXT_CHARS:
+        content = content[: _MAX_TEXT_CHARS - 1] + "…"
     return {
         "object": "block",
         "type": "callout",
@@ -215,11 +224,12 @@ def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
     if dq_df is None or dq_df.empty:
         return []
     blocks = []
+    columns = sorted(dq_df.columns, key=lambda col: col in _DQ_LONG_COLUMNS)
     for _, row in dq_df.iterrows():
         severity = str(row.get("Severity", "INFO")).upper()
         emoji = _DQ_SEVERITY_ICONS.get(severity, "ℹ️")
         parts = [f"[{severity}]"]
-        for col in dq_df.columns:
+        for col in columns:
             if col != "Severity":
                 val = row.get(col, "")
                 if _has_value(val):
