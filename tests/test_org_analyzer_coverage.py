@@ -22,6 +22,7 @@ import pytest
 from cja_auto_sdr.core.constants import DATA_VIEW_LIST_LIMIT
 from cja_auto_sdr.core.exceptions import APIError, MemoryLimitExceeded
 from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
+from cja_auto_sdr.org.cache import OrgReportCache
 from cja_auto_sdr.org.models import (
     ComponentDistribution,
     ComponentInfo,
@@ -3663,3 +3664,62 @@ class TestStaleKeywordsInComponentIds:
         assert sorted(entry["component_id"] for entry in result.stale_components) == sorted(self.STALE_IDS)
         audited = [entry["component_id"] for entry in result.naming_audit["stale_patterns"]]
         assert sorted(audited) == sorted(self.STALE_IDS)
+
+
+class TestCachedNames:
+    """A cached entry with names must not change a run that did not ask for names."""
+
+    def test_run_without_names_gives_the_same_result_with_and_without_cache(self, logger, tmp_path):
+        client = _FakeOrgClient(
+            {"dv_1": ["metrics/m1", "variables/v1"]},
+            names={"metrics/m1": "Orders Test", "variables/v1": "Old Page"},
+        )
+        cache = OrgReportCache(cache_dir=tmp_path)
+        options = {"flag_stale": True, "audit_naming": True}
+
+        fresh = _run_org(client, logger, **options)
+        with_names = _run_org(client, logger, cache=cache, use_cache=True, include_names=True, **options)
+        from_cache = _run_org(client, logger, cache=cache, use_cache=True, **options)
+
+        assert {info.name for info in with_names.component_index.values()} == {"Orders Test", "Old Page"}
+        assert {info.name for info in from_cache.component_index.values()} == {None}
+        assert from_cache.stale_components == fresh.stale_components == []
+        assert from_cache.naming_audit == fresh.naming_audit
+
+
+class TestFailedMetadataLookup:
+    """A failed getDataView() call is not the same as a data view without a description."""
+
+    # A listing row without an owner makes the run look up each data view.
+    DATA_VIEWS = {"dv_1": ["metrics/m1"], "dv_2": ["metrics/m1"]}
+
+    def test_failed_lookup_is_not_cached_and_not_counted(self, logger, tmp_path):
+        client = _FakeOrgClient(self.DATA_VIEWS)
+        cache = OrgReportCache(cache_dir=tmp_path)
+
+        first = _run_org(client, logger, cache=cache, use_cache=True, include_metadata=True)
+        assert client.data_view_lookups == 2
+        assert [rec for rec in first.recommendations if rec["type"] == "missing_descriptions"] == []
+
+        client.data_view_details = {
+            dv_id: {"id": dv_id, "name": f"View {dv_id}", "owner": {"name": "Alice"}, "description": "Web"}
+            for dv_id in self.DATA_VIEWS
+        }
+        second = _run_org(client, logger, cache=cache, use_cache=True, include_metadata=True)
+        assert client.data_view_lookups == 4
+        assert [summary.owner for summary in second.data_view_summaries] == ["Alice", "Alice"]
+
+        # The successful lookups are cached as before.
+        _run_org(client, logger, cache=cache, use_cache=True, include_metadata=True)
+        assert client.data_view_lookups == 4
+
+    def test_views_with_a_known_missing_description_are_still_counted(self, logger):
+        client = _FakeOrgClient(
+            self.DATA_VIEWS,
+            data_view_details={"dv_1": {"id": "dv_1", "name": "View dv_1", "owner": {"name": "Alice"}}},
+        )
+
+        result = _run_org(client, logger, include_metadata=True)
+
+        recommendations = [rec for rec in result.recommendations if rec["type"] == "missing_descriptions"]
+        assert [rec["count"] for rec in recommendations] == [1]

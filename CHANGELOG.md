@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`--flag-stale` and `--audit-naming` now flag more components:** without `--include-names`, these two options check the component ID, e.g., `metrics/test_orders`. A keyword such as `test`, `old` or `tmp` directly after the `/` was not found, so only IDs such as `metrics/orders_test` were flagged. Both are flagged now. Expect more entries in the stale component list and in the stale patterns of the naming audit, although nothing changed in your organization. With `--include-names`, a name with a keyword after a `/`, e.g., `New/Old`, is flagged too. No exit code or governance check uses these counts.
+- **The org report no longer uses cached names that the run did not ask for:** after a run with `--include-names --use-cache`, a later run with `--use-cache` and without `--include-names` showed the names from the cache. This changed the naming audit and the stale component list, and a report with some data views from the cache mixed names and IDs. Such a run now gives the same result as a run without the cache.
+- **A failed metadata lookup is no longer cached or counted as a missing description:** with `--include-metadata`, the org report looks up a data view when the list from the API has no owner for it. When that lookup failed, the report counted the data view as one without a description, and `--use-cache` kept the empty metadata until the cache entry expired. The data view is now left out of that count, and the next run looks it up again.
 
 ## [3.17.0] - 2026-12-22
 

@@ -174,6 +174,7 @@ class DataViewSummary:
         modified: ISO timestamp when DV was last modified
         description: Data view description
         has_description: Whether DV has a description
+        metadata_lookup_failed: Whether the metadata was requested but could not be read
     """
 
     data_view_id: str
@@ -199,6 +200,7 @@ class DataViewSummary:
     modified: str | None = None
     description: str | None = None
     has_description: bool = False
+    metadata_lookup_failed: bool = False
 
     @property
     def has_error(self) -> bool:
