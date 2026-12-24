@@ -538,10 +538,26 @@ This means the snapshot is identical to the previous one. The data view configur
 
 ### Combined with --diff
 
+A comparison does not commit anything. `--auto-snapshot` saves the snapshots of both data views to `--snapshot-dir`. To commit them to Git, run an SDR with `--git-commit` for each data view:
+
 ```bash
-# Compare data views and commit snapshots
-cja_auto_sdr --diff dv_prod dv_staging --auto-snapshot --git-commit
+# Compare data views and save snapshots
+cja_auto_sdr --diff dv_prod dv_staging --auto-snapshot
+
+# Commit a snapshot of each data view
+cja_auto_sdr dv_prod --git-commit
+cja_auto_sdr dv_staging --git-commit
 ```
+
+### Modes that ignore --git-commit
+
+`--git-commit` and `--git-push` have no effect in these modes. The tool prints a warning on stderr and commits nothing:
+
+- `--diff`, `--diff-snapshot`, `--compare-with-prev` and `--compare-snapshots`
+- `--snapshot`
+- `--quality-report`
+- `--inventory-summary`
+- an SDR of one data view that goes to stdout, e.g. with `--output -` or `--agent-mode`
 
 ### Combined with Batch Processing
 

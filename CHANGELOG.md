@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Flags that do nothing in a mode now print a warning on stderr.** `--git-commit` and `--git-push` have no effect with `--diff`, `--diff-snapshot`, `--compare-with-prev`, `--compare-snapshots`, `--snapshot`, `--quality-report` and `--inventory-summary`, or when the SDR goes to stdout, which includes `--agent-mode`. `--auto-snapshot` has no effect in SDR mode. Before, the tool ignored them without a word. What these modes write and their exit codes do not change. The Git guide no longer shows `--diff` with `--git-commit`.
+
 ### Fixed
 
 - **A `logs` folder that cannot be written no longer stops the run:** the tool now prints one warning and logs to the console only, as it already did when it could not create the folder. A data view ID with a `/` or another special character no longer breaks the name of the log file.

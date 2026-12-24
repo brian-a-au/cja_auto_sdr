@@ -7097,6 +7097,49 @@ def _warn_sdr_mode_ignored_filter_limit(args: argparse.Namespace) -> None:
     )
 
 
+def _warn_sdr_mode_ignored_auto_snapshot(args: argparse.Namespace) -> None:
+    """Warn when --auto-snapshot is given to SDR generation, which saves no snapshot."""
+    if not getattr(args, "auto_snapshot", False):
+        return
+    print(
+        ConsoleColors.warning(
+            "Warning: --auto-snapshot has no effect in SDR mode; it applies to --diff, --diff-snapshot and "
+            "--compare-with-prev. Use --snapshot FILE to save a snapshot."
+        ),
+        file=sys.stderr,
+    )
+
+
+def _git_commit_ignored_scope(args: argparse.Namespace, inferred_mode: RunMode) -> str | None:
+    """Return the mode, as text for a warning, when it never runs the --git-commit step."""
+    if inferred_mode == RunMode.SDR:
+        return "with --quality-report" if getattr(args, "quality_report", None) else None
+    if inferred_mode == RunMode.DIFF_SNAPSHOT:
+        return "with --compare-with-prev" if getattr(args, "compare_with_prev", False) else "with --diff-snapshot"
+    if inferred_mode in (RunMode.DIFF, RunMode.COMPARE_SNAPSHOTS, RunMode.SNAPSHOT, RunMode.INVENTORY_SUMMARY):
+        return f"with --{inferred_mode.value.replace('_', '-')}"
+    return None
+
+
+def _warn_git_commit_ignored(args: argparse.Namespace, *, scope: str | None) -> None:
+    """Warn when --git-commit or --git-push is given to a mode that never commits."""
+    flags = [
+        flag
+        for flag, dest in (("--git-commit", "git_commit"), ("--git-push", "git_push"))
+        if getattr(args, dest, False)
+    ]
+    if scope is None or not flags:
+        return
+    verb = "has" if len(flags) == 1 else "have"
+    print(
+        ConsoleColors.warning(
+            f"Warning: {' and '.join(flags)} {verb} no effect {scope}; nothing is committed to Git. "
+            "To commit a snapshot, generate the SDR of one data view to a file."
+        ),
+        file=sys.stderr,
+    )
+
+
 def _warn_describe_dataview_ignored_options(args: argparse.Namespace) -> None:
     """Warn when describe_dataview is invoked with ignored discovery options."""
     ignored_options = _describe_dataview_ignored_options(args)
@@ -8178,6 +8221,8 @@ def _main_impl(run_state: dict[str, Any] | None = None):
                 enabled.append("--include-derived")
             print(ConsoleColors.info(f"--include-all-inventory enabled: {', '.join(enabled)}"))
 
+    _warn_git_commit_ignored(args, scope=_git_commit_ignored_scope(args, inferred_mode))
+
     data_view_inputs = _dispatch_snapshot_cli_modes(
         args,
         data_view_inputs=data_view_inputs,
@@ -8211,6 +8256,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         sys.exit(1)
 
     _warn_sdr_mode_ignored_filter_limit(args)
+    _warn_sdr_mode_ignored_auto_snapshot(args)
 
     # Resolve data view names to IDs
     # Create a temporary logger for name resolution

@@ -921,6 +921,26 @@ class TestSingleModeQuietSummary:
         git_commit.assert_not_called()
         assert output["overall_failure"] is False
 
+    @pytest.mark.parametrize(
+        ("flags", "named"),
+        [
+            ({"git_commit": True}, "Warning: --git-commit has no effect"),
+            ({"git_commit": True, "git_push": True}, "Warning: --git-commit and --git-push have no effect"),
+        ],
+    )
+    def test_stdout_stream_warns_once_that_git_commit_is_skipped(self, flags, named, capsys):
+        _, git_commit, _ = self._run(quiet=True, output="-", **flags)
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err.count("no effect") == captured.err.count(" when the SDR goes to stdout") == 1
+        assert named in captured.err
+        git_commit.assert_not_called()
+
+    def test_file_output_does_not_warn_about_git_commit(self, capsys):
+        _, git_commit, _ = self._run(quiet=True, git_commit=True, git_push=True)
+        assert capsys.readouterr().err == ""
+        git_commit.assert_called_once()
+
     def test_quiet_still_reports_failure(self, capsys):
         output, _, _ = self._run(quiet=True, success=False)
         assert "FAILED: Something failed" in capsys.readouterr().out
@@ -1143,3 +1163,85 @@ class TestFilterLimitOutsideOrgAndDiscovery:
         assert "--limit" not in out
         assert "--filter" not in out
         assert "--yes" in out
+
+
+class TestGitAndAutoSnapshotFlagsWithoutEffect:
+    """--git-commit, --git-push and --auto-snapshot must not be ignored in silence."""
+
+    AUTO_SNAPSHOT_WARNING = "Warning: --auto-snapshot has no effect in SDR mode"
+
+    @staticmethod
+    def _run_main(argv, monkeypatch, tmp_path):
+        from cja_auto_sdr import generator
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(generator, "resolve_data_view_names", lambda ids, *a, **k: (list(ids), {}))
+        # Stop at the entry of each mode: only the flags matter here.
+        for name in (
+            "_dispatch_snapshot_cli_modes",
+            "_dispatch_cross_data_view_diff_cli_mode",
+            "_prepare_sdr_execution_context",
+        ):
+            original = getattr(generator, name)
+
+            def stop(args, *a, _name=name, _original=original, **k):
+                if _name == "_dispatch_snapshot_cli_modes" and (
+                    not any(
+                        (args.snapshot, args.diff_snapshot, args.compare_snapshots, args.compare_with_prev),
+                    )
+                ):
+                    return _original(args, *a, **k)
+                raise SystemExit(0)
+
+            monkeypatch.setattr(generator, name, stop)
+        with patch.object(sys, "argv", ["cja_auto_sdr", *argv]), pytest.raises(SystemExit) as exc_info:
+            generator.main()
+        assert exc_info.value.code == 0
+
+    @pytest.mark.parametrize(
+        ("argv", "scope"),
+        [
+            (["--diff", "dv_1", "dv_2", "--auto-snapshot"], "with --diff;"),
+            (["--compare-snapshots", "a.json", "b.json"], "with --compare-snapshots;"),
+            (["dv_1", "--diff-snapshot", "a.json"], "with --diff-snapshot;"),
+            (["dv_1", "--compare-with-prev"], "with --compare-with-prev;"),
+            (["dv_1", "--snapshot", "s.json"], "with --snapshot;"),
+            (["dv_1", "--quality-report", "json"], "with --quality-report;"),
+            (["dv_1", "--inventory-summary", "--include-segments"], "with --inventory-summary;"),
+        ],
+    )
+    def test_git_commit_warns_once_in_modes_that_never_commit(self, argv, scope, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--git-commit"], monkeypatch, tmp_path)
+
+        captured = capsys.readouterr()
+        assert captured.err.count("--git-commit has no effect") == 1
+        assert scope in captured.err
+        assert "no effect" not in captured.out
+
+    @pytest.mark.parametrize("argv", [["dv_1"], ["dv_1", "dv_2"], ["dv_1", "--batch"]])
+    def test_git_commit_does_not_warn_in_sdr_modes(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--git-commit"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err
+
+    def test_no_warning_without_the_flags(self, tmp_path, monkeypatch, capsys):
+        self._run_main(["--diff", "dv_1", "dv_2"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err
+
+    @pytest.mark.parametrize("argv", [["dv_1"], ["dv_1", "dv_2"], ["dv_1", "--agent-mode"]])
+    def test_auto_snapshot_warns_once_in_sdr_mode(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--auto-snapshot"], monkeypatch, tmp_path)
+
+        captured = capsys.readouterr()
+        assert captured.err.count(self.AUTO_SNAPSHOT_WARNING) == 1
+        assert "--auto-snapshot" not in captured.out
+
+    @pytest.mark.parametrize(
+        "argv",
+        [["--diff", "dv_1", "dv_2"], ["dv_1", "--diff-snapshot", "a.json"], ["dv_1", "--compare-with-prev"]],
+    )
+    def test_auto_snapshot_does_not_warn_in_comparisons(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--auto-snapshot"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err

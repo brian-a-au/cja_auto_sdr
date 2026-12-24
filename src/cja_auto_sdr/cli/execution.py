@@ -127,6 +127,12 @@ def _warn_output_ignored(output_file: str | None, *, scope: str, hint: str) -> N
     _impl(output_file, scope=scope, hint=hint)
 
 
+def _warn_git_commit_ignored(args: argparse.Namespace, *, scope: str) -> None:
+    from cja_auto_sdr.generator import _warn_git_commit_ignored as _impl
+
+    _impl(args, scope=scope)
+
+
 def dispatch_inventory_summary_mode(
     args: argparse.Namespace,
     *,
@@ -853,6 +859,9 @@ def _run_single_mode(
     def _note(*print_args: Any, **print_kwargs: Any) -> None:
         print_kwargs.setdefault("file", report_stream)
         print(*print_args, **print_kwargs)
+
+    if stdout_mode:
+        _warn_git_commit_ignored(args, scope="when the SDR goes to stdout")
 
     if not args.quiet:
         _note(generator.ConsoleColors.info(f"Processing data view: {data_views[0]}"))

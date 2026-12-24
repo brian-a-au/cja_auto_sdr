@@ -338,7 +338,7 @@ Drill into individual data view resources. These commands let you inspect a sing
 | `--group-by-field-limit N` | Max items per section in --group-by-field output (0=unlimited) | 10 |
 | `--diff-output FILE` | Write the diff to `FILE`. Console and PR-comment output is saved as text. JSON, Markdown, HTML, and Excel reports are written to `FILE` instead of an auto-named file in `--output-dir`. Not supported for CSV, which writes several files. `--diff-output` is also ignored for `--format all`, and a warning names the folder. Console text saved to a file has no color codes. `--diff-output -` is rejected with exit 1 before any work and creates no file; use `--format json --output -` for stdout. For JSON, Markdown, HTML, and Excel reports, a hard-linked or non-regular destination (such as a folder) exits 1 with `ERROR: Cannot write --diff-output: ...`; a symlink is followed and the existing file mode is kept. `--diff-output` is ignored with a warning when `--output -` streams the report to stdout. | - |
 | `--format-pr-comment` | Output in GitHub/GitLab PR comment format | False |
-| `--auto-snapshot` | Automatically save snapshots during diff for audit trail | False |
+| `--auto-snapshot` | Automatically save snapshots during diff for audit trail. Prints a warning and saves nothing in SDR mode; use `--snapshot FILE` there | False |
 | `--auto-prune` | With `--auto-snapshot`, apply default retention (`--keep-last 20` + `--keep-since 30d`) only when both retention flags are omitted | False |
 | `--snapshot-dir DIR` | Directory for auto-saved snapshots | ./snapshots |
 | `--keep-last N` | Retention: keep only last N snapshots per data view (0=all) | 0 |
@@ -472,7 +472,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--git-init` | Initialize a new Git repository for snapshots | - |
-| `--git-commit` | Save snapshot and commit to Git after SDR generation | False |
+| `--git-commit` | Save snapshot and commit to Git after SDR generation. Prints a warning and commits nothing with `--diff`, `--diff-snapshot`, `--compare-with-prev`, `--compare-snapshots`, `--snapshot`, `--quality-report` or `--inventory-summary`, or when the SDR goes to stdout | False |
 | `--git-push` | Push to remote repository after committing | False |
 | `--git-message MSG` | Custom commit message (auto-generated if not provided) | - |
 | `--git-dir DIR` | Directory for Git snapshots | ./sdr-snapshots |
