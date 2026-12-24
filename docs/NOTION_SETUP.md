@@ -120,7 +120,7 @@ This creates a new "CJA SDR Registry" database under `NOTION_PARENT_PAGE_ID` wit
 export NOTION_DATABASE_ID=abc123def456abc123def456abc123de
 ```
 
-From then on, every `cja_auto_sdr <data_view_id> --format notion` run also upserts that data view's row in the registry, keyed by the data view ID, alongside publishing the detail page.
+From then on, every `cja_auto_sdr <data_view_id> --format notion` run also upserts that data view's row in the registry, keyed by the data view ID, alongside publishing the detail page. If you change `NOTION_DATABASE_ID` to another database, the next publish of a data view creates or updates its row in the new database. The row in the old database stays as it was.
 
 ### Attach an existing database
 

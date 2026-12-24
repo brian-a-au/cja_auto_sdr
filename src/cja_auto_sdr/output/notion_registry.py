@@ -10,6 +10,9 @@ read transparently and rewritten into the v2 ``{"page_id": ..., "database_row_id
 dict on the next ``store_*`` call. v3.7.0 callers that only set ``page_id``
 continue to work unchanged.
 
+A row ID is only valid in the database that holds the row, so an entry also records
+the ``data_source_id`` of that database. The key is absent in files of older releases.
+
 Concurrent batch workers calling ``store_page_id`` or ``store_database_row_id``
 against the same registry file are serialized via an exclusive cross-process
 lock on a sidecar ``.notion_pages.json.lock`` file.
@@ -21,7 +24,7 @@ import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from cja_auto_sdr.core.json_io import write_json_atomic_compatible
 
@@ -33,6 +36,7 @@ class RegistryEntry(TypedDict):
     page_id: str | None
     database_row_id: str | None
     orphaned_page_ids: list[str]
+    data_source_id: NotRequired[str]  # the database that holds database_row_id
 
 
 def _default_entry() -> RegistryEntry:
@@ -98,11 +102,14 @@ def _coerce_entry(raw: object) -> RegistryEntry:
         return {"page_id": raw, "database_row_id": None, "orphaned_page_ids": []}
     if isinstance(raw, dict):
         orphans = raw.get("orphaned_page_ids")
-        return {
+        entry: RegistryEntry = {
             "page_id": raw.get("page_id"),
             "database_row_id": raw.get("database_row_id"),
             "orphaned_page_ids": [str(p) for p in orphans] if isinstance(orphans, list) else [],
         }
+        if raw.get("data_source_id"):
+            entry["data_source_id"] = raw["data_source_id"]
+        return entry
     return _default_entry()
 
 
@@ -144,31 +151,48 @@ def lookup_page_id(registry_path: Path, data_view_id: str) -> str | None:
     return _load_registry_locked(registry_path).get(data_view_id, {}).get("page_id")
 
 
-def lookup_database_row_id(registry_path: Path, data_view_id: str) -> str | None:
-    return _load_registry_locked(registry_path).get(data_view_id, {}).get("database_row_id")
+def lookup_database_row_id(
+    registry_path: Path,
+    data_view_id: str,
+    *,
+    data_source_id: str | None = None,
+) -> str | None:
+    """Return the stored row ID of this data view.
+
+    With *data_source_id*, a row ID that was stored for another data source, or
+    without one, is not returned: the row may belong to a different database.
+    """
+    entry = _load_registry_locked(registry_path).get(data_view_id, {})
+    if data_source_id is not None and entry.get("data_source_id") != data_source_id:
+        return None
+    return entry.get("database_row_id")
 
 
-def _store_field(registry_path: Path, data_view_id: str, field: str, value: str | None) -> None:
+def _store_fields(registry_path: Path, data_view_id: str, **fields: str | None) -> None:
     with _exclusive_registry_lock(registry_path):
         registry = load_registry(registry_path)
         entry: RegistryEntry = registry.get(data_view_id, _default_entry())
-        entry[field] = value  # type: ignore[literal-required]
+        entry.update(fields)  # type: ignore[typeddict-item]
+        if entry.get("data_source_id") is None:
+            entry.pop("data_source_id", None)
         registry[data_view_id] = entry
         save_registry(registry_path, registry)
 
 
 def store_page_id(registry_path: Path, data_view_id: str, page_id: str) -> None:
     """Atomically update the registry's page_id for this data view."""
-    _store_field(registry_path, data_view_id, "page_id", page_id)
+    _store_fields(registry_path, data_view_id, page_id=page_id)
 
 
 def store_database_row_id(
     registry_path: Path,
     data_view_id: str,
     database_row_id: str,
+    *,
+    data_source_id: str | None = None,
 ) -> None:
-    """Atomically update the registry's database_row_id for this data view."""
-    _store_field(registry_path, data_view_id, "database_row_id", database_row_id)
+    """Atomically update the registry's database_row_id, and the data source that holds the row."""
+    _store_fields(registry_path, data_view_id, database_row_id=database_row_id, data_source_id=data_source_id)
 
 
 def lookup_orphaned_page_ids(registry_path: Path, data_view_id: str) -> list[str]:

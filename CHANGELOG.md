@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Notion registry row now goes to the database that you configured.** `.notion_pages.json` stored the ID of a row without the database that holds it. After a change of `NOTION_DATABASE_ID`, or a second run with `--notion-create-database`, the tool updated the row in the old database and the new one stayed empty. The file now also stores the ID of the database (`data_source_id`), and the tool looks the row up by Data View ID when that ID is absent or different. This applies to `--format notion`, `--push-to-notion` and the org-report catalog. Files from older releases still load.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

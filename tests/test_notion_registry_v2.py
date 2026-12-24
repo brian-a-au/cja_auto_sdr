@@ -141,3 +141,38 @@ def test_lookup_missing_registry_creates_nothing(tmp_path: Path) -> None:
     assert notion_registry.lookup_orphaned_page_ids(reg, "dv_1") == []
     assert not folder.exists()
     assert not notion_registry._lock_path_for(reg).exists()
+
+
+def test_row_id_is_stored_with_its_data_source(tmp_path: Path) -> None:
+    path = get_registry_path(tmp_path)
+    store_page_id(path, "dv1", "page-xyz")
+
+    store_database_row_id(path, "dv1", "row-123", data_source_id="ds-A")
+
+    assert lookup_database_row_id(path, "dv1", data_source_id="ds-A") == "row-123"
+    assert lookup_database_row_id(path, "dv1", data_source_id="ds-B") is None
+    assert lookup_database_row_id(path, "dv1") == "row-123"
+    # The record survives later writes to the same entry.
+    add_orphaned_page_id(path, "dv1", "page-old")
+    assert lookup_database_row_id(path, "dv1", data_source_id="ds-A") == "row-123"
+
+
+def test_row_id_without_a_data_source_does_not_match_one(tmp_path: Path) -> None:
+    """A file from an older release has no data source, so the caller must look the row up."""
+    path = get_registry_path(tmp_path)
+    entry = {"page_id": "page-abc", "database_row_id": "row-old", "orphaned_page_ids": []}
+    path.write_text(json.dumps({"dv1": entry}), encoding="utf-8")
+
+    assert load_registry(path) == {"dv1": entry}
+    assert lookup_page_id(path, "dv1") == "page-abc"
+    assert lookup_database_row_id(path, "dv1") == "row-old"
+    assert lookup_database_row_id(path, "dv1", data_source_id="ds-A") is None
+
+
+def test_row_id_stored_without_a_data_source_drops_the_old_one(tmp_path: Path) -> None:
+    path = get_registry_path(tmp_path)
+    store_database_row_id(path, "dv1", "row-1", data_source_id="ds-A")
+
+    store_database_row_id(path, "dv1", "row-2")
+
+    assert lookup_database_row_id(path, "dv1", data_source_id="ds-A") is None

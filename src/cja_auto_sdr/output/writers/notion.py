@@ -610,7 +610,8 @@ def write_notion_output(
             # Prefer the local registry, but fall back to querying the database by
             # Data View ID so a missing/stale registry (fresh checkout, different
             # --output-dir) does not create a duplicate row for the same data view.
-            existing_row_id = lookup_database_row_id(registry_path, data_view_id)
+            # A row ID stored for another database is not used.
+            existing_row_id = lookup_database_row_id(registry_path, data_view_id, data_source_id=ds_id)
             if existing_row_id is None:
                 existing_row_id = find_existing_row_id(
                     client,
@@ -623,7 +624,7 @@ def write_notion_output(
                 existing_row_id=existing_row_id,
                 properties=properties,
             )
-            store_database_row_id(registry_path, data_view_id, row_id)
+            store_database_row_id(registry_path, data_view_id, row_id, data_source_id=ds_id)
             logger.info("✓ Notion DB row upserted: %s", row_id)
     except Exception as exc:
         if _is_notion_api_error(exc):

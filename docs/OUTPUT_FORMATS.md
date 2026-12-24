@@ -552,6 +552,8 @@ When `NOTION_DATABASE_ID` is set (or `--notion-database-id` is passed), every `-
 > **`SDR Page` is a URL string, not a Notion relation.** The property holds `notion://pages/<id>` as plain text. This avoids permission constraints that would prevent cross-database relations in most Notion workspace configurations.
 >
 > **Registry file v1 → v2 migration:** `.notion_pages.json` previously stored a plain page ID string per data view. From v3.8.0 it stores `{"page_id": "...", "database_row_id": "..."}`. Legacy v1 entries are read transparently and rewritten to v2 format on the next sync — no manual migration is needed.
+>
+> **Changing the database:** the entry also stores the `data_source_id` of the database that holds the row. When you publish to another database, the tool looks for the data view's row there by Data View ID and creates it if there is none. The row in the old database does not change. An entry from an older release has no `data_source_id`, so the first publish looks the row up once.
 
 **Bootstrap workflow:**
 

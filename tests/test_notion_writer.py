@@ -883,6 +883,148 @@ def test_writer_falls_back_to_query_when_registry_missing(tmp_path, monkeypatch)
     assert fake_client.pages.update.call_args.kwargs["page_id"] == "existing-row-id"
 
 
+class _FakeNotion:
+    """In-memory Notion with several databases. A data source ID is "ds-" plus the database ID."""
+
+    def __init__(self, **_kwargs):
+        self.rows: dict[str, dict[str, dict]] = {}  # data source ID -> row ID -> properties
+        self.queries: list[str] = []
+        self.row_writes: list[tuple[str, dict]] = []  # ("create" or "update", properties)
+        self._ids = 0
+        self.blocks = MagicMock()
+        self.blocks.children.list.return_value = {"results": [], "has_more": False}
+        self.databases = types.SimpleNamespace(
+            retrieve=self._database,
+            create=lambda **_kw: self._database(self._new_id("db")),
+        )
+        self.data_sources = types.SimpleNamespace(
+            retrieve=lambda data_source_id: {"id": data_source_id, "properties": dict(DATABASE_SCHEMA)},
+            query=self._query,
+        )
+        self.pages = types.SimpleNamespace(create=self._create, update=self._update)
+
+    def _new_id(self, prefix):
+        self._ids += 1
+        return f"{prefix}-{self._ids}"
+
+    def _database(self, database_id):
+        self.rows.setdefault(f"ds-{database_id}", {})
+        return {"id": database_id, "data_sources": [{"id": f"ds-{database_id}"}]}
+
+    def _query(self, *, data_source_id, page_size, **query):
+        self.queries.append(data_source_id)
+        wanted = query["filter"]["rich_text"]["equals"]
+        matches = [
+            {"id": row_id}
+            for row_id, props in self.rows[data_source_id].items()
+            if props["Data View ID"]["rich_text"][0]["text"]["content"] == wanted
+        ]
+        return {"results": matches[:page_size]}
+
+    def _create(self, *, parent, properties):
+        if "data_source_id" not in parent:
+            return {"id": self._new_id("page")}
+        row_id = self._new_id("row")
+        self.rows[parent["data_source_id"]][row_id] = dict(properties)
+        self.row_writes.append(("create", properties))
+        return {"id": row_id}
+
+    def _update(self, *, page_id, properties):
+        for rows in self.rows.values():
+            if page_id in rows:
+                rows[page_id].update(properties)
+                self.row_writes.append(("update", properties))
+                return {"id": page_id}
+        raise AssertionError(f"update of an unknown row {page_id}")
+
+
+@pytest.fixture
+def fake_notion(monkeypatch):
+    """One fake Notion for the SDR writer and the org publisher, which imports the loader by name."""
+    client = _FakeNotion()
+    monkeypatch.setenv("NOTION_TOKEN", "fake-token")
+    monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "parent-page")
+    for module in ("writers.notion", "notion_org_publisher"):
+        monkeypatch.setattr(f"cja_auto_sdr.output.{module}._require_notion_client", lambda: lambda **_kw: client)
+    return client
+
+
+def _publish(tmp_path, **kwargs):
+    from cja_auto_sdr.output.writers.notion import write_notion_output
+
+    return write_notion_output(
+        kwargs.pop("data_dict", {"Metrics": pd.DataFrame([{"a": 1}])}),
+        {"Data View ID": "dv1", "Data View Name": "X"},
+        "X",
+        tmp_path,
+        MagicMock(),
+        **kwargs,
+    )
+
+
+def test_writer_creates_the_row_in_a_new_database(tmp_path, fake_notion):
+    """A stored row ID of database A must not receive the row meant for database B."""
+    _publish(tmp_path, database_id="A")
+    before = dict(fake_notion.rows["ds-A"])
+
+    _publish(tmp_path, database_id="B")
+
+    assert len(fake_notion.rows["ds-B"]) == 1
+    assert [op for op, _ in fake_notion.row_writes] == ["create", "create"]
+    assert fake_notion.rows["ds-A"] == before
+
+
+def test_writer_fills_each_created_database(tmp_path, fake_notion):
+    _publish(tmp_path, create_database=True)
+    _publish(tmp_path, create_database=True)
+
+    assert [len(rows) for rows in fake_notion.rows.values()] == [1, 1]
+
+
+def test_writer_reuses_the_stored_row_without_a_query(tmp_path, fake_notion):
+    _publish(tmp_path, database_id="A")
+    fake_notion.queries.clear()
+
+    _publish(tmp_path, database_id="A")
+
+    assert fake_notion.queries == []
+    assert len(fake_notion.rows["ds-A"]) == 1
+
+
+def test_writer_looks_up_the_row_for_a_registry_of_an_older_release(tmp_path, fake_notion):
+    """An entry without a data source is checked once, then used again."""
+    import json
+
+    _publish(tmp_path, database_id="A")
+    reg = tmp_path / ".notion_pages.json"
+    entry = json.loads(reg.read_text())["dv1"]
+    keys = ("page_id", "database_row_id", "orphaned_page_ids")
+    reg.write_text(json.dumps({"dv1": {key: entry[key] for key in keys}}))
+    fake_notion.queries.clear()
+
+    _publish(tmp_path, database_id="A")
+    _publish(tmp_path, database_id="A")
+
+    assert fake_notion.queries == ["ds-A"]
+    assert len(fake_notion.rows["ds-A"]) == 1
+
+
+def test_org_catalog_creates_the_row_in_a_new_database(tmp_path, fake_notion):
+    from cja_auto_sdr.output.notion_org_publisher import publish_org_report_catalog_to_notion
+
+    summary = types.SimpleNamespace(
+        data_view_id="dv1", data_view_name="X", metric_count=3, dimension_count=5, has_error=False
+    )
+    report = types.SimpleNamespace(data_view_summaries=[summary], timestamp="2026-06-19T00:00:00Z")
+    for database_id in ("A", "B", "B"):
+        publish_org_report_catalog_to_notion(
+            report, output_dir=tmp_path, logger=MagicMock(), database_id=database_id, create_database=False
+        )
+
+    assert [op for op, _ in fake_notion.row_writes] == ["create", "create", "update"]
+    assert len(fake_notion.rows["ds-A"]) == len(fake_notion.rows["ds-B"]) == 1
+
+
 def test_writer_logs_created_database_id(tmp_path, monkeypatch):
     """--notion-create-database surfaces the newly created database id via the logger."""
     from cja_auto_sdr.output.writers.notion import write_notion_output
