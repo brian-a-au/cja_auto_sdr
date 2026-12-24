@@ -27,6 +27,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Zero and negative values for `--api-min-workers`, `--api-max-workers` and `--circuit-failure-threshold`.
   - `--api-min-workers` above `--api-max-workers`. The default maximum is 10, so `--api-min-workers 12` now needs `--api-max-workers` too.
   - **Behavior change:** commands with these values stopped with another error or ran before, and now exit 2. [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) lists the accepted ranges.
+- **Errors in `scripts/orchestrator.py`:** when `--validate-config` failed, the wrapper reported `Command failed without diagnostic output`, because the CLI prints the reason on stdout. The error now has the last lines of stdout when stderr is empty.
+- **Example `onboard_dataview.sh`:** the script said that it wrote the SDR to the report folder, but it wrote none. It now saves the SDR as `<data view ID>_sdr.json` there.
+
+### Changed
+
+- **Tool manifests in `tools/`:** `auto_snapshot` and `snapshot_dir` are no longer parameters of `cja_sdr_generate`, because the CLI ignores both when it generates an SDR. The texts of `max_issues`, `snapshot`, `profile`, `filter_pattern` and `exclude_pattern` now say what the options do.
+
+### Documentation
+
+- Corrected commands that did not work in `docs/DIFF_COMPARISON.md` and `docs/AGENT_AUTOMATION.md`, and the CI selector of the integration tests in `tests/README.md`.
 
 ## [3.17.0] - 2026-12-22
 

@@ -471,3 +471,58 @@ def test_main_preserves_orchestrator_error_stage(monkeypatch, capsys):
     assert exit_code == 1
     assert payload["stage"] == "custom_stage"
     assert payload["error"] == "Synthetic staged failure"
+
+
+_VALIDATION_STDOUT = "\n".join(
+    [
+        "=" * 80,
+        "CONFIGURATION VALIDATION",
+        "=" * 80,
+        "",
+        "[2/5] Checking dependencies...",
+        *[f"  \u2713 package-{number} 1.0" for number in range(12)],
+        "",
+        "[3/5] Checking credentials...",
+        "  \u2717 No source gave a credential.",
+        "",
+        "=" * 80,
+        "VALIDATION FAILED - Fix issues above",
+        "=" * 80,
+        "",
+    ]
+)
+
+
+def test_main_reports_the_validation_reason_that_the_cli_prints_on_stdout(monkeypatch, capsys):
+    """--validate-config writes its reason to stdout, so an empty stderr must not hide it."""
+    monkeypatch.setattr(
+        orchestrator.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout=_VALIDATION_STDOUT, stderr=""),
+    )
+
+    exit_code = orchestrator.main(["dv_123"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 1
+    assert payload["stage"] == "validation"
+    assert "No source gave a credential." in payload["error"]
+    assert "VALIDATION FAILED" in payload["error"]
+    # Only the end of stdout, without the ruler lines.
+    assert "CONFIGURATION VALIDATION" not in payload["error"]
+    assert "====" not in payload["error"]
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ({"stdout": "", "stderr": ""}, "Command failed without diagnostic output"),
+        ({"stdout": "====\n\n----\n", "stderr": " "}, "Command failed without diagnostic output"),
+        ({"stdout": '{"error": "bad input"}', "stderr": ""}, "bad input"),
+        # stderr stays the first choice.
+        ({"stdout": "some output", "stderr": '{"error": "bad credentials"}'}, "bad credentials"),
+        ({"stdout": "some output", "stderr": "plain error"}, "plain error"),
+    ],
+)
+def test_extract_error_text_prefers_stderr_and_falls_back_to_stdout(result, expected):
+    assert orchestrator._extract_error_text(result) == expected

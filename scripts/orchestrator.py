@@ -43,6 +43,9 @@ BASE_CMD = ["uv", "run", "--project", str(PROJECT_ROOT), "cja_auto_sdr"]
 # to override it for especially large organizations or slow API responses.
 DEFAULT_TIMEOUT = 300  # 5 minutes; override per-call for long-running commands
 
+# How many lines from the end of stdout go into an error message when stderr is empty.
+_STDOUT_TAIL_LINES = 10
+
 
 class OrchestratorError(RuntimeError):
     """Raised when a wrapped cja_auto_sdr command fails unexpectedly."""
@@ -191,26 +194,32 @@ def _build_shared_args(args: argparse.Namespace) -> list[str]:
 
 
 def _extract_error_text(result: dict) -> str:
-    """Normalize stderr into a concise error message."""
+    """Normalize stderr, or the end of stdout when stderr is empty, into a concise error message."""
     # Timeouts do not necessarily produce stderr, so handle them before any
     # stderr-based parsing and preserve the explicit timeout wording.
     if result.get("timed_out"):
         return result.get("stderr", "Command timed out")
 
-    stderr = (result.get("stderr") or "").strip()
-    if not stderr:
-        return "Command failed without diagnostic output"
+    # Some commands, e.g. --validate-config, print their reason on stdout.
+    diagnostics = (result.get("stderr") or "").strip()
+    from_stdout = not diagnostics
+    if from_stdout:
+        diagnostics = (result.get("stdout") or "").strip()
 
     try:
         # The CLI emits JSON error envelopes on failure; unwrap them when
         # possible so upstream tooling gets a stable, concise message.
-        payload = json.loads(stderr)
+        payload = json.loads(diagnostics)
     except json.JSONDecodeError:
-        return stderr
+        payload = None
 
     if isinstance(payload, dict) and payload.get("error"):
         return str(payload["error"])
-    return stderr
+    if from_stdout:
+        # The reason is at the end. Leave out blank lines and ruler lines.
+        lines = [line.rstrip() for line in diagnostics.splitlines() if line.strip(" =-")]
+        diagnostics = "\n".join(lines[-_STDOUT_TAIL_LINES:])
+    return diagnostics or "Command failed without diagnostic output"
 
 
 def _unwrap_collection(data: object, key: str) -> list[dict] | None:
