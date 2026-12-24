@@ -113,7 +113,7 @@ def _render_console_trending_table(
 
     render_value = value_formatter or _stringify_trending_value
     label_width = max(20, *(len(label) for label, _values in metric_rows))
-    column_width = max(9, *(len(label) for label in column_labels))
+    column_width = max(9, *(len(label) + 2 for label in column_labels))
 
     lines = [f"{'':{label_width}s}" + "".join(f"{label:>{column_width}s}" for label in column_labels)]
     for label, values in metric_rows:
