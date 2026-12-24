@@ -52,10 +52,10 @@ cja_auto_sdr --batch dv_12345 dv_67890 dv_abcde dv_11111 --workers 8
 | `--cache-size N` | Maximum cached entries (>= 1) | 1000 |
 | `--cache-ttl N` | Cache time-to-live in seconds (>= 1) | 3600 |
 | `--shared-cache` | Share validation cache across batch workers | Disabled |
-| `--api-auto-tune` | Enable automatic API worker tuning | Disabled |
-| `--api-min-workers N` | Minimum workers for auto-tuning | 1 |
-| `--api-max-workers N` | Maximum workers for auto-tuning | 10 |
-| `--circuit-breaker` | Enable circuit breaker pattern | Disabled |
+| `--api-auto-tune` | Log a suggested number of API workers for each data view. It does not change the number of batch workers | Disabled |
+| `--api-min-workers N` | Minimum API workers for each data view, with `--api-auto-tune` | 1 |
+| `--api-max-workers N` | Maximum API workers for each data view, with `--api-auto-tune` | 10 |
+| `--circuit-breaker` | Count failed API requests of one data view. It does not stop the requests of the other data views | Disabled |
 | `--circuit-failure-threshold N` | Failures before opening circuit | 5 |
 | `--circuit-timeout N` | Recovery timeout in seconds | 30 |
 | `--include-segments` | Include segments inventory in output | Disabled |

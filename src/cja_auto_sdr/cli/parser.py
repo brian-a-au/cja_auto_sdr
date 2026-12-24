@@ -491,8 +491,9 @@ Requirements:
     reliability_group.add_argument(
         "--api-auto-tune",
         action="store_true",
-        help="Enable automatic API worker tuning based on response times. "
-        "Scales workers up when responses are fast, down when slow",
+        help="Measure API response times and log a suggested number of API workers. The scope is one data view, "
+        "which needs three requests that start together, so the suggestion does not change the run. "
+        "Only the limits --api-min-workers and --api-max-workers have an effect",
     )
 
     reliability_group.add_argument(
@@ -500,7 +501,8 @@ Requirements:
         type=int,
         default=1,
         metavar="N",
-        help="Minimum workers for auto-tuning (default: 1, requires --api-auto-tune)",
+        help="Minimum API workers for each data view (default: 1, requires --api-auto-tune). "
+        "A value above 3 has no further effect",
     )
 
     reliability_group.add_argument(
@@ -508,14 +510,16 @@ Requirements:
         type=int,
         default=10,
         metavar="N",
-        help="Maximum workers for auto-tuning (default: 10, requires --api-auto-tune)",
+        help="Maximum API workers for each data view (default: 10, requires --api-auto-tune). "
+        "With 1 or 2, fewer requests run at the same time",
     )
 
     reliability_group.add_argument(
         "--circuit-breaker",
         action="store_true",
-        help="Enable circuit breaker pattern for API calls. "
-        "Prevents cascading failures by stopping requests after repeated failures",
+        help="Count failed API requests and reject new ones after repeated failures. The scope is one data view, "
+        "which needs three requests that start together, so it normally rejects none. "
+        "It does not stop the requests of the other data views in a batch",
     )
 
     reliability_group.add_argument(

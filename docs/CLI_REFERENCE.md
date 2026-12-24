@@ -481,10 +481,10 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--api-auto-tune` | Enable automatic API worker tuning based on response times | False |
-| `--api-min-workers N` | Minimum workers for auto-tuning | 1 |
-| `--api-max-workers N` | Maximum workers for auto-tuning | 10 |
-| `--circuit-breaker` | Enable circuit breaker pattern for API calls | False |
+| `--api-auto-tune` | Measure API response times and log a suggested number of API workers. The suggestion does not change the run; only the two limits below have an effect. See [PERFORMANCE.md](PERFORMANCE.md#api-worker-auto-tuning) | False |
+| `--api-min-workers N` | Minimum API workers for each data view, with `--api-auto-tune`. A value above 3 has no further effect | 1 |
+| `--api-max-workers N` | Maximum API workers for each data view, with `--api-auto-tune`. With 1 or 2, fewer requests run at the same time | 10 |
+| `--circuit-breaker` | Count failed API requests of one data view and reject new ones after repeated failures. It does not stop the requests of the other data views in a batch. See [PERFORMANCE.md](PERFORMANCE.md#circuit-breaker-pattern) | False |
 | `--circuit-failure-threshold N` | Consecutive failures before opening circuit | 5 |
 | `--circuit-timeout SECONDS` | Recovery timeout before retrying (OPEN → HALF_OPEN) | 30 |
 | `--shared-cache` | Share validation cache across batch workers (multiprocessing) | False |

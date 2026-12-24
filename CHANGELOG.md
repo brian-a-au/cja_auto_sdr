@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Flags that do nothing in a mode now print a warning on stderr.** `--git-commit` and `--git-push` have no effect with `--diff`, `--diff-snapshot`, `--compare-with-prev`, `--compare-snapshots`, `--snapshot`, `--quality-report` and `--inventory-summary`, or when the SDR goes to stdout, which includes `--agent-mode`. `--auto-snapshot` has no effect in SDR mode. Before, the tool ignored them without a word. What these modes write and their exit codes do not change. The Git guide no longer shows `--diff` with `--git-commit`.
+- **The help and the documentation now state what `--circuit-breaker` and `--api-auto-tune` really do.** Both work on one data view, whose three API requests start together. The circuit breaker therefore normally rejects no request, and it does not stop the other data views of a batch. Auto-tuning logs a suggested number of API workers, but the suggestion does not change the run; only `--api-min-workers` and `--api-max-workers` have an effect. The behavior of these options does not change.
 
 ### Fixed
 
 - **A `logs` folder that cannot be written no longer stops the run:** the tool now prints one warning and logs to the console only, as it already did when it could not create the folder. A data view ID with a `/` or another special character no longer breaks the name of the log file.
-- **The log file is always UTF-8:** on a system with another default encoding, e.g. Windows with Python 3.14 or earlier, log lines with a check mark or a name in another script were missing from the file, and a traceback was printed for each one.
+- **The log file is always UTF-8:** on a system with another default encoding, e.g. Windows with Python 3.14 or earlier, log lines with a check mark or a name in another script were missing from the file. The console still uses the encoding of the system.
 - **`--profile-add` for a profile that exists no longer ends in a traceback without a terminal:** it prints `Aborted.`, keeps the profile and exits 1.
 - **The help for timeouts no longer calls `--retry-max-delay` a timeout:** the option limits the wait between two tries. The tool has no option for a request timeout.
 - **A data view without a name no longer breaks every lookup by name:** with pandas 3, one such data view in the organization made `cja_auto_sdr "My Data View"`, `--stats` and the `--list-*` commands that take a name fail with `'float' object has no attribute 'lower'`.
