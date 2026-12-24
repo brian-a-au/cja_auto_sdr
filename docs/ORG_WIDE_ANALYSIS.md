@@ -687,7 +687,7 @@ Each requested threshold produces a `governance_checks` entry in JSON and in run
 
 - Duplicate checks count pairs at or above 90% similarity. Their denominator is the number of possible pairs of successfully fetched views. Completed similarity with no qualifying pairs passes a zero threshold. Skipped similarity is `not_evaluated`, with a `null` actual value and a reason of `skip_similarity`, `org_stats_only`, or `similarity_guardrail`.
 - Isolated checks divide isolated components by all unique components in the successful subset. Equality with the threshold passes. With zero components, the ratio is undefined: status is `not_evaluated`, actual is `null`, and reason is `no_components`.
-- Scope records selected, successful, failed, and total available view counts plus whether sampling was used. A passing check applies to that successful subset; partial fetches retain the existing exit policy.
+- Scope records selected, successful, failed, and total available view counts plus whether sampling was used. A passing check applies to that successful subset; partial fetches retain the existing exit policy. When not one data view could be fetched, the duplicate check is `not_evaluated` with the reason `no_data_views`, and the run exits **1**, also without a threshold. The report is still written.
 
 With `--fail-on-threshold`, an unavailable requested check exits **1**, including when another check exceeds its threshold. Evaluated violations alone exit **2**. The report is still written, so automation can inspect both outcomes. Without `--fail-on-threshold`, unavailable checks and violations remain visible without changing the reporting exit policy. Console, stats, Markdown, HTML, Excel, and CSV reports also show outcomes and scope.
 

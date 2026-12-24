@@ -1465,6 +1465,64 @@ class TestDisplayInventorySummary:
         assert len(safe_name) <= 50
         assert re.fullmatch(r"[\w-]+", safe_name)
 
+    def _write_summaries(self, tmp_path, data_views, **kwargs):
+        used: set[str] = set()
+        for dv_id, dv_name in data_views:
+            display_inventory_summary(
+                data_view_id=dv_id,
+                data_view_name=dv_name,
+                segments_inventory=self._make_segments_inventory(),
+                output_format="json",
+                output_dir=str(tmp_path),
+                quiet=True,
+                used_file_names=used,
+                **kwargs,
+            )
+        return {
+            path.name: json.loads(path.read_text(encoding="utf-8"))["data_view_id"] for path in tmp_path.glob("*.json")
+        }
+
+    def test_equal_names_in_one_run_get_the_id(self, tmp_path):
+        """Two data views with one name must not write the same file."""
+        long_name = "Global Retail Reporting Production Data View Region "
+        written = self._write_summaries(
+            tmp_path,
+            [
+                ("dv_1", "Prod"),
+                ("dv_2", "Prod"),
+                ("dv_3", "PROD"),
+                ("dv_4", long_name + "EU"),
+                ("dv_5", long_name + "US"),
+            ],
+        )
+        cut = "Global_Retail_Reporting_Production_Data_View_Regio"
+        assert written == {
+            "Prod_inventory_summary.json": "dv_1",
+            "Prod_dv_2_inventory_summary.json": "dv_2",
+            "PROD_dv_3_inventory_summary.json": "dv_3",
+            f"{cut}_inventory_summary.json": "dv_4",
+            f"{cut}_dv_5_inventory_summary.json": "dv_5",
+        }
+
+    def test_different_names_keep_the_plain_file_name(self, tmp_path):
+        written = self._write_summaries(tmp_path, [("dv_1", "Prod"), ("dv_2", "Dev")])
+        assert written == {"Prod_inventory_summary.json": "dv_1", "Dev_inventory_summary.json": "dv_2"}
+
+    def test_failed_inventory_is_named_in_json_and_console(self, tmp_path, capsys):
+        summary = display_inventory_summary(
+            data_view_id="dv_1",
+            data_view_name="Prod",
+            segments_inventory=self._make_segments_inventory(),
+            output_format="all",
+            output_dir=str(tmp_path),
+            inventory_statuses={"segments": "completed", "calculated_metrics": "failed"},
+        )
+        assert summary["inventory_statuses"] == {"segments": "completed", "calculated_metrics": "failed"}
+        saved = json.loads((tmp_path / "Prod_inventory_summary.json").read_text(encoding="utf-8"))
+        assert saved["inventory_statuses"] == summary["inventory_statuses"]
+        assert "segments" in saved["inventories"]
+        assert "Could not read the calculated metrics inventory of dv_1" in capsys.readouterr().err
+
     def test_display_all_format_creates_json_and_console(self, tmp_path, capsys):
         seg_inv = self._make_segments_inventory()
 

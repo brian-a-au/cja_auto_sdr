@@ -1736,6 +1736,10 @@ class OrgComponentAnalyzer:
         violations = []
         scope = scope or {}
         if self.config.duplicate_threshold is not None:
+            # Zero pairs is no evidence when not one data view could be fetched.
+            if scope.get("successful_data_views") == 0 and scope.get("failed_data_views"):
+                similarity_pairs = None
+                similarity_unavailable_reason = similarity_unavailable_reason or "no_data_views"
             actual = (
                 sum(p.jaccard_similarity >= GOVERNANCE_MAX_OVERLAP_THRESHOLD for p in similarity_pairs)
                 if similarity_pairs is not None

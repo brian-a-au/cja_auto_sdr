@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`--fail-on-quality` with `--inventory-only` is now an error (exit 1).** With `--inventory-only` no validation runs, so the gate always passed, whatever the quality of the data view. The same applies when `fail_on_quality` comes from a `--quality-policy` file. `--quality-report` runs the validation itself, so you can still use it with both.
+- **An org report exits 1 when not one data view could be fetched.** Before, it exited 0. The report is still written, because it holds the error of each data view. A report with some failed data views keeps its exit code. With `--duplicate-threshold`, the check is now `not_evaluated` with the reason `no_data_views` in this case. Before, it said `pass`.
+- **`--inventory-summary` exits 1 when a requested inventory could not be read.** Before, it exited 0 and left the inventory out. The other inventories are still shown and saved. The JSON has the new entry `inventory_statuses`, with `completed` or `failed` for each requested inventory.
+
+### Fixed
+
+- **`--git-commit` now works with more than one data view.** With `--batch`, or with two or more data views, the tool ignored `--git-commit` and `--git-push`, with no message. It now makes one commit for each data view that was processed, in the order of the command line. A failed commit does not stop the others, and the run then exits 1. **If a scheduled job already passes these flags with several data views, it now starts to commit, and to push with `--git-push`.**
+- **`--inventory-summary --format json` no longer overwrites the file of another data view in the same run.** The file name comes from the data view name, so data views with equal names, or with the same first 50 characters, wrote one file. The first one keeps the plain name. The others now have the data view ID in the file name.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

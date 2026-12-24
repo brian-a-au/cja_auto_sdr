@@ -2019,6 +2019,13 @@ def _validate_semantic_flag_relationships(
         _exit_error("--auto-prune requires --auto-snapshot or --prune-snapshots")
     if getattr(args, "fail_on_quality", None) and args.skip_validation:
         _exit_error("--fail-on-quality cannot be used with --skip-validation")
+    if (
+        getattr(args, "fail_on_quality", None)
+        and getattr(args, "inventory_only", False)
+        # --quality-report runs the validation itself.
+        and not getattr(args, "quality_report", None)
+    ):
+        _exit_error("--fail-on-quality cannot be used with --inventory-only, because no validation runs")
     if getattr(args, "quality_report", None) and args.skip_validation:
         _exit_error("--quality-report cannot be used with --skip-validation")
     if getattr(args, "quality_report", None) and non_sdr_mode:
@@ -3186,6 +3193,7 @@ def process_inventory_summary(
     inventory_order: list[str] | None = None,
     output_file: str | None = None,
     log_to_stderr: bool = False,
+    used_file_names: set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Process inventory summary mode - fetch inventory data and display statistics.
@@ -3205,6 +3213,7 @@ def process_inventory_summary(
         inventory_order: Order of inventory types as specified in CLI
         output_file: Exact JSON output path, or "-"/"stdout" to print the JSON
         log_to_stderr: Send log records to stderr (set under --agent-mode)
+        used_file_names: Record of the files that this run has written, see display_inventory_summary()
 
     Returns:
         Dictionary with summary statistics
@@ -3359,6 +3368,17 @@ def process_inventory_summary(
             recoverable_exceptions=RECOVERABLE_INVENTORY_SUMMARY_EXCEPTIONS,
         )
 
+    # A requested inventory that is None could not be read. The numbers of the others are still shown.
+    inventory_statuses = {
+        name: INVENTORY_STATUS_FAILED if inventory is None else INVENTORY_STATUS_COMPLETED
+        for name, requested, inventory in (
+            ("derived_fields", include_derived, derived_inventory),
+            ("calculated_metrics", include_calculated, calculated_inventory),
+            ("segments", include_segments, segments_inventory),
+        )
+        if requested
+    }
+
     # Display summary
     return display_inventory_summary(
         data_view_id=data_view_id,
@@ -3371,6 +3391,8 @@ def process_inventory_summary(
         quiet=quiet,
         inventory_order=inventory_order,
         output_file=output_file,
+        inventory_statuses=inventory_statuses,
+        used_file_names=used_file_names,
     )
 
 
@@ -6406,6 +6428,13 @@ def run_org_report(
             _status_print(ConsoleColors.warning("No data views found matching criteria"))
             return False, False
 
+        # The report is still written, because it holds the error of each data view.
+        every_fetch_failed = result.successful_data_views == 0
+        if every_fetch_failed:
+            _status_print(
+                ConsoleColors.error(f"ERROR: None of the {result.total_data_views} data views could be fetched")
+            )
+
         # Handle org-report comparison (Feature 4). A requested comparison that
         # cannot run still writes the report, then fails the run (exit 1).
         comparison = None
@@ -6482,7 +6511,9 @@ def run_org_report(
                         _status_print(f"JSON saved to: {file_path}")
             append_github_step_summary(build_org_step_summary(result), logger)
             _populate_org_report_advisory_rollup(runtime_details, result, trending)
-            return not (governance_evaluation_failed or comparison_failed), result.thresholds_exceeded
+            return not (
+                governance_evaluation_failed or comparison_failed or every_fetch_failed
+            ), result.thresholds_exceeded
 
         # Handle format aliases (reports, data, ci)
         if output_format in FORMAT_ALIASES:
@@ -6604,7 +6635,7 @@ def run_org_report(
 
         append_github_step_summary(build_org_step_summary(result), logger)
         _populate_org_report_advisory_rollup(runtime_details, result, trending)
-        return not (governance_evaluation_failed or comparison_failed), result.thresholds_exceeded
+        return not (governance_evaluation_failed or comparison_failed or every_fetch_failed), result.thresholds_exceeded
 
     except ConcurrentOrgReportError as e:
         _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))

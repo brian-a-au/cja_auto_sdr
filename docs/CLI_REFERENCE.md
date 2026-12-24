@@ -124,12 +124,12 @@ cja-auto-sdr [OPTIONS] DATA_VIEW_ID_OR_NAME [...]
 | `--max-issues N` | Limit issues to top N by severity (0=all) | 0 |
 | `--run-summary-json PATH` | Write a machine-readable run summary JSON (all modes). Use `-` or `stdout` for stdout | - |
 | `--name-match MODE` | Data view name matching mode: `exact` (default), `insensitive` (case-insensitive), or `fuzzy` (nearest match) | exact |
-| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`). SDR mode only; cannot be combined with `--skip-validation` | - |
+| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`). SDR mode only; cannot be combined with `--skip-validation`, or with `--inventory-only` unless `--quality-report` is given | - |
 | `--quality-report FORMAT` | Generate standalone quality issues report only (`json` or `csv`) without SDR files. SDR mode only; cannot be combined with `--skip-validation` | - |
 | `--allow-partial` | Opt-in exploratory SDR mode that allows partial output when required component fetches or validation runtime fail. Disabled by default; not supported with `--quality-report` or `--fail-on-quality` | False |
 | `--quality-policy PATH` | Load quality defaults from JSON file (`fail_on_quality`, `quality_report`, `max_issues`, `allow_partial`). Explicit CLI flags override policy values | - |
 
-> **Quality Gate & Report Constraints:** `--fail-on-quality` and `--quality-report` are only supported in SDR generation mode and cannot be combined with `--skip-validation`.
+> **Quality Gate & Report Constraints:** `--fail-on-quality` and `--quality-report` are only supported in SDR generation mode and cannot be combined with `--skip-validation`. `--fail-on-quality` also cannot be combined with `--inventory-only`, because no validation runs, unless `--quality-report` is given.
 >
 > **Quality Report CSV Stability:** `--quality-report csv` always emits a header row, even when no issues are found.
 
@@ -472,7 +472,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--git-init` | Initialize a new Git repository for snapshots | - |
-| `--git-commit` | Save snapshot and commit to Git after SDR generation | False |
+| `--git-commit` | Save snapshot and commit to Git after SDR generation. With several data views, makes one commit for each data view that was processed | False |
 | `--git-push` | Push to remote repository after committing | False |
 | `--git-message MSG` | Custom commit message (auto-generated if not provided) | - |
 | `--git-dir DIR` | Directory for Git snapshots | ./sdr-snapshots |
@@ -497,7 +497,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | `--include-derived` | Include derived field inventory in output. Adds a "Derived Fields" sheet/section with complexity scores, functions used, and logic summaries. **SDR mode only** (not diff—see note below). | False |
 | `--include-calculated` | Include calculated metrics inventory in output. Adds a "Calculated Metrics" sheet/section with complexity scores, formula summaries, and metric references. Works in SDR and snapshot diff modes (same data view only—see note). | False |
 | `--inventory-only` | Output only inventory sheets (Segments, Derived Fields, Calculated Metrics). Skips standard SDR sheets (Metadata, Data Quality, DataView Details, Metrics, Dimensions). Requires at least one `--include-*` flag. SDR mode only. | False |
-| `--inventory-summary` | Display quick inventory statistics without generating full output files. Shows counts, complexity distribution, governance metadata, and high-complexity warnings. Requires at least one `--include-*` flag. Cannot be used with `--inventory-only`. With `--format json`, `--output PATH` writes the summary to that path and `--output -` prints it to stdout; `--output` takes one data view. With a non-JSON format, `--output FILE` prints a warning and writes nothing. Exits 1 if a data view cannot be summarized. | False |
+| `--inventory-summary` | Display quick inventory statistics without generating full output files. Shows counts, complexity distribution, governance metadata, and high-complexity warnings. Requires at least one `--include-*` flag. Cannot be used with `--inventory-only`. With `--format json`, `--output PATH` writes the summary to that path and `--output -` prints it to stdout; `--output` takes one data view. With a non-JSON format, `--output FILE` prints a warning and writes nothing. Exits 1 if a data view cannot be summarized or a requested inventory cannot be read. When several data views of one run have the same name, the JSON file names of the second and later ones contain the data view ID. | False |
 | `--include-all-inventory` | Enable all inventory options with smart mode detection. SDR mode enables `--include-segments`, `--include-calculated`, and `--include-derived`. Snapshot/diff modes (`--snapshot`, `--diff-snapshot`, `--compare-snapshots`, `--compare-with-prev`) enable only `--include-segments` and `--include-calculated`. | False |
 
 > **Sheet Ordering:** Inventory sheets appear at the end of the output. When multiple are enabled, they appear in the order specified on the command line. For example, `--include-calculated --include-segments` places Calculated Metrics before Segments.
