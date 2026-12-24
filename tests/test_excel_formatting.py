@@ -381,6 +381,51 @@ class TestApplyExcelFormattingDataQualitySheet:
         assert output_file.exists()
 
 
+class TestDataQualityComponentIdsLimit:
+    """Excel holds at most 32,767 characters in a cell."""
+
+    @staticmethod
+    def _write(tmp_path, logger, component_ids) -> str:
+        import openpyxl
+
+        output_file = tmp_path / "dq.xlsx"
+        df = pd.DataFrame([{"Severity": "LOW", "Rule ID": "r1", "Component IDs": component_ids}])
+        with pd.ExcelWriter(str(output_file), engine="xlsxwriter") as writer:
+            apply_excel_formatting(writer, df, "Data Quality", logger)
+        rows = list(openpyxl.load_workbook(output_file)["Data Quality"].iter_rows(values_only=True))
+        assert rows[7][:3] == ("Severity", "Rule ID", "Component IDs")
+        return rows[8][2]
+
+    @pytest.mark.filterwarnings("error")
+    def test_cuts_at_a_whole_id_and_says_how_many_are_left_out(self, tmp_path, mock_logger):
+        import re
+
+        ids = [f"metrics/some_long_metric_name_number_{i:05d}" for i in range(1500)]
+
+        cell = self._write(tmp_path, mock_logger, ids)
+
+        listed, note, left_out = re.fullmatch(r"(.*), (… \(\+(\d+) more; see the JSON output\))", cell).groups()
+        kept = listed.split(", ")
+        assert kept == ids[: len(kept)]
+        assert len(kept) + int(left_out) == 1500
+        assert len(cell) <= 32767
+        # One more ID would not have fitted.
+        assert len(", ".join(ids[: len(kept) + 1])) + len(", ") + len(note) > 32767
+
+    @pytest.mark.filterwarnings("error")
+    @pytest.mark.parametrize("last_length", [0, 1])
+    def test_a_list_up_to_the_limit_is_not_changed(self, tmp_path, mock_logger, last_length):
+        ids = ["a" * 16000, "b" * (16763 + last_length)]  # with the separator: 32,765 and 32,766 characters
+
+        assert self._write(tmp_path, mock_logger, ids) == ", ".join(ids)
+
+    def test_a_list_of_exactly_the_limit_is_not_changed(self, tmp_path, mock_logger):
+        ids = ["a" * 16000, "b" * 16765]
+        assert len(", ".join(ids)) == 32767
+
+        assert self._write(tmp_path, mock_logger, ids) == ", ".join(ids)
+
+
 class TestApplyExcelFormattingColumnWidths:
     """Tests for column width calculations"""
 

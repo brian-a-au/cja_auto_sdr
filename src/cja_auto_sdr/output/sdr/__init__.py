@@ -53,6 +53,10 @@ __all__ = [
 ]
 
 
+# Longest text that an Excel cell can hold.
+_EXCEL_MAX_CELL_CHARS = 32767
+
+
 class ExcelFormatCache:
     """Cache for Excel format objects to avoid recreating identical formats.
 
@@ -120,6 +124,28 @@ def to_display_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _fit_component_ids(value: object) -> object:
+    """Cut a list of IDs that is too long for one Excel cell after a whole ID, and say how many are left out."""
+    if not isinstance(value, (list, tuple)):
+        return value
+    ids = [str(item) for item in value]
+    if len(", ".join(ids)) <= _EXCEL_MAX_CELL_CHARS:
+        return value
+
+    def note(left_out: int) -> str:
+        return f"… (+{left_out} more; see the JSON output)"
+
+    # Reserve room for the longest possible note.
+    room = _EXCEL_MAX_CELL_CHARS - len(note(len(ids)))
+    kept = 0
+    for item in ids:
+        room -= len(item) + len(", ")
+        if room < 0:
+            break
+        kept += 1
+    return ", ".join([*ids[:kept], note(len(ids) - kept)])
+
+
 def apply_excel_formatting(
     writer,
     df,
@@ -138,6 +164,8 @@ def apply_excel_formatting(
     """
     try:
         logger.info("Formatting sheet: %s", sheet_name)
+        if sheet_name == "Data Quality" and "Component IDs" in df.columns:
+            df = df.assign(**{"Component IDs": df["Component IDs"].map(_fit_component_ids)})
         df = to_display_frame(df)
 
         # Calculate row offset for Data Quality sheet (summary section at top)

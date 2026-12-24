@@ -70,6 +70,10 @@ DATABASE_SCHEMA: dict[str, dict[str, Any]] = {
 }
 
 
+# Sections with a "<section> Count" property, in schema order.
+_COUNT_SECTIONS = ("Metrics", "Dimensions", "Segments", "Calculated Metrics", "Derived Fields")
+
+
 def _schema_property_type(entry: dict) -> str:
     """Return the Notion property type for a DATABASE_SCHEMA entry (its single key)."""
     return next(iter(entry))
@@ -174,6 +178,24 @@ def _count(df: pd.DataFrame | None) -> int:
     return 0 if df is None or len(df) == 0 else len(df)
 
 
+def _read_coverage(coverage: pd.DataFrame) -> tuple[dict[str, int | None], bool]:
+    """Return the count of each family in the ``Coverage`` sheet, and whether the quality audit ran.
+
+    The count is ``None`` for a family that was excluded, not requested, or failed.
+    """
+    from cja_auto_sdr.output.sdr.coverage import DATA_QUALITY_SECTION, CoverageState, QualityState
+
+    collected = (CoverageState.COLLECTED, CoverageState.COLLECTED_EMPTY)
+    counts: dict[str, int | None] = {}
+    audit_ran = False
+    for section, state, count in zip(coverage["Family"], coverage["State"], coverage["Count"], strict=True):
+        if section == DATA_QUALITY_SECTION:
+            audit_ran = state == QualityState.RAN
+        else:
+            counts[section] = int(count) if state in collected else None
+    return counts, audit_ran
+
+
 def _iso_date_value(raw: str | None) -> dict | None:
     """Format a date string as Notion's ``{"start": iso}`` shape, or None.
 
@@ -206,12 +228,34 @@ def build_row_properties(
     *,
     tool_version: str,
     now: dt.datetime | None = None,
+    coverage: pd.DataFrame | None = None,
+    for_update: bool = False,
 ) -> dict[str, dict]:
-    """Build the Notion ``properties`` payload for one database row."""
+    """Build the Notion ``properties`` payload for one database row.
+
+    ``coverage`` is the ``Coverage`` sheet of the run. It tells which counts the run
+    measured. For any other count a new row gets ``None``. With ``for_update`` the
+    property is left out, so the row keeps the count of an earlier run. The quality
+    status is ``unknown`` when no audit ran, also on update: an older status could
+    be wrong for the new counts. Without ``coverage`` every section is counted as it is.
+    """
     now = now or dt.datetime.now(dt.UTC)
     dv_name = str(metadata_dict.get("Data View Name", ""))
     dv_id = str(metadata_dict.get("Data View ID", ""))
     captured_at = metadata_dict.get("Generated Date & timestamp and timezone")
+
+    counts: dict[str, int | None] = {section: _count(data_dict.get(section)) for section in _COUNT_SECTIONS}
+    quality = derive_data_quality_status(data_dict.get("Data Quality"))
+    if coverage is not None:
+        measured, audit_ran = _read_coverage(coverage)
+        counts.update(measured)
+        if not audit_ran:
+            quality = "unknown"
+    count_properties = {
+        f"{section} Count": {"number": count}
+        for section, count in counts.items()
+        if count is not None or not for_update
+    }
 
     return {
         "Name": {"title": _title(dv_name)},
@@ -222,14 +266,8 @@ def build_row_properties(
         "Captured At": {"date": _iso_date_value(captured_at)},
         "Currency": {"rich_text": _rt(metadata_dict.get("Currency", ""))},
         "Timezone": {"rich_text": _rt(metadata_dict.get("Timezone", ""))},
-        "Metrics Count": {"number": _count(data_dict.get("Metrics"))},
-        "Dimensions Count": {"number": _count(data_dict.get("Dimensions"))},
-        "Segments Count": {"number": _count(data_dict.get("Segments"))},
-        "Calculated Metrics Count": {"number": _count(data_dict.get("Calculated Metrics"))},
-        "Derived Fields Count": {"number": _count(data_dict.get("Derived Fields"))},
-        "Data Quality": {
-            "select": {"name": derive_data_quality_status(data_dict.get("Data Quality"))},
-        },
+        **count_properties,
+        "Data Quality": {"select": {"name": quality}},
     }
 
 

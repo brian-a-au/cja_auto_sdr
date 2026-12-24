@@ -550,6 +550,7 @@ def _push_to_notion_from_json(
     file-not-found, JSON parse errors, missing Notion config/dep, or Notion
     API failures (auth, rate-limit, etc.) with a friendly message.
     """
+    from cja_auto_sdr.output.sdr.coverage import COVERAGE_SHEET_NAME, coverage_frame_from_json
     from cja_auto_sdr.output.writers.notion import (
         NotionAPIError,
         NotionConfigurationError,
@@ -601,6 +602,9 @@ def _push_to_notion_from_json(
     for sheet_name, value, path in tables:
         if value:
             data_dict[sheet_name] = pd.DataFrame(_rows(value, path))
+    coverage_frame = coverage_frame_from_json(payload.get("coverage"))
+    if coverage_frame is not None:
+        data_dict[COVERAGE_SHEET_NAME] = coverage_frame
 
     effective_output_dir = output_dir or str(json_path.parent)
     base_filename = json_path.stem
@@ -618,6 +622,9 @@ def _push_to_notion_from_json(
         )
     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
         _exit_error(str(exc))
+    except OSError as exc:
+        # The page registry in the output folder could not be read or saved.
+        _exit_error(f"--push-to-notion: {exc}")
 
 
 def _normalize_output_format(raw_format: Any) -> str | None:
@@ -4503,6 +4510,7 @@ def process_single_dataview(
                             force_new=notion_force_new,
                             database_id=notion_database_id,
                             create_database=notion_create_database,
+                            coverage=sdr_coverage,
                         )
                     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
                         # Must return a failed ProcessingResult here rather than calling
