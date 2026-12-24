@@ -558,7 +558,7 @@ cja_auto_sdr "Production Analytics" --compare-with-prev --extended-fields
 **Workflow:**
 ```bash
 # First time: create initial snapshot with auto-snapshot
-cja_auto_sdr dv_12345 --diff dv_12345 dv_12345 --auto-snapshot
+cja_auto_sdr --diff dv_12345 dv_12345 --auto-snapshot
 
 # Later: quick comparison against that snapshot
 cja_auto_sdr dv_12345 --compare-with-prev
