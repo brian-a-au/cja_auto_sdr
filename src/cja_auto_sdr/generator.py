@@ -8269,6 +8269,15 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         )
         sys.exit(1)
 
+    if not data_views and resolution_diagnostics.error_type == "connectivity_error" and _stderr_errors_as_json(args):
+        # The lookup itself failed, so nothing is known about the names.
+        _emit_discovery_error(
+            resolution_diagnostics.error_message or "Failed to resolve data view names",
+            is_machine_readable=True,
+            error_type="connectivity_error",
+        )
+        sys.exit(1)
+
     if not data_views and _stderr_errors_as_json(args):
         _report_unresolved_data_view_inputs(args, unresolved_inputs or list(data_view_inputs))
         sys.exit(1)

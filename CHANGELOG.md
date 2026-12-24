@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--profile-add` for a profile that exists no longer ends in a traceback without a terminal:** it prints `Aborted.`, keeps the profile and exits 1.
 - **The help for timeouts no longer calls `--retry-max-delay` a timeout:** the option limits the wait between two tries. The tool has no option for a request timeout.
 - **A data view without a name no longer breaks every lookup by name:** with pandas 3, one such data view in the organization made `cja_auto_sdr "My Data View"`, `--stats` and the `--list-*` commands that take a name fail with `'float' object has no attribute 'lower'`.
+- **An API failure during a lookup by name is no longer reported as `not_found`:** the JSON error line on stderr now has `error_type: connectivity_error` and the real message, as `--stats` and the inspection commands already did. The text for people and the exit code do not change.
 
 ## [3.17.0] - 2026-12-22
 

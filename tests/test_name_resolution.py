@@ -722,3 +722,23 @@ class TestUnresolvedNamesThroughMain:
         envelopes = [json.loads(line) for line in lines]
         assert envelopes[-1]["error_type"] == "not_found"
         assert envelopes[-1]["unresolved_data_view_inputs"] == ["Bogus Name"]
+
+    @pytest.mark.parametrize("argv", [["--agent-mode"], ["--format", "json"], ["--log-format", "json"]])
+    @patch("cja_auto_sdr.generator.resolve_data_view_names")
+    def test_api_failure_during_lookup_is_not_reported_as_not_found(
+        self, mock_resolve, argv, tmp_path, monkeypatch, capsys
+    ):
+        import json
+
+        message = "Failed to resolve data view names: 403 Forbidden"
+        mock_resolve.return_value = (
+            [],
+            {},
+            NameResolutionDiagnostics(error_type="connectivity_error", error_message=message),
+        )
+
+        code = self._run(["Prod", "dv_3", *argv], tmp_path, monkeypatch)
+
+        envelope = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+        assert code == 1
+        assert envelope == {"error": message, "error_type": "connectivity_error"}
