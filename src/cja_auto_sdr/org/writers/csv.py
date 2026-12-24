@@ -163,6 +163,8 @@ def write_org_report_csv(
             "Overlap Threshold (Configured)": result.parameters.overlap_threshold,
             "Overlap Threshold (Effective)": effective_overlap_threshold,
             "Analysis Duration (s)": round(result.duration, 2),
+            "Is Sampled": "Yes" if result.is_sampled else "No",
+            "Total Available Data Views": result.total_available_data_views,
         },
     ]
     summary_df = pd.DataFrame(summary_data)

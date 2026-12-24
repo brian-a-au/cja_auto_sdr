@@ -255,6 +255,10 @@ cja_auto_sdr --org-report --sample 20 --sample-seed 42
 cja_auto_sdr --org-report --sample 30 --sample-stratified
 ```
 
+A sampled report says so in every file format and in the console output, with the number of data views that the sample
+comes from. In the CSV output, see the columns `Is Sampled` and `Total Available Data Views` in `org_report_summary.csv`.
+A component that is `isolated` or `core` in a sample can be in another group in the full organization.
+
 ### Caching Options
 
 Cache data view components for faster repeat runs:

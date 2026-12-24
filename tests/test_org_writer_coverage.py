@@ -1262,6 +1262,43 @@ class TestWriteOrgReportStatsOnly:
         write_org_report_stats_only(result, quiet=True)
         assert capsys.readouterr().out == ""
 
+    def test_stats_only_says_when_the_report_is_sampled(self, capsys):
+        write_org_report_stats_only(_make_org_result(is_sampled=True))
+        assert "Data Views: 3 analyzed (sampled from 10)\n" in capsys.readouterr().out
+
+        write_org_report_stats_only(_make_org_result())
+        assert "Data Views: 3 analyzed\n" in capsys.readouterr().out
+
+
+class TestSampledReportFiles:
+    """A report file is shared without the command, so it has to say that it covers a sample."""
+
+    @pytest.mark.parametrize(
+        ("writer", "expected"),
+        [
+            (write_org_report_markdown, "| Sampled From | 10 available data views |"),
+            (write_org_report_html, "Sampled from 10 available data views"),
+        ],
+    )
+    def test_markdown_and_html_name_the_sample(self, tmp_path, writer, expected):
+        logger = logging.getLogger("test_sampled")
+        sampled = writer(_make_org_result(is_sampled=True), tmp_path / "sampled", str(tmp_path), logger)
+        full = writer(_make_org_result(), tmp_path / "full", str(tmp_path), logger)
+
+        assert expected in Path(sampled).read_text(encoding="utf-8")
+        assert "ampled" not in Path(full).read_text(encoding="utf-8")
+
+    def test_csv_summary_has_the_sample_in_its_last_columns(self, tmp_path):
+        logger = logging.getLogger("test_sampled")
+        for name, is_sampled, expected in (("sampled", True, ["Yes", "10"]), ("full", False, ["No", "3"])):
+            result = _make_org_result(is_sampled=is_sampled)
+            result.total_available_data_views = int(expected[1])
+            returned = write_org_report_csv(result, tmp_path / name, str(tmp_path), logger)
+            with (Path(returned) / "org_report_summary.csv").open(encoding="utf-8", newline="") as handle:
+                header, row = list(csv.reader(handle))
+            assert header[-3:] == ["Analysis Duration (s)", "Is Sampled", "Total Available Data Views"]
+            assert row[-2:] == expected
+
 
 # ===================================================================
 # write_org_report_comparison_console
@@ -2684,6 +2721,15 @@ class TestRenderConsoleTrendingTableEmpty:
         """L147: both empty -> return []."""
         result = _render_console_trending_table([], [])
         assert result == []
+
+    def test_long_column_labels_are_separated(self):
+        lines = _render_console_trending_table(["Dec 24 \u2192 Dec 25", "Dec 25 \u2192 Dec 26"], [("Core", [1, 2])])
+        assert lines[0].split("  ")[-2:] == ["Dec 24 \u2192 Dec 25", "Dec 25 \u2192 Dec 26"]
+        assert len(lines[0]) == len(lines[1])
+
+    def test_short_column_labels_keep_their_width(self):
+        lines = _render_console_trending_table(["Jan 01", "Feb 01"], [("Core", [1, 2])])
+        assert lines[0] == " " * 20 + "   Jan 01   Feb 01"
 
 
 class TestRenderMarkdownTrendingTableEmpty:
