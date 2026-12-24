@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `logs` folder that cannot be written no longer stops the run:** the tool now prints one warning and logs to the console only, as it already did when it could not create the folder. A data view ID with a `/` or another special character no longer breaks the name of the log file.
+- **The log file is always UTF-8:** on a system with another default encoding, e.g. Windows with Python 3.14 or earlier, log lines with a check mark or a name in another script were missing from the file, and a traceback was printed for each one.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added
