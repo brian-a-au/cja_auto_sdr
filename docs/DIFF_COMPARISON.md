@@ -47,7 +47,7 @@ Use `--ignore-fields` to exclude specific fields from comparison (e.g., ignore d
 
 ### Metadata Changes and Coverage
 
-Data view name, owner, and description changes are always reported (`summary.metadata_changes` in JSON, a `Metadata changes: N` line in console and Markdown output), but by default they do not count as changes: `has_changes`, the exit code, and `--quiet-diff` ignore them. Add `--include-metadata-changes` to count them. Counts of added, removed, and modified components, and `--warn-threshold`, always stay component-only.
+Data view name, owner, and description changes are always reported (`summary.metadata_changes` in JSON, a `Metadata changes: N` line in console, Markdown, PR comment and GitHub step summary output), but by default they do not count as changes: `has_changes`, the exit code, and `--quiet-diff` ignore them. Add `--include-metadata-changes` to count them. Counts of added, removed, and modified components, and `--warn-threshold`, always stay component-only.
 
 JSON output also carries a top-level `coverage` object that states what was compared: `compare_fields` (after `--ignore-fields`), `ignored_fields`, `component_types`, `inventories`, `metadata_fields`, `metadata_policy` (`reported` or `included`), `show_only`, and `limitations`. Limitation codes:
 
