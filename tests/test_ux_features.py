@@ -19,6 +19,7 @@ import pytest
 # Import the functions from the main module
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cja_auto_sdr.generator import (
+    list_datasets,
     list_dataviews,
     open_file_in_default_app,
     parse_arguments,
@@ -223,6 +224,37 @@ class TestShowStatsFunction:
         assert lines[0] == "id,name,owner,metrics,dimensions,total_components"
         assert len(lines) == 2  # Header + 1 data row
 
+    @pytest.mark.parametrize("output_format", ["json", "csv", "table"])
+    @pytest.mark.parametrize(
+        ("owner", "expected"),
+        [
+            ({"name": None, "imsUserId": "X@AdobeID"}, "X@AdobeID"),
+            ({"name": None}, "N/A"),
+            (None, "N/A"),
+        ],
+    )
+    @patch("cja_auto_sdr.generator.cjapy")
+    def test_show_stats_owner_without_a_name(self, mock_cjapy, owner, expected, output_format, capsys):
+        """One data view whose owner has a null name does not break the output for all of them."""
+        mock_cja = mock_cjapy.CJA.return_value
+        mock_cja.getDataView.side_effect = lambda dv_id, **_: (
+            {"id": dv_id, "name": "No Owner", "owner": owner}
+            if dv_id == "dv_a"
+            else {"id": dv_id, "name": "Named", "owner": {"name": "Jane"}}
+        )
+        mock_cja.getMetrics.return_value = [{"id": "m1"}]
+        mock_cja.getDimensions.return_value = [{"id": "d1"}]
+
+        with patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)):
+            result = show_stats(["dv_a", "dv_b"], output_format=output_format, quiet=True)
+
+        captured = capsys.readouterr()
+        assert result is True, captured.err
+        if output_format == "json":
+            assert [row["owner"] for row in json.loads(captured.out)["stats"]] == [expected, "Jane"]
+        elif output_format == "csv":
+            assert captured.out.splitlines()[1:] == [f'dv_a,"No Owner","{expected}",1,1,2', 'dv_b,"Named","Jane",1,1,2']
+
     @pytest.mark.parametrize("output_format", ["json", "csv"])
     @patch("cja_auto_sdr.generator.cjapy")
     def test_show_stats_output_file_creates_missing_folder(self, mock_cjapy, output_format, tmp_path):
@@ -409,6 +441,23 @@ class TestListDataviewsFunction:
         assert "dv_1" in output
         for chrome in ("LISTING ACCESSIBLE DATA VIEWS", "Using configuration:", "Connecting to CJA API", "Usage:"):
             assert (chrome in output) is not quiet, chrome
+
+    @pytest.mark.parametrize("quiet", [False, True])
+    @patch("cja_auto_sdr.generator.cjapy")
+    def test_list_datasets_table_quiet_drops_progress_line(self, mock_cjapy, quiet, capsys):
+        """--quiet drops the "Processing N data view(s)" line of --list-datasets and keeps the rows."""
+        mock_cja = mock_cjapy.CJA.return_value
+        mock_cja.getConnections.return_value = [
+            {"id": "dg_1", "name": "Main", "dataSets": [{"id": "ds_1", "name": "Web"}]}
+        ]
+        mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "View 1", "parentDataGroupId": "dg_1"}]
+
+        with patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)):
+            assert list_datasets(output_format="table", quiet=quiet) is True
+
+        output = capsys.readouterr().out
+        assert "Data View: View 1 (dv_1)" in output
+        assert ("Processing 1 data view(s)..." in output) is not quiet
 
     @patch("cja_auto_sdr.generator.cjapy")
     def test_run_list_command_quiet_suppresses_banner(self, mock_cjapy):

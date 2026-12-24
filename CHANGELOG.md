@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--stats` with an owner that has no name:** one data view whose owner has a null name broke the CSV output for every data view, with the error `connectivity_error`. The owner is now read the same way as in the discovery commands, so the output shows the ID of the owner, or `N/A` when there is none.
+  - **Behavior change:** for such a data view the `owner` in the JSON output is the ID or `N/A` instead of null.
+- **Discovery filters and nested values:** `--filter` and `--exclude` also matched the JSON key names of nested data, so `--list-datasets --exclude id` returned no rows, and `^` and `$` did not work on a dataset name. The filters now look only at the values, one at a time.
+- **`--list-datasets --quiet`:** the line `Processing N data view(s)...` is no longer printed with `--quiet`.
+- **Unknown `--sort` field:** a field that the output does not have was ignored without notice. The tool now prints a warning on stderr that lists the fields. The exit code does not change. The help no longer names `dataview_count`, a field that only one fallback list has.
+
 ## [3.17.0] - 2026-12-22
 
 ### Added

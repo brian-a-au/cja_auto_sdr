@@ -375,7 +375,9 @@ class TestUXImprovements:
         )
         assert "For discovery commands and --org-report: limit the number of data views to analyze" in help_text
         assert "Sort discovery list/inspection output by field" in help_text
-        assert "--sort=-dataview_count" in help_text
+        assert "--sort=-name" in help_text
+        # dataview_count exists only in the fallback list of connections.
+        assert "dataview_count" not in help_text
         assert "cja_auto_sdr dv_12345 --stats --format json --output -" in help_text
         assert "cja_auto_sdr --list-dataviews --format json --output -" in help_text
 

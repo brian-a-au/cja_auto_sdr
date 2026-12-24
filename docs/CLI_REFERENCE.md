@@ -261,10 +261,10 @@ cja_auto_sdr --list-dataviews
 | `--list-dataviews` | List accessible data views and exit. Supports `--format json/csv` and `--output -` for machine-readable output | False |
 | `--list-connections` | List all accessible connections with their datasets. Falls back to connection IDs derived from data views if the service account lacks product-admin privileges. Supports `--format json/csv` and `--output` | False |
 | `--list-datasets` | List all data views with their backing connections and dataset details. Shows connection names when available, IDs when not. Supports `--format json/csv` and `--output` | False |
-| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`) | - |
+| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`). The pattern is matched against each value on its own, including the values of nested data such as dataset names | - |
 | `--exclude PATTERN` | Exclude discovery results matching regex pattern (also applies to `--org-report`) | - |
 | `--limit N` | Limit discovery results to first N items (also applies to `--org-report`) | - |
-| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id` | - |
+| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id`. A field that the output does not have gives a warning on stderr, and the rows are not sorted | - |
 | `-i, --interactive` | Launch interactive mode for guided SDR generation. Walks through: data view selection, output format, and inventory options. Ideal for new users | False |
 | `--sample-config` | Generate sample config file and exit | False |
 

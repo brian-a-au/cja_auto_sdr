@@ -649,7 +649,7 @@ Requirements:
         dest="discovery_sort",
         metavar="FIELD",
         help='Sort discovery list/inspection output by field (supported fields vary by command; prefix "-" for descending), '
-        "e.g. --sort name, --sort=-id, or --sort=-dataview_count",
+        "e.g. --sort name, --sort=-name, or --sort=-id",
     )
 
     parser.add_argument(
