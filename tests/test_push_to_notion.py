@@ -75,6 +75,18 @@ def test_push_to_notion_invalid_json_exits(tmp_path):
     assert exc_info.value.code == 1
 
 
+def test_push_to_notion_file_that_is_not_utf8_exits(tmp_path, capsys):
+    """An Excel file given by mistake is an ordinary error, not a traceback."""
+    from cja_auto_sdr.generator import _push_to_notion_from_json
+
+    workbook = tmp_path / "sdr.xlsx"
+    workbook.write_bytes(b"PK\x03\x04\x14\x00\x06\x00\x08\x00\x00\x00!\x00\xe2\x9c\xff\xfe")
+    with pytest.raises(SystemExit) as exc_info:
+        _push_to_notion_from_json(str(workbook), output_dir=str(tmp_path))
+    assert exc_info.value.code == 1
+    assert "is not a UTF-8 text file" in capsys.readouterr().err
+
+
 def test_push_to_notion_os_error_exits(tmp_path, monkeypatch):
     """OSError from JSON read (permission denied, IO error) surfaces as exit 1."""
     import cja_auto_sdr.generator as gen_mod

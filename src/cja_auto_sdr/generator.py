@@ -565,6 +565,8 @@ def _push_to_notion_from_json(
         payload = json.loads(json_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         _exit_error(f"--push-to-notion: invalid JSON in {json_file}: {exc}")
+    except UnicodeDecodeError as exc:
+        _exit_error(f"--push-to-notion: {json_file} is not a UTF-8 text file: {exc}")
     except OSError as exc:
         _exit_error(f"--push-to-notion: failed to read {json_file}: {exc}")
 

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--quality-report` with `--metrics-only` or `--dimensions-only` no longer needs the other component type:** the report failed for a data view with no dimensions, although `--metrics-only` left them out. The SDR with the same option already worked.
 - **The size of a CSV output counts only the files of this run:** files that an earlier run left in the same folder were counted too, on the console and in `file_size_bytes` of the run summary.
 - **`--run-summary-json -` in a batch run now prints only the JSON on stdout:** on macOS and Windows, and on Linux with Python 3.14 or later, the worker processes wrote their error lines and the `--show-timings` table to stdout before it. They now go to stderr. With `--agent-mode`, the `--show-timings` table goes to stderr too.
+- **`--push-to-notion` with a file that is not UTF-8 text, e.g. an Excel file, now prints an error line** and exits 1. Before, it ended in a traceback.
 
 ## [3.17.0] - 2026-12-22
 
