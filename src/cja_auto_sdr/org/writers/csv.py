@@ -72,6 +72,16 @@ _COMPONENT_CSV_COLUMNS = [
     "Data Views",
 ]
 
+# Files that are written only when the run has rows for them.
+_OPTIONAL_CSV_FILES = (
+    "org_report_governance_checks.csv",
+    "org_report_similarity.csv",
+    "org_report_recommendations.csv",
+    "org_report_trending.csv",
+    "org_report_trending_deltas.csv",
+    "org_report_trending_drift.csv",
+)
+
 
 def write_org_report_csv(
     result: OrgReportResult,
@@ -112,6 +122,10 @@ def write_org_report_csv(
         csv_dir = Path(output_dir) / f"org_report_{result.org_id}_{timestamp}"
 
     csv_dir.mkdir(parents=True, exist_ok=True)
+
+    # A rerun into the same folder must not leave an optional file of the earlier run.
+    for file_name in _OPTIONAL_CSV_FILES:
+        (csv_dir / file_name).unlink(missing_ok=True)
 
     if result.governance_checks:
         pd.DataFrame(_governance_check_rows(result.governance_checks)).to_csv(

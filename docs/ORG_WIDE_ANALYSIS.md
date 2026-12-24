@@ -465,6 +465,12 @@ Multiple CSV files in a directory:
 - `org_report_distribution.csv`
 - `org_report_similarity.csv`
 - `org_report_recommendations.csv`
+- `org_report_governance_checks.csv` (when a governance threshold is set)
+- `org_report_trending.csv`, `org_report_trending_deltas.csv` and `org_report_trending_drift.csv` (with `--trending-window`)
+
+The last six files are written only when the run has rows for them. A run into a folder that already holds a report
+first removes these six files, so no file of the earlier run stays beside the new ones. Other files in the folder are
+not touched.
 
 ### Notion (v3.8.0 — lightweight catalog)
 
