@@ -2665,3 +2665,84 @@ def test_csv_size_leaves_out_files_of_an_earlier_run(tmp_path):
         (folder / name).stat().st_size for name in ["_manifest.json", *(entry["name"] for entry in listed)]
     )
     assert abs(again.file_size_bytes - clean.file_size_bytes) < 50
+
+
+_FAKE_CJAPY = '''
+"""Stands in for cjapy in the CLI process and in its worker processes. No network."""
+
+import pandas as pd
+
+
+def configure(*args, **kwargs):
+    pass
+
+
+importConfigFile = configure
+
+
+class CJA:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def getDataViews(self, *args, **kwargs):
+        return pd.DataFrame([{"id": "dv_ok", "name": "Good"}, {"id": "dv_bad", "name": "Bad"}])
+
+    def getDataView(self, data_view_id, *args, **kwargs):
+        return {"id": data_view_id, "name": data_view_id, "owner": {"name": "o"}, "description": "x"}
+
+    def _components(self, kind):
+        return pd.DataFrame(
+            [{"id": f"{kind}/a", "name": "A", "type": "int", "title": "A", "description": "d", "dataSetType": "event"}]
+        )
+
+    def getMetrics(self, data_view_id, *args, **kwargs):
+        if data_view_id == "dv_bad":
+            return {"statusCode": 400, "message": "boom"}
+        return self._components("metrics")
+
+    def getDimensions(self, data_view_id, *args, **kwargs):
+        return self._components("variables")
+'''
+
+
+@pytest.mark.run_summary_contract
+@pytest.mark.parametrize(
+    ("argv", "expected_code", "expected_on_stderr"),
+    [
+        (["dv_ok", "dv_bad", "--continue-on-error"], 1, "Component fetch failed"),
+        (["dv_ok", "--show-timings"], 0, "PERFORMANCE SUMMARY"),
+    ],
+    ids=["failed-data-view", "timings"],
+)
+def test_batch_workers_keep_the_run_summary_on_stdout_clean(tmp_path, argv, expected_code, expected_on_stderr):
+    """Batch workers are real processes, so main()'s stdout redirect does not reach them."""
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "cjapy.py").write_text(_FAKE_CJAPY, encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(fake),
+        "HOME": str(tmp_path),
+        "ORG_ID": "X@AdobeOrg",
+        "CLIENT_ID": "a" * 32,
+        "SECRET": "s" * 32,
+        "SCOPES": "openid,AdobeID,additional_info.projectedProductContext",
+        "MAX_RETRIES": "0",
+    }
+
+    result = subprocess.run(
+        [sys.executable, "-m", "cja_auto_sdr", "--batch", *argv, "--format", "json", "--run-summary-json", "-"],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == expected_code, result.stderr
+    summary = json.loads(result.stdout)
+    assert summary["exit_code"] == expected_code
+    assert expected_on_stderr in result.stderr

@@ -619,7 +619,10 @@ def _run_batch_mode(
         notion_create_database=getattr(args, "notion_create_database", False),
         json_typed=getattr(args, "json_typed", False),
         fail_on_quality=getattr(args, "fail_on_quality", None),
-        log_to_stderr=bool(getattr(args, "agent_mode", False)),
+        # Workers are separate processes: main()'s redirect of stdout does not reach them, so
+        # their logs must go to stderr when stdout carries the run summary.
+        log_to_stderr=bool(getattr(args, "agent_mode", False))
+        or getattr(args, "run_summary_json", None) in ("-", "stdout"),
     )
 
     results = processor.process_batch(data_views)

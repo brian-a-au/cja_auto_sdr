@@ -4549,8 +4549,10 @@ def process_single_dataview(
             if show_timings:
                 # Printed on request, so log at DEBUG to keep an INFO console from showing it twice.
                 logger.debug(perf_summary)
-                # Keep stdout clean when it carries the streamed JSON payload.
-                print(perf_summary, file=sys.stderr if stdout_json_output else sys.stdout)
+                # Keep stdout clean when it carries the streamed JSON payload, or when the
+                # logs go to stderr because the caller reads stdout.
+                timings_to_stderr = stdout_json_output or processing_config.log_to_stderr
+                print(perf_summary, file=sys.stderr if timings_to_stderr else sys.stdout)
             else:
                 logger.info(perf_summary)
 
