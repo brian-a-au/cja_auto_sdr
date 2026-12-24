@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
+from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_scalar_text,
@@ -119,6 +121,13 @@ class TestExtractTags:
         assert result == []
 
 
+class TestExtractTagsNullName:
+    def test_null_name_is_text(self):
+        """A null name must not break the joined text of the tags."""
+        tags = extract_tags([{"id": "1", "name": None}, {"id": "2", "name": "Tag"}, {"id": "3", "name": ""}])
+        assert tags == [str({"id": "1", "name": None}), "Tag", ""]
+
+
 class TestNormalizeApiResponse:
     """Tests for normalize_api_response function."""
 
@@ -155,6 +164,80 @@ class TestNormalizeApiResponse:
             result = normalize_api_response("unexpected string", "items")
         assert result is None
         assert "Unexpected response type" in caplog.text
+
+
+class TestKeysThatOnlySomeItemsHave:
+    """cjapy returns a frame, so a key that only some items have is NaN for the others."""
+
+    METRIC = {
+        "name": "Metric",
+        "definition": {"func": "calc-metric", "formula": {"func": "metric", "name": "metrics/orders"}},
+    }
+    SEGMENT = {
+        "name": "Segment",
+        "definition": {
+            "func": "segment",
+            "container": {
+                "func": "container",
+                "context": "hits",
+                "pred": {"func": "exists", "val": {"func": "attr", "name": "variables/page"}},
+            },
+        },
+    }
+    COMPLETE = {
+        "id": "complete",
+        "owner": {"id": "1", "name": "Ann"},
+        "approved": True,
+        "favorite": True,
+        "tags": [{"id": "1", "name": "Tag"}],
+        "created": "2024-01-01T00:00:00Z",
+        "modified": "2024-01-02T00:00:00Z",
+        "polarity": "negative",
+        "type": "percent",
+        "precision": 2,
+        "dataId": "dv_1",
+        "siteTitle": "Site",
+        "shares": [],
+    }
+    SPARSE = {
+        "id": "sparse",
+        "createdDate": "2025-01-01T00:00:00Z",
+        "modifiedDate": "2025-01-02T00:00:00Z",
+        "rsid": "dv_2",
+    }
+
+    @staticmethod
+    def _build(kind, response):
+        cja = MagicMock()
+        if kind == "segment":
+            cja.getSegments.return_value = response
+            return SegmentsInventoryBuilder().build(cja, "dv_1")
+        cja.getCalculatedMetrics.return_value = response
+        return CalculatedMetricsInventoryBuilder().build(cja, "dv_1")
+
+    @pytest.mark.parametrize("kind", ["segment", "calculated_metric"])
+    def test_frame_gives_the_same_inventory_as_the_items(self, kind):
+        base = self.SEGMENT if kind == "segment" else self.METRIC
+        items = [{**base, **self.COMPLETE}, {**base, **self.SPARSE}]
+        from_frame = self._build(kind, pd.DataFrame(items))
+        assert from_frame.to_json() == self._build(kind, items).to_json()
+
+        rows = {row["id"]: row for row in from_frame.get_dataframe().to_dict("records")}
+        assert rows["complete"]["approved"] == "Yes"
+        assert rows["sparse"]["approved"] == "No"
+        assert rows["sparse"]["owner"] == "-"
+        assert rows["sparse"]["created"] == "2025-01-01 00:00"
+        assert rows["sparse"]["modified"] == "2025-01-02 00:00"
+        if kind == "calculated_metric":
+            assert (rows["complete"]["polarity"], rows["complete"]["format"]) == ("Negative", "percent")
+            assert (rows["sparse"]["polarity"], rows["sparse"]["format"]) == ("Positive", "decimal")
+
+    def test_false_zero_and_none_stay(self):
+        frame = pd.DataFrame({"id": ["a"], "approved": [False], "precision": [0], "owner": [None], "tags": [[]]})
+        frame["owner"] = frame["owner"].astype(object)
+        assert normalize_api_response(frame) == [
+            {"id": "a", "approved": False, "precision": 0, "owner": None, "tags": []}
+        ]
 
 
 class TestExtractShortName:

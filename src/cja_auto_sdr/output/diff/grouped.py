@@ -142,6 +142,8 @@ def write_diff_grouped_by_field_output(diff_result: DiffResult, use_color: bool 
     lines.append("")
     lines.append("=" * 80)
     lines.append(ANSIColors.cyan(f"Summary: {summary.natural_language_summary}", c))
+    if summary.metadata_summary_line:
+        lines.append(summary.metadata_summary_line)
     lines.append("=" * 80)
 
     return "\n".join(lines)

@@ -482,3 +482,50 @@ def test_org_retention_parser_still_accepts_zero(value, days):
     from cja_auto_sdr.diff.snapshot import parse_retention_period
 
     assert parse_retention_period(value) == days
+
+
+@pytest.mark.parametrize("value", ["1000000d", "999999999999", "200000w", "99999999999999999999m", "²", "²d"])
+def test_retention_parsers_reject_a_period_that_is_too_long_or_not_a_number(value):
+    """Both parsers return None instead of a number of days that has no start date."""
+    from cja_auto_sdr.diff.snapshot import parse_positive_retention_period, parse_retention_period
+
+    assert parse_retention_period(value) is None
+    assert parse_positive_retention_period(value) is None
+
+
+def test_retention_parsers_accept_a_long_period():
+    from cja_auto_sdr.diff.snapshot import parse_positive_retention_period
+
+    assert parse_positive_retention_period("36500d") == 36500
+
+
+@pytest.mark.parametrize("value", ["1000000d", "²"])
+def test_prune_snapshots_cli_rejects_an_unusable_period_before_it_deletes(tmp_path, monkeypatch, capsys, value):
+    from cja_auto_sdr.generator import main
+
+    snaps = tmp_path / "snaps"
+    snaps.mkdir()
+    for day in (1, 2):
+        SnapshotManager().save_snapshot(
+            DataViewSnapshot(data_view_id="dv_1", data_view_name="V", created_at=f"2020-01-0{day}T00:00:00+00:00"),
+            str(snaps / f"{day}.json"),
+        )
+    argv = ["cja_auto_sdr", "--prune-snapshots", "--snapshot-dir", str(snaps), "--keep-last", "1"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--keep-since", value])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    assert f"Invalid --keep-since value: {value}" in capsys.readouterr().err
+    assert len(list(snaps.glob("*.json"))) == 2
+
+
+@pytest.mark.parametrize("value", ["1000000d", "²"])
+def test_org_report_prune_cli_rejects_an_unusable_period(tmp_path, monkeypatch, capsys, value):
+    from cja_auto_sdr.generator import main
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["cja_auto_sdr", "--prune-org-report-snapshots", "--org-report-keep-since", value])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    assert f"Invalid --org-report-keep-since value: {value}" in capsys.readouterr().err

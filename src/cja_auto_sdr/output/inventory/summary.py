@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ def display_inventory_summary(
     quiet: bool = False,
     inventory_order: list[str] | None = None,
     output_file: str | None = None,
+    inventory_statuses: dict[str, str] | None = None,
+    used_file_names: set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Display inventory summary statistics without generating full inventory sheets.
@@ -43,6 +46,9 @@ def display_inventory_summary(
         quiet: Suppress console output
         inventory_order: Order of inventory types as specified in CLI (default: ['segments', 'calculated', 'derived'])
         output_file: Exact JSON output path, or "-"/"stdout" to print the JSON (default: auto-named in output_dir)
+        inventory_statuses: "completed" or "failed" for each requested inventory type (optional)
+        used_file_names: Record of the auto-named files of this run. A name that is already in it gets the
+            data view ID, so that data views with equal names do not overwrite each other (optional)
 
     Returns:
         Dictionary with summary statistics
@@ -53,6 +59,15 @@ def display_inventory_summary(
         "timestamp": datetime.now(UTC).isoformat(),
         "inventories": {},
     }
+    if inventory_statuses:
+        summary["inventory_statuses"] = dict(inventory_statuses)
+        for inventory_type, status in inventory_statuses.items():
+            if status == "failed":
+                label = inventory_type.replace("_", " ")
+                print(
+                    ConsoleColors.error(f"ERROR: Could not read the {label} inventory of {data_view_id}"),
+                    file=sys.stderr,
+                )
 
     high_complexity_items: list[dict[str, Any]] = []
 
@@ -211,7 +226,14 @@ def display_inventory_summary(
             json_path = Path(output_file)
         else:
             safe_name = re.sub(r"[^\w\-]", "_", data_view_name)[:50]
-            json_path = Path(output_dir) / f"{safe_name}_inventory_summary.json"
+            file_name = f"{safe_name}_inventory_summary.json"
+            if used_file_names is not None:
+                # Compare without case: macOS and Windows treat such names as one file.
+                if file_name.casefold() in used_file_names:
+                    safe_id = re.sub(r"[^\w\-]", "_", data_view_id)
+                    file_name = f"{safe_name}_{safe_id}_inventory_summary.json"
+                used_file_names.add(file_name.casefold())
+            json_path = Path(output_dir) / file_name
         write_json_atomic_compatible(
             json_path,
             summary,

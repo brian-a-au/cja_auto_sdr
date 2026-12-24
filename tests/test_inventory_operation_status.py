@@ -191,3 +191,30 @@ def test_metadata_dataframe_status_rows_only_for_requested():
     rows = dict(zip(frame["Property"], frame["Value"], strict=True))
     assert rows["Segments Inventory Status"] == "failed"
     assert "Derived Fields Inventory Status" not in rows
+
+
+@pytest.mark.parametrize(
+    ("key", "failed_text", "ok_text"),
+    [
+        ("segments", "Segments: unavailable", "Segments: 0"),
+        ("calculated", "Calculated Metrics: unavailable", "Calculated Metrics: 0"),
+        ("derived", "Derived Fields: unavailable", "Derived Fields: 0"),
+    ],
+)
+def test_console_shows_a_failed_inventory_as_unavailable(run, capsys, key, failed_text, ok_text):
+    from cja_auto_sdr.cli.execution import _print_single_mode_inventory_summary
+
+    def printed(behavior):
+        result, _ = run({key: behavior})
+        capsys.readouterr()
+        _print_single_mode_inventory_summary(
+            result,
+            inventory_order=[],
+            include_segments=key == "segments",
+            include_calculated=key == "calculated",
+            include_derived=key == "derived",
+        )
+        return capsys.readouterr().out
+
+    assert f"Inventory: {failed_text}\n" in printed("error")
+    assert f"Inventory: {ok_text}\n" in printed("empty")

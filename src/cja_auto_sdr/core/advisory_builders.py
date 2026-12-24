@@ -198,13 +198,15 @@ def build_org_report_advisories(
     # 6. Drift activity from trending
     if trending is not None and trending.drift_scores:
         top_drift_scores = _top_nonzero_drift_scores(dict(trending.drift_scores))
+        # The list holds the 10 highest scores. The message counts every data view that drifted.
+        drifting_count = sum(1 for score in trending.drift_scores.values() if score > 0)
         if top_drift_scores:
             findings.append(
                 AdvisoryFinding(
                     type="drift_activity",
                     severity="info",
                     message=(
-                        f"Drift activity detected across {len(top_drift_scores)} data view(s) "
+                        f"Drift activity detected across {drifting_count} data view(s) "
                         f"over a {trending.window_size}-snapshot window."
                     ),
                     details={

@@ -512,6 +512,25 @@ class TestDispatchInventorySummaryMode:
                 )
         return exc_info.value.code, gen.process_inventory_summary
 
+    def test_failed_inventory_exits_1_and_later_data_views_still_run(self):
+        """A requested inventory that could not be read is not a success."""
+        code, process = self._dispatch(
+            _make_args(format="json"),
+            ["dv_1", "dv_2"],
+            {"inventories": {}, "inventory_statuses": {"segments": "failed", "calculated_metrics": "completed"}},
+        )
+        assert code == 1
+        assert process.call_count == 2
+
+    def test_completed_inventory_exits_0(self):
+        code, _ = self._dispatch(_make_args(format="json"), ["dv_1"], {"inventory_statuses": {"segments": "completed"}})
+        assert code == 0
+
+    def test_data_views_of_one_run_share_the_record_of_written_files(self):
+        _, process = self._dispatch(_make_args(format="json"), ["dv_1", "dv_2"])
+        first, second = (call.kwargs["used_file_names"] for call in process.call_args_list)
+        assert first is second
+
     def test_output_path_is_passed_through(self):
         args = _make_args(format="json", output="out/summary.json")
 
@@ -546,6 +565,32 @@ class TestDispatchInventorySummaryMode:
         code, _process = self._dispatch(args, ["dv_missing"], process_result={"error": "not found"})
 
         assert code == 1
+
+    def test_unwritable_output_is_an_error_line_and_exit_1(self, capsys):
+        """A summary file that cannot be written must not end in a traceback; later views still run."""
+        args = _make_args(format="json")
+        denied = PermissionError(13, "Permission denied", "ro/x.json")
+        gen = SimpleNamespace(
+            ConsoleColors=_ConsoleColors,
+            process_inventory_summary=MagicMock(side_effect=[denied, {}]),
+        )
+        run_state = {}
+        with patch("cja_auto_sdr.cli.execution._generator_module", return_value=gen):
+            with pytest.raises(SystemExit) as exc_info:
+                dispatch_inventory_summary_mode(
+                    args,
+                    data_views=["dv_1", "dv_2"],
+                    effective_log_level="INFO",
+                    inventory_order=["segments"],
+                    run_state=run_state,
+                )
+
+        assert exc_info.value.code == 1
+        assert gen.process_inventory_summary.call_count == 2
+        assert run_state["details"] == {"operation_success": False}
+        err = capsys.readouterr().err
+        assert "ERROR: Failed to write the inventory summary of dv_1" in err
+        assert "ro/x.json" in err
 
 
 class TestExecuteSdrProcessingModesQualityOnly:
@@ -895,10 +940,112 @@ class TestSingleModeQuietSummary:
         git_commit.assert_not_called()
         assert output["overall_failure"] is False
 
+    @pytest.mark.parametrize(
+        ("flags", "named"),
+        [
+            ({"git_commit": True}, "Warning: --git-commit has no effect"),
+            ({"git_commit": True, "git_push": True}, "Warning: --git-commit and --git-push have no effect"),
+        ],
+    )
+    def test_stdout_stream_warns_once_that_git_commit_is_skipped(self, flags, named, capsys):
+        _, git_commit, _ = self._run(quiet=True, output="-", **flags)
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err.count("no effect") == captured.err.count(" when the SDR goes to stdout") == 1
+        assert named in captured.err
+        git_commit.assert_not_called()
+
+    def test_file_output_does_not_warn_about_git_commit(self, capsys):
+        _, git_commit, _ = self._run(quiet=True, git_commit=True, git_push=True)
+        assert capsys.readouterr().err == ""
+        git_commit.assert_called_once()
+
     def test_quiet_still_reports_failure(self, capsys):
         output, _, _ = self._run(quiet=True, success=False)
         assert "FAILED: Something failed" in capsys.readouterr().out
         assert output["overall_failure"] is True
+
+
+class TestBatchModeGitCommit:
+    """--git-commit runs once for each data view that a batch processed."""
+
+    @staticmethod
+    def _run(*, successful, failed=(), step=None, **overrides):
+        from cja_auto_sdr.cli.execution import _run_batch_mode
+
+        args = _make_args(
+            batch=True,
+            workers=2,
+            continue_on_error=False,
+            show_timings=False,
+            cache_size=100,
+            cache_ttl=300,
+            max_issues=10,
+            clear_cache=False,
+            **{"git_commit": True, **overrides},
+        )
+        results = {
+            "successful": [SimpleNamespace(data_view_id=dv_id) for dv_id in successful],
+            "failed": [SimpleNamespace(data_view_id=dv_id) for dv_id in failed],
+        }
+        gen = SimpleNamespace(
+            ConsoleColors=_ConsoleColors,
+            BatchProcessor=MagicMock(return_value=SimpleNamespace(process_batch=MagicMock(return_value=results))),
+            _result_output_paths=MagicMock(return_value=[]),
+        )
+        with (
+            patch("cja_auto_sdr.cli.execution._generator_module", return_value=gen),
+            patch("cja_auto_sdr.cli.execution._handle_single_mode_git_commit", side_effect=step) as git_step,
+        ):
+            git_step.return_value = True
+            output = _run_batch_mode(
+                args,
+                data_views=["dv_1", "dv_2", "dv_3"],
+                effective_log_level="INFO",
+                sdr_format="json",
+                processing_start_time=0.0,
+                workers_auto=False,
+                quality_report_only=False,
+                inventory_order=[],
+                api_tuning_config=None,
+                circuit_breaker_config=None,
+            )
+        return output, [call.args[1].data_view_id for call in git_step.call_args_list]
+
+    def test_commits_each_result_in_the_given_order(self):
+        output, committed = self._run(successful=["dv_3", "dv_1", "dv_2"])
+        assert committed == ["dv_1", "dv_2", "dv_3"]
+        assert output["overall_failure"] is False
+
+    def test_failed_data_view_is_not_committed(self):
+        output, committed = self._run(successful=["dv_3", "dv_1"], failed=["dv_2"])
+        assert committed == ["dv_1", "dv_3"]
+        assert output["overall_failure"] is True
+
+    def test_failed_git_step_fails_the_run_and_the_others_still_commit(self):
+        output, committed = self._run(
+            successful=["dv_1", "dv_2", "dv_3"],
+            step=lambda _args, result: result.data_view_id != "dv_1",
+        )
+        assert committed == ["dv_1", "dv_2", "dv_3"]
+        assert output["overall_failure"] is True
+        assert output["processing_failures_detected"] is False
+
+    def test_no_git_step_without_the_flag(self):
+        output, committed = self._run(successful=["dv_1"], git_commit=False)
+        assert committed == []
+        assert output["overall_failure"] is False
+
+    @pytest.mark.parametrize("agent_mode", [False, True])
+    def test_agent_mode_keeps_git_messages_off_stdout(self, agent_mode, capsys):
+        def step(_args, _result):
+            print("Committed: abc")
+            return True
+
+        self._run(successful=["dv_1"], step=step, agent_mode=agent_mode, quiet=True)
+        captured = capsys.readouterr()
+        assert ("Committed: abc" in captured.err) is agent_mode
+        assert ("Committed: abc" in captured.out) is not agent_mode
 
 
 class TestBatchModeQuietRuntime:
@@ -1117,3 +1264,85 @@ class TestFilterLimitOutsideOrgAndDiscovery:
         assert "--limit" not in out
         assert "--filter" not in out
         assert "--yes" in out
+
+
+class TestGitAndAutoSnapshotFlagsWithoutEffect:
+    """--git-commit, --git-push and --auto-snapshot must not be ignored in silence."""
+
+    AUTO_SNAPSHOT_WARNING = "Warning: --auto-snapshot has no effect in SDR mode"
+
+    @staticmethod
+    def _run_main(argv, monkeypatch, tmp_path):
+        from cja_auto_sdr import generator
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(generator, "resolve_data_view_names", lambda ids, *a, **k: (list(ids), {}))
+        # Stop at the entry of each mode: only the flags matter here.
+        for name in (
+            "_dispatch_snapshot_cli_modes",
+            "_dispatch_cross_data_view_diff_cli_mode",
+            "_prepare_sdr_execution_context",
+        ):
+            original = getattr(generator, name)
+
+            def stop(args, *a, _name=name, _original=original, **k):
+                if _name == "_dispatch_snapshot_cli_modes" and (
+                    not any(
+                        (args.snapshot, args.diff_snapshot, args.compare_snapshots, args.compare_with_prev),
+                    )
+                ):
+                    return _original(args, *a, **k)
+                raise SystemExit(0)
+
+            monkeypatch.setattr(generator, name, stop)
+        with patch.object(sys, "argv", ["cja_auto_sdr", *argv]), pytest.raises(SystemExit) as exc_info:
+            generator.main()
+        assert exc_info.value.code == 0
+
+    @pytest.mark.parametrize(
+        ("argv", "scope"),
+        [
+            (["--diff", "dv_1", "dv_2", "--auto-snapshot"], "with --diff;"),
+            (["--compare-snapshots", "a.json", "b.json"], "with --compare-snapshots;"),
+            (["dv_1", "--diff-snapshot", "a.json"], "with --diff-snapshot;"),
+            (["dv_1", "--compare-with-prev"], "with --compare-with-prev;"),
+            (["dv_1", "--snapshot", "s.json"], "with --snapshot;"),
+            (["dv_1", "--quality-report", "json"], "with --quality-report;"),
+            (["dv_1", "--inventory-summary", "--include-segments"], "with --inventory-summary;"),
+        ],
+    )
+    def test_git_commit_warns_once_in_modes_that_never_commit(self, argv, scope, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--git-commit"], monkeypatch, tmp_path)
+
+        captured = capsys.readouterr()
+        assert captured.err.count("--git-commit has no effect") == 1
+        assert scope in captured.err
+        assert "no effect" not in captured.out
+
+    @pytest.mark.parametrize("argv", [["dv_1"], ["dv_1", "dv_2"], ["dv_1", "--batch"]])
+    def test_git_commit_does_not_warn_in_sdr_modes(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--git-commit"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err
+
+    def test_no_warning_without_the_flags(self, tmp_path, monkeypatch, capsys):
+        self._run_main(["--diff", "dv_1", "dv_2"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err
+
+    @pytest.mark.parametrize("argv", [["dv_1"], ["dv_1", "dv_2"], ["dv_1", "--agent-mode"]])
+    def test_auto_snapshot_warns_once_in_sdr_mode(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--auto-snapshot"], monkeypatch, tmp_path)
+
+        captured = capsys.readouterr()
+        assert captured.err.count(self.AUTO_SNAPSHOT_WARNING) == 1
+        assert "--auto-snapshot" not in captured.out
+
+    @pytest.mark.parametrize(
+        "argv",
+        [["--diff", "dv_1", "dv_2"], ["dv_1", "--diff-snapshot", "a.json"], ["dv_1", "--compare-with-prev"]],
+    )
+    def test_auto_snapshot_does_not_warn_in_comparisons(self, argv, tmp_path, monkeypatch, capsys):
+        self._run_main([*argv, "--auto-snapshot"], monkeypatch, tmp_path)
+
+        assert "no effect" not in capsys.readouterr().err

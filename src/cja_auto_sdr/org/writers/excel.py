@@ -85,6 +85,9 @@ _trending_snapshot_metric_rows = make_override_proxy(
     _trending_snapshot_metric_rows_impl,
 )
 
+# An Excel sheet has 1,048,576 rows. The first one is the header.
+_MAX_SHEET_DATA_ROWS = 1_048_575
+
 
 def write_org_report_excel(
     result: OrgReportResult,
@@ -129,6 +132,8 @@ def write_org_report_excel(
     from cja_auto_sdr.output.excel_staging import staged_excel_writer
 
     with staged_excel_writer(file_path) as writer:
+        percent_format = writer.book.add_format({"num_format": "0.0%"})
+
         # Sheet 1: Summary
         # Calculate total aggregates (non-unique counts across all data views)
         total_metrics_aggregate = sum(dv.metric_count for dv in result.data_view_summaries if dv.error is None)
@@ -273,7 +278,8 @@ def write_org_report_excel(
             worksheet.set_column("A:A", 40)
             worksheet.set_column("B:B", 12)
             worksheet.set_column("C:C", 30)
-            worksheet.set_column("D:E", 15)
+            worksheet.set_column("D:D", 15)
+            worksheet.set_column("E:E", 15, percent_format)
 
         # Sheet 4: Isolated by Data View
         isolated_metric_counts: Counter[str] = Counter()
@@ -340,14 +346,20 @@ def write_org_report_excel(
             worksheet.set_column("B:B", 35)
             worksheet.set_column("C:C", 20)
             worksheet.set_column("D:D", 35)
-            worksheet.set_column("E:J", 15)
+            worksheet.set_column("E:E", 15, percent_format)
+            worksheet.set_column("F:J", 15)
 
         # Sheet 5b: Drift Details (if enabled)
         if result.parameters.include_drift and result.similarity_pairs:
             drift_data = []
+            drift_total = sum(len(pair.only_in_dv1) + len(pair.only_in_dv2) for pair in result.similarity_pairs)
+            # One row stays free for the note when the rows do not fit in one sheet.
+            row_limit = drift_total if drift_total <= _MAX_SHEET_DATA_ROWS else _MAX_SHEET_DATA_ROWS - 1
             for pair in result.similarity_pairs:
+                if len(drift_data) >= row_limit:
+                    break
                 if pair.only_in_dv1 or pair.only_in_dv2:
-                    for comp_id in pair.only_in_dv1:
+                    for comp_id in pair.only_in_dv1[: row_limit - len(drift_data)]:
                         name = pair.only_in_dv1_names.get(comp_id, "") if pair.only_in_dv1_names else ""
                         drift_data.append(
                             {
@@ -360,7 +372,7 @@ def write_org_report_excel(
                                 "Location": f"Only in {pair.dv1_name}",
                             },
                         )
-                    for comp_id in pair.only_in_dv2:
+                    for comp_id in pair.only_in_dv2[: row_limit - len(drift_data)]:
                         name = pair.only_in_dv2_names.get(comp_id, "") if pair.only_in_dv2_names else ""
                         drift_data.append(
                             {
@@ -373,6 +385,13 @@ def write_org_report_excel(
                                 "Location": f"Only in {pair.dv2_name}",
                             },
                         )
+            if drift_total > row_limit:
+                note = (
+                    f"{drift_total - row_limit} more rows do not fit in this Excel sheet. "
+                    "The JSON output of the org report has all of them."
+                )
+                drift_data.append({"DV1 ID": note})
+                logger.warning("Drift Details: %s", note)
             if drift_data:
                 drift_df = pd.DataFrame(drift_data)
                 drift_df.to_excel(writer, sheet_name="Drift Details", index=False)

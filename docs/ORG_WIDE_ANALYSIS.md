@@ -255,6 +255,10 @@ cja_auto_sdr --org-report --sample 20 --sample-seed 42
 cja_auto_sdr --org-report --sample 30 --sample-stratified
 ```
 
+A sampled report says so in every file format and in the console output, with the number of data views that the sample
+comes from. In the CSV output, see the columns `Is Sampled` and `Total Available Data Views` in `org_report_summary.csv`.
+A component that is `isolated` or `core` in a sample can be in another group in the full organization.
+
 ### Caching Options
 
 Cache data view components for faster repeat runs:
@@ -275,6 +279,8 @@ cja_auto_sdr --org-report --use-cache
 # Force refresh
 cja_auto_sdr --org-report --use-cache --refresh-cache
 ```
+
+Without `--use-cache`, `--refresh-cache` clears the cache and the run does not write to it.
 
 > **Note:** Smart cache validation (`--validate-cache`) compares modification
 > timestamps from the data view listing, without requiring `--include-metadata`.
@@ -426,7 +432,12 @@ Multi-sheet workbook with:
 - **Core Components** - Components in 50%+ of data views
 - **Isolated by DV** - Isolated component counts per data view
 - **Similarity** - High-overlap pairs
+- **Drift Details** - One row per component that only one data view of a pair has (with `--include-drift`)
 - **Recommendations** - Actionable governance items
+
+An Excel sheet holds 1,048,576 rows. When `Drift Details` needs more, the last row says how many rows were left out, and
+the run prints the same text as a warning. The JSON output has all of them, and the `Similarity` sheet still has the full
+counts for each pair.
 
 ### Markdown
 
@@ -460,6 +471,12 @@ Multiple CSV files in a directory:
 - `org_report_distribution.csv`
 - `org_report_similarity.csv`
 - `org_report_recommendations.csv`
+- `org_report_governance_checks.csv` (when a governance threshold is set)
+- `org_report_trending.csv`, `org_report_trending_deltas.csv` and `org_report_trending_drift.csv` (with `--trending-window`)
+
+The last six files are written only when the run has rows for them. A run into a folder that already holds a report
+first removes these six files, so no file of the earlier run stays beside the new ones. Other files in the folder are
+not touched.
 
 ### Notion (v3.8.0 — lightweight catalog)
 
@@ -687,7 +704,7 @@ Each requested threshold produces a `governance_checks` entry in JSON and in run
 
 - Duplicate checks count pairs at or above 90% similarity. Their denominator is the number of possible pairs of successfully fetched views. Completed similarity with no qualifying pairs passes a zero threshold. Skipped similarity is `not_evaluated`, with a `null` actual value and a reason of `skip_similarity`, `org_stats_only`, or `similarity_guardrail`.
 - Isolated checks divide isolated components by all unique components in the successful subset. Equality with the threshold passes. With zero components, the ratio is undefined: status is `not_evaluated`, actual is `null`, and reason is `no_components`.
-- Scope records selected, successful, failed, and total available view counts plus whether sampling was used. A passing check applies to that successful subset; partial fetches retain the existing exit policy.
+- Scope records selected, successful, failed, and total available view counts plus whether sampling was used. A passing check applies to that successful subset; partial fetches retain the existing exit policy. When not one data view could be fetched, the duplicate check is `not_evaluated` with the reason `no_data_views`, and the run exits **1**, also without a threshold. The report is still written.
 
 With `--fail-on-threshold`, an unavailable requested check exits **1**, including when another check exceeds its threshold. Evaluated violations alone exit **2**. The report is still written, so automation can inspect both outcomes. Without `--fail-on-threshold`, unavailable checks and violations remain visible without changing the reporting exit policy. Console, stats, Markdown, HTML, Excel, and CSV reports also show outcomes and scope.
 
@@ -871,6 +888,9 @@ cja_auto_sdr --org-report --flag-stale
 # - Date patterns: _20240101, _2024-01-01
 ```
 
+The check reads the component name with `--include-names`, and the component ID without it. In an ID such as
+`metrics/test_orders`, the part after the `/` counts as the start of the name, so this component is flagged.
+
 ### Complete Governance CI/CD Example
 
 **macOS/Linux (bash):**
@@ -971,7 +991,15 @@ Reports run with `--filter` or `--exclude`, or with a `--limit` that cut data vi
 organization, so they are not used as trending history. A `--limit` at or above the number of available data views
 does not count. Their `history_exclusion_reason` is `filtered_scope`. Without this rule, a filtered report next to a
 full one would show data views as added or removed when they were only left out. You can still compare a filtered
-report directly with `--compare-org-report`.
+report directly with `--compare-org-report`. The comparison prints a warning when the baseline and the current run differ
+in `--filter`, `--exclude` or a `--limit` that cut data views.
+
+A report with a data view that could not be fetched is not used as trending history either. Its
+`history_exclusion_reason` is `incomplete_data_views`.
+
+Use the same `--core-threshold`, `--core-min-count` and `--overlap-threshold` for all runs in a trending window. The core
+counts, the high-similarity pairs and a part of the drift score depend on them. When the snapshots in the window used
+different values, the run prints a warning. The scores are not corrected.
 
 ## Related Documentation
 

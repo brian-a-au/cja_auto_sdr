@@ -2307,6 +2307,7 @@ class TestProcessInventorySummaryExceptionHandlers:
         mock_display.assert_called_once()
         call_kwargs = mock_display.call_args[1]
         assert call_kwargs["calculated_inventory"] is None
+        assert call_kwargs["inventory_statuses"] == {"calculated_metrics": "failed"}
         assert _mock_call_contains(
             mock_logger.warning,
             "Failed to build calculated metrics inventory: no calculated module",

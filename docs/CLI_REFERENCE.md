@@ -24,6 +24,7 @@ Complete command-line interface documentation for the CJA SDR Generator.
   - [Reliability & Auto-Tuning](#reliability--auto-tuning)
   - [Inventory Options](#inventory-options)
   - [Agent Integration](#agent-integration)
+  - [Accepted Number Ranges](#accepted-number-ranges)
   - [Environment Variables](#environment-variables)
 - [Usage Examples](#usage-examples)
   - [Single Data View](#single-data-view)
@@ -124,12 +125,12 @@ cja-auto-sdr [OPTIONS] DATA_VIEW_ID_OR_NAME [...]
 | `--max-issues N` | Limit issues to top N by severity (0=all) | 0 |
 | `--run-summary-json PATH` | Write a machine-readable run summary JSON (all modes). Use `-` or `stdout` for stdout | - |
 | `--name-match MODE` | Data view name matching mode: `exact` (default), `insensitive` (case-insensitive), or `fuzzy` (nearest match) | exact |
-| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`). SDR mode only; cannot be combined with `--skip-validation` | - |
+| `--fail-on-quality SEVERITY` | Exit with code 2 when quality issues at or above severity are found (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`). SDR mode only; cannot be combined with `--skip-validation`, or with `--inventory-only` unless `--quality-report` is given | - |
 | `--quality-report FORMAT` | Generate standalone quality issues report only (`json` or `csv`) without SDR files. SDR mode only; cannot be combined with `--skip-validation` | - |
 | `--allow-partial` | Opt-in exploratory SDR mode that allows partial output when required component fetches or validation runtime fail. Disabled by default; not supported with `--quality-report` or `--fail-on-quality` | False |
 | `--quality-policy PATH` | Load quality defaults from JSON file (`fail_on_quality`, `quality_report`, `max_issues`, `allow_partial`). Explicit CLI flags override policy values | - |
 
-> **Quality Gate & Report Constraints:** `--fail-on-quality` and `--quality-report` are only supported in SDR generation mode and cannot be combined with `--skip-validation`.
+> **Quality Gate & Report Constraints:** `--fail-on-quality` and `--quality-report` are only supported in SDR generation mode and cannot be combined with `--skip-validation`. `--fail-on-quality` also cannot be combined with `--inventory-only`, because no validation runs, unless `--quality-report` is given.
 >
 > **Quality Report CSV Stability:** `--quality-report csv` always emits a header row, even when no issues are found.
 
@@ -261,10 +262,10 @@ cja_auto_sdr --list-dataviews
 | `--list-dataviews` | List accessible data views and exit. Supports `--format json/csv` and `--output -` for machine-readable output | False |
 | `--list-connections` | List all accessible connections with their datasets. Falls back to connection IDs derived from data views if the service account lacks product-admin privileges. Supports `--format json/csv` and `--output` | False |
 | `--list-datasets` | List all data views with their backing connections and dataset details. Shows connection names when available, IDs when not. Supports `--format json/csv` and `--output` | False |
-| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`) | - |
+| `--filter PATTERN` | Filter discovery results by regex pattern (also applies to `--org-report`). The pattern is matched against each value on its own, including the values of nested data such as dataset names | - |
 | `--exclude PATTERN` | Exclude discovery results matching regex pattern (also applies to `--org-report`) | - |
 | `--limit N` | Limit discovery results to first N items (also applies to `--org-report`) | - |
-| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id` | - |
+| `--sort FIELD` | Sort discovery output by field (prefix `-` for descending), e.g. `--sort name` or `--sort=-id`. A field that the output does not have gives a warning on stderr, and the rows are not sorted | - |
 | `-i, --interactive` | Launch interactive mode for guided SDR generation. Walks through: data view selection, output format, and inventory options. Ideal for new users | False |
 | `--sample-config` | Generate sample config file and exit | False |
 
@@ -326,7 +327,7 @@ Drill into individual data view resources. These commands let you inspect a sing
 | `--show-only TYPES` | Filter by change type: added, removed, modified, unchanged (comma-separated) | All types |
 | `--metrics-only` | Only compare metrics (exclude dimensions) | False |
 | `--dimensions-only` | Only compare dimensions (exclude metrics) | False |
-| `--extended-fields` | Include extended fields (attribution, format, bucketing, etc.) | False |
+| `--extended-fields` | Include extended fields (visibility, precision, persistence, bucketing, derived-field logic, etc.). See [Extended Fields](DIFF_COMPARISON.md#extended-fields) | False |
 | `--include-metadata-changes` | Count data view name, owner, and description changes as changes for exit codes and change detection (default: reported but not counted) | False |
 | `--side-by-side` | Show side-by-side comparison view for modified items | False |
 | `--no-color` | Disable ANSI color codes in console output (global) | False |
@@ -338,7 +339,7 @@ Drill into individual data view resources. These commands let you inspect a sing
 | `--group-by-field-limit N` | Max items per section in --group-by-field output (0=unlimited) | 10 |
 | `--diff-output FILE` | Write the diff to `FILE`. Console and PR-comment output is saved as text. JSON, Markdown, HTML, and Excel reports are written to `FILE` instead of an auto-named file in `--output-dir`. Not supported for CSV, which writes several files. `--diff-output` is also ignored for `--format all`, and a warning names the folder. Console text saved to a file has no color codes. `--diff-output -` is rejected with exit 1 before any work and creates no file; use `--format json --output -` for stdout. For JSON, Markdown, HTML, and Excel reports, a hard-linked or non-regular destination (such as a folder) exits 1 with `ERROR: Cannot write --diff-output: ...`; a symlink is followed and the existing file mode is kept. `--diff-output` is ignored with a warning when `--output -` streams the report to stdout. | - |
 | `--format-pr-comment` | Output in GitHub/GitLab PR comment format | False |
-| `--auto-snapshot` | Automatically save snapshots during diff for audit trail | False |
+| `--auto-snapshot` | Automatically save snapshots during diff for audit trail. Prints a warning and saves nothing in SDR mode; use `--snapshot FILE` there | False |
 | `--auto-prune` | With `--auto-snapshot`, apply default retention (`--keep-last 20` + `--keep-since 30d`) only when both retention flags are omitted | False |
 | `--snapshot-dir DIR` | Directory for auto-saved snapshots | ./snapshots |
 | `--keep-last N` | Retention: keep only last N snapshots per data view (0=all) | 0 |
@@ -472,7 +473,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--git-init` | Initialize a new Git repository for snapshots | - |
-| `--git-commit` | Save snapshot and commit to Git after SDR generation | False |
+| `--git-commit` | Save snapshot and commit to Git after SDR generation. With several data views, makes one commit for each data view that was processed. Prints a warning and commits nothing with `--diff`, `--diff-snapshot`, `--compare-with-prev`, `--compare-snapshots`, `--snapshot`, `--quality-report` or `--inventory-summary`, or when the SDR goes to stdout | False |
 | `--git-push` | Push to remote repository after committing | False |
 | `--git-message MSG` | Custom commit message (auto-generated if not provided) | - |
 | `--git-dir DIR` | Directory for Git snapshots | ./sdr-snapshots |
@@ -481,10 +482,10 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--api-auto-tune` | Enable automatic API worker tuning based on response times | False |
-| `--api-min-workers N` | Minimum workers for auto-tuning | 1 |
-| `--api-max-workers N` | Maximum workers for auto-tuning | 10 |
-| `--circuit-breaker` | Enable circuit breaker pattern for API calls | False |
+| `--api-auto-tune` | Measure API response times and log a suggested number of API workers. The suggestion does not change the run; only the two limits below have an effect. See [PERFORMANCE.md](PERFORMANCE.md#api-worker-auto-tuning) | False |
+| `--api-min-workers N` | Minimum API workers for each data view, with `--api-auto-tune`. A value above 3 has no further effect | 1 |
+| `--api-max-workers N` | Maximum API workers for each data view, with `--api-auto-tune`. With 1 or 2, fewer requests run at the same time | 10 |
+| `--circuit-breaker` | Count failed API requests of one data view and reject new ones after repeated failures. It does not stop the requests of the other data views in a batch. See [PERFORMANCE.md](PERFORMANCE.md#circuit-breaker-pattern) | False |
 | `--circuit-failure-threshold N` | Consecutive failures before opening circuit | 5 |
 | `--circuit-timeout SECONDS` | Recovery timeout before retrying (OPEN → HALF_OPEN) | 30 |
 | `--shared-cache` | Share validation cache across batch workers (multiprocessing) | False |
@@ -497,7 +498,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | `--include-derived` | Include derived field inventory in output. Adds a "Derived Fields" sheet/section with complexity scores, functions used, and logic summaries. **SDR mode only** (not diff—see note below). | False |
 | `--include-calculated` | Include calculated metrics inventory in output. Adds a "Calculated Metrics" sheet/section with complexity scores, formula summaries, and metric references. Works in SDR and snapshot diff modes (same data view only—see note). | False |
 | `--inventory-only` | Output only inventory sheets (Segments, Derived Fields, Calculated Metrics). Skips standard SDR sheets (Metadata, Data Quality, DataView Details, Metrics, Dimensions). Requires at least one `--include-*` flag. SDR mode only. | False |
-| `--inventory-summary` | Display quick inventory statistics without generating full output files. Shows counts, complexity distribution, governance metadata, and high-complexity warnings. Requires at least one `--include-*` flag. Cannot be used with `--inventory-only`. With `--format json`, `--output PATH` writes the summary to that path and `--output -` prints it to stdout; `--output` takes one data view. With a non-JSON format, `--output FILE` prints a warning and writes nothing. Exits 1 if a data view cannot be summarized. | False |
+| `--inventory-summary` | Display quick inventory statistics without generating full output files. Shows counts, complexity distribution, governance metadata, and high-complexity warnings. Requires at least one `--include-*` flag. Cannot be used with `--inventory-only`. With `--format json`, `--output PATH` writes the summary to that path and `--output -` prints it to stdout; `--output` takes one data view. With a non-JSON format, `--output FILE` prints a warning and writes nothing. Exits 1 if a data view cannot be summarized or a requested inventory cannot be read. When several data views of one run have the same name, the JSON file names of the second and later ones contain the data view ID. | False |
 | `--include-all-inventory` | Enable all inventory options with smart mode detection. SDR mode enables `--include-segments`, `--include-calculated`, and `--include-derived`. Snapshot/diff modes (`--snapshot`, `--diff-snapshot`, `--compare-snapshots`, `--compare-with-prev`) enable only `--include-segments` and `--include-calculated`. | False |
 
 > **Sheet Ordering:** Inventory sheets appear at the end of the output. When multiple are enabled, they appear in the order specified on the command line. For example, `--include-calculated --include-segments` places Calculated Metrics before Segments.
@@ -743,6 +744,21 @@ Preset flag for running CJA SDR Generator from AI agents, scripts, and automatio
 > **Override behavior:** All three preset values (`--format json`, `--output -`, `--log-format json`) can be overridden by explicitly passing the corresponding flag. For example, `--list-dataviews --agent-mode --format csv` produces CSV on stdout with JSON logs.
 >
 > **Log stream:** With `--agent-mode`, structured JSON logs are written to stderr. Discovery, diff, org-report, and stats commands support machine-readable stdout according to their command-specific formats. Single-SDR generation streams JSON to stdout with the preset; an explicit `--output <file>` writes supported single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Batch generation and multi-file formats keep their artifacts under `--output-dir`.
+
+### Accepted Number Ranges
+
+A value outside the range of its option is a usage error and exits 2.
+
+| Option | Accepted values |
+|--------|-----------------|
+| `--api-min-workers`, `--api-max-workers` | 1 or more, and the minimum must not be above the maximum. The default maximum is 10, so give both options when the minimum is above 10 |
+| `--circuit-failure-threshold` | 1 or more |
+| `--circuit-timeout` | 0 or more. NaN and infinity are rejected. With 0, the next request tries again at once |
+| `--warn-threshold` | 0 or more. NaN and infinity are rejected. With 0, any change exceeds the threshold |
+| `--retry-base-delay`, `--retry-max-delay` | NaN and infinity are rejected. A negative base delay, or a maximum below the base, exits 1 |
+| `--group-by-field-limit`, `--keep-last`, `--watch-threshold`, `--memory-warning` | 0 or more. The option tables above give the meaning of 0 |
+| `--duplicate-threshold` | 0 or more. With 0, any pair exceeds the threshold |
+| `--similarity-max-dvs`, `--cache-max-age`, `--memory-limit` | 0 or more |
 
 ### Environment Variables
 
@@ -1569,6 +1585,8 @@ Publication requires write access to the destination directory. Existing regular
 
 - **Single mode**: `logs/SDR_Generation_[DataViewID]_[Timestamp].log`
 - **Batch mode**: `logs/SDR_Batch_Generation_[Timestamp].log`
+
+The files are UTF-8. When the tool cannot write to `logs/`, it prints a warning and logs to the console only.
 
 ## Expected Output
 

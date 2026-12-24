@@ -357,6 +357,7 @@ Every SDR report says what it collected, so an empty section is never confused w
 - An empty component section prints its coverage state instead of a generic "no data" message. HTML keeps empty sections instead of dropping them.
 - With `--skip-validation`, the Data Quality section says the audit was skipped and why.
 - With `--inventory-only`, the standard sections (including Coverage) are left out of Excel, CSV, Markdown, and HTML as before. JSON still carries `coverage`.
+- `--push-to-notion` publishes the Coverage section from the `coverage` object of the JSON file, if the file has one.
 - With `--fail-on-quality`, the Metadata section gains `Quality Gate Verdict` (`PASS`, `FAIL`, or `NOT_EVALUATED`) and `Quality Gate Threshold` rows.
 
 JSON output (default and `--json-typed`) gains two additive top-level keys after the existing ones. The schema version stays `cja-auto-sdr.sdr-typed/1`:
@@ -513,7 +514,8 @@ cja_auto_sdr dv_12345 --format notion --notion-create-database
 
 **Block layout:**
 - Metadata callout (data view name, ID, timestamp, version)
-- Data Quality callouts (one per issue, severity-coded; omitted if none)
+- Coverage table (see [Coverage and quality status](#coverage-and-quality-status); not with `--inventory-only`)
+- Data Quality callouts (one per issue, severity-coded; omitted if none). The affected items come last, and a text over the Notion limit of 2,000 characters ends with `…`
 - Heading + inline table for Metrics, Dimensions, Segments, Calculated Metrics, Derived Fields
 - Empty sections are omitted automatically
 - Footer paragraph with tool version
@@ -540,8 +542,8 @@ When `NOTION_DATABASE_ID` is set (or `--notion-database-id` is passed), every `-
 | Last Updated | Date | Timestamp of the most recent upsert |
 | Tool Version | Text | `cja-auto-sdr` version that wrote the row |
 | Captured At | Date | When the data was captured from the CJA API |
-| Currency | Text | Data view currency setting |
-| Timezone | Text | Data view timezone setting |
+| Currency | Text | Always empty. The tool does not read the currency setting of a data view |
+| Timezone | Text | Always empty. The tool does not read the timezone setting of a data view |
 | Metrics Count | Number | Total metrics in the data view |
 | Dimensions Count | Number | Total dimensions in the data view |
 | Segments Count | Number | Total segments scoped to the data view |
@@ -549,9 +551,13 @@ When `NOTION_DATABASE_ID` is set (or `--notion-database-id` is passed), every `-
 | Derived Fields Count | Number | Total derived fields in the data view |
 | Data Quality | Select | Worst data-quality severity as a status (`healthy`, `degraded`, `partial`, `unknown`) |
 
+> **Counts and Data Quality state only what the run measured.** Segments, Calculated Metrics and Derived Fields are counted only with `--include-segments`, `--include-calculated` and `--include-derived`. When a run did not request a component type, left it out (e.g., with `--metrics-only`), or could not fetch it, a new row has an empty count and an existing row keeps its older count. A count of 0 means that the run looked and found none. Data Quality is `unknown` when no quality audit ran, e.g., with `--skip-validation`, also on an existing row. `--push-to-notion` follows the same rules when the JSON file has a `coverage` object. For a file without it, the tool counts the sections in the file, so a section that is not there counts as 0.
+>
 > **`SDR Page` is a URL string, not a Notion relation.** The property holds `notion://pages/<id>` as plain text. This avoids permission constraints that would prevent cross-database relations in most Notion workspace configurations.
 >
 > **Registry file v1 → v2 migration:** `.notion_pages.json` previously stored a plain page ID string per data view. From v3.8.0 it stores `{"page_id": "...", "database_row_id": "..."}`. Legacy v1 entries are read transparently and rewritten to v2 format on the next sync — no manual migration is needed.
+>
+> **Changing the database:** the entry also stores the `data_source_id` of the database that holds the row. When you publish to another database, the tool looks for the data view's row there by Data View ID and creates it if there is none. The row in the old database does not change. An entry from an older release has no `data_source_id`, so the first publish looks the row up once.
 
 **Bootstrap workflow:**
 

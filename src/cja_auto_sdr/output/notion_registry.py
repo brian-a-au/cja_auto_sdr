@@ -10,6 +10,9 @@ read transparently and rewritten into the v2 ``{"page_id": ..., "database_row_id
 dict on the next ``store_*`` call. v3.7.0 callers that only set ``page_id``
 continue to work unchanged.
 
+A row ID is only valid in the database that holds the row, so an entry also records
+the ``data_source_id`` of that database. The key is absent in files of older releases.
+
 Concurrent batch workers calling ``store_page_id`` or ``store_database_row_id``
 against the same registry file are serialized via an exclusive cross-process
 lock on a sidecar ``.notion_pages.json.lock`` file.
@@ -18,21 +21,26 @@ lock on a sidecar ``.notion_pages.json.lock`` file.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from cja_auto_sdr.core.json_io import write_json_atomic_compatible
 
 REGISTRY_FILENAME = ".notion_pages.json"
 _LOCK_SUFFIX = ".lock"
+_CORRUPT_SUFFIX = ".corrupt"
+
+logger = logging.getLogger(__name__)
 
 
 class RegistryEntry(TypedDict):
     page_id: str | None
     database_row_id: str | None
     orphaned_page_ids: list[str]
+    data_source_id: NotRequired[str]  # the database that holds database_row_id
 
 
 def _default_entry() -> RegistryEntry:
@@ -98,24 +106,72 @@ def _coerce_entry(raw: object) -> RegistryEntry:
         return {"page_id": raw, "database_row_id": None, "orphaned_page_ids": []}
     if isinstance(raw, dict):
         orphans = raw.get("orphaned_page_ids")
-        return {
+        entry: RegistryEntry = {
             "page_id": raw.get("page_id"),
             "database_row_id": raw.get("database_row_id"),
             "orphaned_page_ids": [str(p) for p in orphans] if isinstance(orphans, list) else [],
         }
+        if raw.get("data_source_id"):
+            entry["data_source_id"] = raw["data_source_id"]
+        return entry
     return _default_entry()
 
 
+def _parse_registry(text: str) -> dict[str, RegistryEntry]:
+    """Parse registry text. Raises ValueError when it is not a JSON object."""
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a JSON object, found {type(data).__name__}")
+    return {str(k): _coerce_entry(v) for k, v in data.items()}
+
+
 def load_registry(path: Path) -> dict[str, RegistryEntry]:
+    """Read the registry for a lookup. A file that cannot be read counts as empty.
+
+    Do not save this result back: use ``_load_registry_for_store`` for that.
+    """
     if not os.path.exists(path):
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return _parse_registry(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValueError covers invalid JSON and invalid UTF-8
         return {}
-    if not isinstance(data, dict):
+
+
+def _load_registry_for_store(path: Path) -> dict[str, RegistryEntry]:
+    """Read the registry before it is changed and saved. Call it under the lock.
+
+    A damaged file is moved aside first, so that the save cannot destroy the IDs in
+    it. An ``OSError`` says nothing about the content, so it goes to the caller.
+    """
+    try:
+        return _parse_registry(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return {str(k): _coerce_entry(v) for k, v in data.items()}
+    except ValueError as exc:
+        backup = _move_damaged_registry_aside(path)
+        logger.warning(
+            "The Notion page registry %s is damaged (%s). It was moved to %s and a new registry was started. "
+            "The page and row IDs in the old file are not used until you repair it and put it back.",
+            path,
+            exc,
+            backup,
+        )
+        return {}
+
+
+def _move_damaged_registry_aside(path: Path) -> Path:
+    """Rename a damaged registry to a free ``.corrupt`` name and return that name."""
+    # Rename the real file, so that a symlink keeps pointing to the place of the registry.
+    source = path.resolve() if os.path.islink(path) else path
+    base = source.with_name(source.name + _CORRUPT_SUFFIX)
+    backup = base
+    number = 0
+    while os.path.lexists(backup):
+        number += 1
+        backup = base.with_name(f"{base.name}.{number}")
+    os.rename(source, backup)
+    return backup
 
 
 def save_registry(path: Path, registry: dict[str, RegistryEntry]) -> None:
@@ -144,31 +200,48 @@ def lookup_page_id(registry_path: Path, data_view_id: str) -> str | None:
     return _load_registry_locked(registry_path).get(data_view_id, {}).get("page_id")
 
 
-def lookup_database_row_id(registry_path: Path, data_view_id: str) -> str | None:
-    return _load_registry_locked(registry_path).get(data_view_id, {}).get("database_row_id")
+def lookup_database_row_id(
+    registry_path: Path,
+    data_view_id: str,
+    *,
+    data_source_id: str | None = None,
+) -> str | None:
+    """Return the stored row ID of this data view.
+
+    With *data_source_id*, a row ID that was stored for another data source, or
+    without one, is not returned: the row may belong to a different database.
+    """
+    entry = _load_registry_locked(registry_path).get(data_view_id, {})
+    if data_source_id is not None and entry.get("data_source_id") != data_source_id:
+        return None
+    return entry.get("database_row_id")
 
 
-def _store_field(registry_path: Path, data_view_id: str, field: str, value: str | None) -> None:
+def _store_fields(registry_path: Path, data_view_id: str, **fields: str | None) -> None:
     with _exclusive_registry_lock(registry_path):
-        registry = load_registry(registry_path)
+        registry = _load_registry_for_store(registry_path)
         entry: RegistryEntry = registry.get(data_view_id, _default_entry())
-        entry[field] = value  # type: ignore[literal-required]
+        entry.update(fields)  # type: ignore[typeddict-item]
+        if entry.get("data_source_id") is None:
+            entry.pop("data_source_id", None)
         registry[data_view_id] = entry
         save_registry(registry_path, registry)
 
 
 def store_page_id(registry_path: Path, data_view_id: str, page_id: str) -> None:
     """Atomically update the registry's page_id for this data view."""
-    _store_field(registry_path, data_view_id, "page_id", page_id)
+    _store_fields(registry_path, data_view_id, page_id=page_id)
 
 
 def store_database_row_id(
     registry_path: Path,
     data_view_id: str,
     database_row_id: str,
+    *,
+    data_source_id: str | None = None,
 ) -> None:
-    """Atomically update the registry's database_row_id for this data view."""
-    _store_field(registry_path, data_view_id, "database_row_id", database_row_id)
+    """Atomically update the registry's database_row_id, and the data source that holds the row."""
+    _store_fields(registry_path, data_view_id, database_row_id=database_row_id, data_source_id=data_source_id)
 
 
 def lookup_orphaned_page_ids(registry_path: Path, data_view_id: str) -> list[str]:
@@ -179,7 +252,7 @@ def lookup_orphaned_page_ids(registry_path: Path, data_view_id: str) -> list[str
 def add_orphaned_page_id(registry_path: Path, data_view_id: str, page_id: str) -> None:
     """Record a superseded detail page id so --notion-prune-orphans can archive it."""
     with _exclusive_registry_lock(registry_path):
-        registry = load_registry(registry_path)
+        registry = _load_registry_for_store(registry_path)
         entry: RegistryEntry = registry.get(data_view_id, _default_entry())
         orphans = list(entry.get("orphaned_page_ids") or [])
         if page_id not in orphans:

@@ -154,6 +154,42 @@ def test_second_signal_raises_keyboard_interrupt():
         watch_mod._restore_signal_handlers()
 
 
+def test_signal_at_any_line_of_the_sleep_does_not_hang():
+    """A signal can run the handler between any two lines, also inside library code that holds a lock."""
+    watch_mod._install_signal_handlers()
+    handler = signal.getsignal(signal.SIGTERM)
+    watch_mod._restore_signal_handlers()
+
+    def sleep_with_signal_at(line_number: int) -> None:
+        remaining = line_number
+
+        def trace(_frame, event, _arg):
+            nonlocal remaining
+            if event == "line":
+                remaining -= 1
+                if remaining == 0:
+                    sys.settrace(None)
+                    handler(signal.SIGTERM, None)
+            return trace
+
+        sys.settrace(trace)
+        try:
+            watch_mod._sleep_with_stop(3600)
+        finally:
+            sys.settrace(None)
+
+    # A flag of its own: after a failure, the cleanup of the shared one would hang too.
+    own_flag = patch.object(watch_mod, "_stop_requested", type(watch_mod._stop_requested)())
+    with own_flag, patch("cja_auto_sdr.cli.commands.watch.time.sleep"):
+        for line_number in range(1, 31):
+            watch_mod._stop_requested.clear()
+            sleeper = threading.Thread(target=sleep_with_signal_at, args=(line_number,), daemon=True)
+            sleeper.start()
+            sleeper.join(timeout=5)
+            assert not sleeper.is_alive(), f"the loop hangs when the signal arrives at line {line_number}"
+            assert watch_mod._stop_requested.is_set()
+
+
 @patch("cja_auto_sdr.cli.commands.watch._sleep_with_stop")
 @patch("cja_auto_sdr.cli.commands.watch.emit_diagnostic")
 @patch("cja_auto_sdr.cli.commands.watch.WatchCycleRunner")

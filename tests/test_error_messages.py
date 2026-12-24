@@ -75,7 +75,17 @@ class TestErrorMessageHelper:
         msg = ErrorMessageHelper.get_network_error_message(error, "getMetrics")
         assert "TimeoutError" in msg
         assert "timed out" in msg
-        assert "--retry-max-delay 60" in msg
+        assert "Wait longer between retries with --retry-max-delay 60" in msg
+
+    def test_retry_max_delay_is_not_called_a_timeout(self):
+        """--retry-max-delay caps the wait between retries; it is not a request timeout."""
+        messages = (
+            ErrorMessageHelper.get_http_error_message(504, "getMetrics"),
+            ErrorMessageHelper.get_network_error_message(TimeoutError("timed out"), "getMetrics"),
+        )
+        for msg in messages:
+            assert "Increase timeout" not in msg
+            assert "Wait longer between retries with --retry-max-delay 60" in msg
 
     def test_config_file_not_found_message(self):
         """Test config file not found error message"""

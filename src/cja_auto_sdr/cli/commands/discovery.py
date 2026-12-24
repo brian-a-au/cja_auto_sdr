@@ -147,6 +147,15 @@ def _to_searchable_text(value: Any) -> str:
         return str(value)
 
 
+def _searchable_values(value: Any) -> list[str]:
+    """Return the text of each value to match, so key names inside nested data do not match."""
+    if isinstance(value, dict):
+        return [text for nested in value.values() for text in _searchable_values(nested)]
+    if isinstance(value, (list, tuple)):
+        return [text for nested in value for text in _searchable_values(nested)]
+    return [_to_searchable_text(value)]
+
+
 # ---------------------------------------------------------------------------
 # Query / filter / sort helpers
 # ---------------------------------------------------------------------------
@@ -211,6 +220,22 @@ def _validate_discovery_query_inputs(
         raise DiscoveryArgumentError("--limit cannot be negative")
 
 
+def _warn_unknown_sort_field(sort_field: str, rows: list[dict[str, Any]], *, is_machine_readable: bool) -> None:
+    """Warn on stderr when no row has the field given with --sort."""
+    available_fields = list(dict.fromkeys(field for row in rows for field in row))
+    if not available_fields or sort_field in available_fields:
+        return
+    message = (
+        f"--sort field '{sort_field}' is not in this output, so the rows are not sorted. "
+        f"Available fields: {', '.join(available_fields)}"
+    )
+    if is_machine_readable:
+        # stderr holds only JSON in the machine-readable modes.
+        print(json.dumps({"warning": message, "warning_type": "unknown_sort_field"}), file=sys.stderr)
+        return
+    print(ConsoleColors.warning(f"Warning: {message}"), file=sys.stderr)
+
+
 def _apply_discovery_filters_and_sort(
     rows: list[dict[str, Any]],
     *,
@@ -220,8 +245,12 @@ def _apply_discovery_filters_and_sort(
     sort_expression: str | None = None,
     searchable_fields: list[str] | None = None,
     default_sort_field: str = "name",
+    is_machine_readable: bool = False,
 ) -> list[dict[str, Any]]:
-    """Apply filter/exclude/sort/limit to discovery rows."""
+    """Apply filter/exclude/sort/limit to discovery rows.
+
+    ``is_machine_readable`` only sets the form of the warning for an unknown sort field.
+    """
     if limit is not None and limit < 0:
         raise DiscoveryArgumentError("--limit cannot be negative")
 
@@ -232,10 +261,11 @@ def _apply_discovery_filters_and_sort(
     exclude_re = _compile_discovery_pattern(exclude_pattern, option_name="--exclude")
 
     # Match each field on its own so ^ and $ anchor to a value such as the name,
-    # not to a blob of every field joined together.
+    # not to a blob of every field joined together. A nested field is searched by its values.
     if filter_re or exclude_re:
         searchable_rows = [
-            (row, [_to_searchable_text(row.get(field, "")) for field in fields]) for row in filtered_rows
+            (row, [text for field in fields for text in _searchable_values(row.get(field, ""))])
+            for row in filtered_rows
         ]
         if filter_re:
             searchable_rows = [
@@ -256,6 +286,7 @@ def _apply_discovery_filters_and_sort(
             sort_field = sort_expr[1:]
         else:
             sort_field = sort_expr
+        _warn_unknown_sort_field(sort_field, rows, is_machine_readable=is_machine_readable)
 
     non_missing_values = [
         row.get(sort_field) for row in filtered_rows if not _is_missing_sort_value(row.get(sort_field))
@@ -684,6 +715,7 @@ def _build_component_list_fetcher(
             sort_expression=sort_expression,
             searchable_fields=searchable_fields,
             default_sort_field="name",
+            is_machine_readable=is_machine_readable,
         )
 
         if output_format == "json":
@@ -1228,6 +1260,7 @@ def _fetch_dataviews(
             sort_expression=sort_expression,
             searchable_fields=["id", "name", "owner"],
             default_sort_field="name",
+            is_machine_readable=is_machine_readable,
         )
 
         if output_format == "json":
@@ -1595,6 +1628,7 @@ def _fetch_connections(
                     sort_expression=sort_expression,
                     searchable_fields=["id", "name", "owner", "dataview_count"],
                     default_sort_field="id",
+                    is_machine_readable=is_machine_readable,
                 )
 
                 if output_format == "json":
@@ -1669,6 +1703,7 @@ def _fetch_connections(
             sort_expression=sort_expression,
             searchable_fields=["id", "name", "owner", "datasets"],
             default_sort_field="name",
+            is_machine_readable=is_machine_readable,
         )
 
         if output_format == "json":
@@ -1727,12 +1762,15 @@ def _fetch_datasets(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
+    quiet: bool = False,
 ) -> Callable:
-    """Return a fetch_and_format callback for list_datasets."""
+    """Return a fetch_and_format callback for list_datasets. ``quiet`` drops the progress lines."""
 
     def _inner(cja: Any, is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv
+
+        show_progress = not is_machine_readable and not quiet
 
         # Step 1: Fetch all connections and build lookup map
         include_connection_metadata = output_format == "json"
@@ -1795,7 +1833,7 @@ def _fetch_datasets(
                     break
 
         # Step 3: Build output records using parentDataGroupId
-        if not is_machine_readable:
+        if show_progress:
             print(f"Processing {len(available_dvs)} data view(s)...")
         display_data = []
         for i, dv in enumerate(available_dvs):
@@ -1804,7 +1842,7 @@ def _fetch_datasets(
             dv_id = _normalize_optional_text(dv.get("id"), default="N/A")
             dv_name = _normalize_optional_text(dv.get("name"), default="N/A")
 
-            if not is_machine_readable and sys.stdout.isatty():
+            if show_progress and sys.stdout.isatty():
                 print(f"  [{i + 1}/{len(available_dvs)}] {dv_name}...", end="\r")
 
             parent_conn_id = dv.get("parentDataGroupId")
@@ -1834,6 +1872,7 @@ def _fetch_datasets(
             sort_expression=sort_expression,
             searchable_fields=["id", "name", "connection", "datasets"],
             default_sort_field="name",
+            is_machine_readable=is_machine_readable,
         )
 
         # schemaInfo is supported by Adobe only on GET /connections/{id}, not
@@ -1874,7 +1913,7 @@ def _fetch_datasets(
                     _extract_dataset_info(dataset, include_connection_metadata=True) for dataset in merged_datasets
                 ]
 
-        if not is_machine_readable and sys.stdout.isatty():
+        if show_progress and sys.stdout.isatty():
             # Clear progress line with ANSI erase-line escape
             print("\033[2K", end="\r")
 

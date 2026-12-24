@@ -36,6 +36,9 @@ from cja_auto_sdr.generator import _build_processing_execution_policy, main
         ("all", True, False, False, False, False, False, set(), True, True, False, False),
         ("json", True, True, False, False, False, False, {"metrics", "dimensions"}, True, True, False, False),
         ("json", False, False, False, False, True, False, {"metrics", "dimensions"}, False, True, True, True),
+        # A quality report needs only the family that the component filter asks for.
+        ("json", False, False, True, False, True, False, {"metrics"}, False, True, True, True),
+        ("json", False, False, False, True, True, False, {"dimensions"}, False, True, True, True),
         ("json", False, False, False, False, True, True, {"metrics", "dimensions"}, False, True, True, False),
         # notion must emit embedded metadata so the Notion page gets real SDR metadata
         # (Data View Name, Data View ID, timestamp) rather than falling back to base_filename.

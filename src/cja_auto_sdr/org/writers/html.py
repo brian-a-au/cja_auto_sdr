@@ -75,6 +75,9 @@ def write_org_report_html(
 
     # Escape org_id for HTML output
     org_id_escaped = _html.escape(result.org_id)
+    sampled_note = (
+        f" | Sampled from {result.total_available_data_views} available data views" if result.is_sampled else ""
+    )
 
     # Calculate total aggregates (non-unique counts across all data views)
     total_components_aggregate = sum(dv.total_components for dv in result.data_view_summaries if dv.error is None)
@@ -183,7 +186,7 @@ def write_org_report_html(
 <body>
     <div class="container">
         <h1>Org-Wide Component Analysis Report</h1>
-        <p class="meta">Organization: {org_id_escaped} | Generated: {result.timestamp} | Duration: {result.duration:.2f}s</p>
+        <p class="meta">Organization: {org_id_escaped} | Generated: {result.timestamp} | Duration: {result.duration:.2f}s{sampled_note}</p>
 
         <div class="stats-grid">
             <div class="stat-card">

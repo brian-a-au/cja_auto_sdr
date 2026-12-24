@@ -411,7 +411,8 @@ def write_org_report_stats_only(
     print("=" * BANNER_WIDTH)
     print(f"ORG STATS: {result.org_id}")
     print("=" * BANNER_WIDTH)
-    print(f"Data Views: {result.successful_data_views} analyzed")
+    sampled_note = f" (sampled from {result.total_available_data_views})" if result.is_sampled else ""
+    print(f"Data Views: {result.successful_data_views} analyzed{sampled_note}")
     print(f"Fetch Failures: {result.failed_data_views}")
     print(f"Components: {result.total_unique_components} unique")
     print(f"  Metrics:    {result.total_unique_metrics}")

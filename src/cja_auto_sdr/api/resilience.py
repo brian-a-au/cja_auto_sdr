@@ -250,7 +250,7 @@ class ErrorMessageHelper:
                 "reason": "The request took too long to complete",
                 "suggestions": [
                     "The data view may be very large - this is normal",
-                    "Increase timeout with --retry-max-delay 60",
+                    "Wait longer between retries with --retry-max-delay 60",
                     "Try processing during off-peak hours",
                     "Consider using --skip-validation to reduce processing time",
                 ],
@@ -312,7 +312,7 @@ class ErrorMessageHelper:
                 "suggestions": [
                     "Your network connection may be slow or unstable",
                     "The data view may be very large (this is normal for large views)",
-                    "Increase timeout with --retry-max-delay 60",
+                    "Wait longer between retries with --retry-max-delay 60",
                     "Try processing during off-peak hours",
                     "Use --max-retries 5 to automatically retry",
                 ],

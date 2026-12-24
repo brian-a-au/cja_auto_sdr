@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
 from cja_auto_sdr.core.json_io import load_json_cached
 from cja_auto_sdr.org.models import (
     OrgReportTrending,
@@ -20,6 +21,7 @@ from cja_auto_sdr.org.snapshot_utils import (
     _org_report_snapshot_state,
     chronological_snapshot_sort_fields,
     coerce_snapshot_float,
+    coerce_snapshot_int,
     is_org_report_snapshot_payload,
     is_org_report_snapshot_root_dir,
     iter_org_report_snapshot_files,
@@ -176,6 +178,23 @@ def _successful_data_view_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
     return list(state.successful_data_views)
 
 
+def _snapshot_threshold_labels(data: dict[str, Any]) -> dict[str, str]:
+    """Return the thresholds that a snapshot was made with, as they apply to its counts."""
+    parameters = _mapping_dict(data.get("parameters", {}))
+    labels: dict[str, str] = {}
+    core_min_count = coerce_snapshot_int(parameters.get("core_min_count"))
+    core_threshold = coerce_snapshot_float(parameters.get("core_threshold"))
+    if core_min_count is not None:
+        # The absolute count replaces core_threshold.
+        labels["core"] = f"core_min_count={core_min_count}"
+    elif core_threshold is not None:
+        labels["core"] = f"core_threshold={core_threshold}"
+    overlap_threshold = coerce_snapshot_float(parameters.get("overlap_threshold"))
+    if overlap_threshold is not None:
+        labels["overlap"] = f"overlap_threshold={effective_governance_overlap_threshold(overlap_threshold)}"
+    return labels
+
+
 def _extract_snapshot_from_json(
     data: dict[str, Any],
     *,
@@ -291,6 +310,7 @@ def _extract_snapshot_from_json(
         has_data_view_ids=has_data_view_ids,
         complete_data_view_ids=state.data_view_assessment.ids_complete,
         complete_high_similarity_pairs=state.comparison_assessment.complete_high_similarity_pairs,
+        threshold_labels=_snapshot_threshold_labels(data),
     )
 
 

@@ -281,6 +281,13 @@ sdr-snapshots/
     └── segments.json             # When --include-segments used
 ```
 
+### Files That Stay From Earlier Runs
+
+The tool writes files into the snapshot directory and never removes any. Old files stay in two cases:
+
+- **The data view gets a new name.** The folder name contains the name of the data view, so the next run writes a new folder, e.g., `Production_Analytics_2_dv_12345/`. The old folder `Production_Analytics_dv_12345/` stays in the repository and gets no more updates. The commit shows the files as new, so `git diff` does not show what changed. To keep the history together, rename the folder before the next run and commit it: `git mv Production_Analytics_dv_12345 Production_Analytics_2_dv_12345`.
+- **A run leaves out an inventory flag.** After a run without `--include-calculated`, the old `calculated-metrics.json` stays as it was. The same is true for `--include-segments` and `segments.json`. The file `metadata.json` of that run does not mention the inventory. Use the same flags in every run, or delete the old file with `git rm`.
+
 ### Viewing Inventory Changes
 
 ```bash
@@ -538,10 +545,26 @@ This means the snapshot is identical to the previous one. The data view configur
 
 ### Combined with --diff
 
+A comparison does not commit anything. `--auto-snapshot` saves the snapshots of both data views to `--snapshot-dir`. To commit them to Git, run an SDR with `--git-commit` for each data view:
+
 ```bash
-# Compare data views and commit snapshots
-cja_auto_sdr --diff dv_prod dv_staging --auto-snapshot --git-commit
+# Compare data views and save snapshots
+cja_auto_sdr --diff dv_prod dv_staging --auto-snapshot
+
+# Commit a snapshot of each data view
+cja_auto_sdr dv_prod --git-commit
+cja_auto_sdr dv_staging --git-commit
 ```
+
+### Modes that ignore --git-commit
+
+`--git-commit` and `--git-push` have no effect in these modes. The tool prints a warning on stderr and commits nothing:
+
+- `--diff`, `--diff-snapshot`, `--compare-with-prev` and `--compare-snapshots`
+- `--snapshot`
+- `--quality-report`
+- `--inventory-summary`
+- an SDR of one data view that goes to stdout, e.g. with `--output -` or `--agent-mode`
 
 ### Combined with Batch Processing
 
@@ -549,6 +572,8 @@ cja_auto_sdr --diff dv_prod dv_staging --auto-snapshot --git-commit
 # Process multiple data views with Git commits
 cja_auto_sdr dv_1 dv_2 dv_3 --batch --git-commit
 ```
+
+The commits start when all data views are processed. The tool fetches each data view again and makes one commit for each, in the order of the command line. A data view that failed gets no commit. If a commit fails, the tool goes on with the next data view, and the run exits 1.
 
 ### Combined with Different Output Formats
 

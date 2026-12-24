@@ -212,6 +212,8 @@ cja_auto_sdr dv_12345 \
 cja_auto_sdr dv_12345 --include-all-inventory --inventory-summary
 ```
 
+If a requested inventory cannot be read, `--inventory-summary` prints an error, still shows the others, and exits 1. The JSON summary has the entry `inventory_statuses`, with `completed` or `failed` for each requested inventory.
+
 **Complexity Score Guidelines:**
 
 | Score | Level | Recommendation |

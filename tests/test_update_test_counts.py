@@ -55,7 +55,7 @@ def test_summarize_test_categories_rolls_up_primary_markers_and_ci_slices():
     assert summary["primary"]["smoke"].tests == 11
     assert summary["markers"]["slow"].tests == 13
     assert summary["ci_slices"]["test-unit"].tests == 3
-    assert summary["ci_slices"]["test-integration"].tests == 25
+    assert summary["ci_slices"]["test-integration"].tests == 36
     assert summary["ci_slices"]["smoke-test"].tests == 11
 
 
@@ -66,7 +66,7 @@ def test_render_category_summary_markdown_includes_ci_selectors():
 
     assert "### Test Category Breakdown" in markdown
     assert '`-m "unit and not slow"`' in markdown
-    assert '`-m "integration or e2e or slow"`' in markdown
+    assert '`-m "integration or e2e or slow or smoke"`' in markdown
     assert "| `slow` | 2 | 1 |" in markdown
     assert "`--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice" in markdown
 

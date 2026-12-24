@@ -385,6 +385,29 @@ class TestDataViewNameResolution:
         assert ids == ["dv_prod123"]
         assert name_map == {"Production Analytic": ["dv_prod123"]}
 
+    @pytest.mark.parametrize("match_mode", ["exact", "insensitive", "fuzzy"])
+    @patch("cja_auto_sdr.generator.cjapy")
+    def test_data_view_without_a_name_does_not_break_the_lookup(self, mock_cjapy, match_mode):
+        """On pandas 3 a null name in the listing becomes NaN, which is truthy and has no lower()."""
+        listing = pd.DataFrame(
+            [{"id": "dv_prod", "name": "Prod"}, {"id": "dv_noname", "name": float("nan")}, {"id": "dv_3", "name": "X"}]
+        )
+        mock_cjapy.CJA.return_value.getDataViews.return_value = listing
+        mock_cjapy.importConfigFile.return_value = None
+
+        ids, name_map, diagnostics = resolve_data_view_names(
+            ["Prod", "dv_noname"],
+            "config.json",
+            self.logger,
+            match_mode=match_mode,
+            include_diagnostics=True,
+        )
+
+        assert ids == ["dv_prod", "dv_noname"]
+        assert name_map == {"Prod": ["dv_prod"]}
+        assert diagnostics.error_type is None
+        assert diagnostics.resolved_name_by_id == {"dv_prod": "Prod"}
+
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_include_diagnostics_exposes_canonical_name_map(self, mock_cjapy):
         """Diagnostics should expose canonical names keyed by resolved data view ID."""
@@ -699,3 +722,23 @@ class TestUnresolvedNamesThroughMain:
         envelopes = [json.loads(line) for line in lines]
         assert envelopes[-1]["error_type"] == "not_found"
         assert envelopes[-1]["unresolved_data_view_inputs"] == ["Bogus Name"]
+
+    @pytest.mark.parametrize("argv", [["--agent-mode"], ["--format", "json"], ["--log-format", "json"]])
+    @patch("cja_auto_sdr.generator.resolve_data_view_names")
+    def test_api_failure_during_lookup_is_not_reported_as_not_found(
+        self, mock_resolve, argv, tmp_path, monkeypatch, capsys
+    ):
+        import json
+
+        message = "Failed to resolve data view names: 403 Forbidden"
+        mock_resolve.return_value = (
+            [],
+            {},
+            NameResolutionDiagnostics(error_type="connectivity_error", error_message=message),
+        )
+
+        code = self._run(["Prod", "dv_3", *argv], tmp_path, monkeypatch)
+
+        envelope = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+        assert code == 1
+        assert envelope == {"error": message, "error_type": "connectivity_error"}

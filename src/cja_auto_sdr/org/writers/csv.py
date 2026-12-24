@@ -72,6 +72,16 @@ _COMPONENT_CSV_COLUMNS = [
     "Data Views",
 ]
 
+# Files that are written only when the run has rows for them.
+_OPTIONAL_CSV_FILES = (
+    "org_report_governance_checks.csv",
+    "org_report_similarity.csv",
+    "org_report_recommendations.csv",
+    "org_report_trending.csv",
+    "org_report_trending_deltas.csv",
+    "org_report_trending_drift.csv",
+)
+
 
 def write_org_report_csv(
     result: OrgReportResult,
@@ -113,6 +123,10 @@ def write_org_report_csv(
 
     csv_dir.mkdir(parents=True, exist_ok=True)
 
+    # A rerun into the same folder must not leave an optional file of the earlier run.
+    for file_name in _OPTIONAL_CSV_FILES:
+        (csv_dir / file_name).unlink(missing_ok=True)
+
     if result.governance_checks:
         pd.DataFrame(_governance_check_rows(result.governance_checks)).to_csv(
             csv_dir / "org_report_governance_checks.csv", index=False
@@ -149,6 +163,8 @@ def write_org_report_csv(
             "Overlap Threshold (Configured)": result.parameters.overlap_threshold,
             "Overlap Threshold (Effective)": effective_overlap_threshold,
             "Analysis Duration (s)": round(result.duration, 2),
+            "Is Sampled": "Yes" if result.is_sampled else "No",
+            "Total Available Data Views": result.total_available_data_views,
         },
     ]
     summary_df = pd.DataFrame(summary_data)

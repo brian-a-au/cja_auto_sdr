@@ -215,6 +215,23 @@ class TestAddProfileInteractive:
         captured = capsys.readouterr()
         assert "Aborted" in captured.out
 
+    def test_eoferror_at_overwrite_prompt_aborts(self, tmp_path, capsys):
+        """No terminal at the overwrite prompt keeps the profile and gives no traceback."""
+        profile_dir = tmp_path / "orgs" / "existing"
+        profile_dir.mkdir(parents=True)
+        config_file = profile_dir / "config.json"
+        config_file.write_text("{}")
+
+        with (
+            patch("cja_auto_sdr.generator.get_profile_path", return_value=profile_dir),
+            patch("builtins.input", side_effect=EOFError),
+        ):
+            result = add_profile_interactive("existing")
+
+        assert result is False
+        assert "Aborted." in capsys.readouterr().out
+        assert config_file.read_text() == "{}"
+
     def test_getpass_warning_aborts(self, tmp_path, capsys):
         """GetPassWarning should cause graceful abort with guidance."""
         import getpass

@@ -63,6 +63,45 @@ def test_unavailable_duplicate_gate_names_reason_and_scope(settings, reason):
     assert not result.thresholds_exceeded
 
 
+def _failed_summaries():
+    return [
+        DataViewSummary(data_view_id=f"dv{i}", data_view_name=f"View {i}", error="API unavailable") for i in range(3)
+    ]
+
+
+def test_duplicate_gate_is_not_evaluated_when_every_data_view_failed():
+    result = _analyzer(OrgReportConfig(duplicate_threshold=0), _failed_summaries()).run_analysis()
+    check = result.governance_checks[0]
+    assert (check["status"], check["actual"], check["reason"]) == ("not_evaluated", None, "no_data_views")
+    assert not result.thresholds_exceeded
+
+
+@pytest.mark.parametrize(
+    ("summaries", "org_stats", "expected"),
+    [
+        (_failed_summaries(), False, False),
+        (_failed_summaries(), True, False),
+        (_summaries(failed=True), False, True),
+    ],
+)
+def test_run_fails_only_when_every_data_view_failed(summaries, org_stats, expected, tmp_path, capsys):
+    """The report is still written, so that the errors can be read."""
+    config = OrgReportConfig(org_stats_only=org_stats)
+    analyzer = _analyzer(config, summaries)
+    output = tmp_path / "report.json"
+    with (
+        patch.object(generator, "configure_cjapy", return_value=(True, "test", {"org_id": "test@AdobeOrg"})),
+        patch.object(generator, "cjapy"),
+        patch.object(generator, "OrgComponentAnalyzer", return_value=analyzer),
+    ):
+        outcome = generator.run_org_report("config.json", "json", str(output), str(tmp_path), config, quiet=True)
+    # The second value tells whether a governance threshold was exceeded.
+    assert outcome == (expected, False)
+    assert output.exists()
+    printed = "".join(capsys.readouterr())
+    assert ("None of the 3 data views could be fetched" in printed) is not expected
+
+
 def test_computed_empty_duplicate_gate_passes_and_isolated_boundary_is_inclusive():
     result = _analyzer(OrgReportConfig(duplicate_threshold=0, isolated_threshold=0.75), _summaries()).run_analysis()
     assert result.similarity_pairs == []

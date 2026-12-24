@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from cja_auto_sdr.cli.commands.watch import (
     _LoggingEmitter,
@@ -480,6 +481,42 @@ def test_run_watch_returns_1_when_credential_resolution_fails(mock_resolve, caps
     captured = capsys.readouterr()
     assert "ERROR: cred boom" in captured.err
     mock_resolve.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.ConnectionError("sign-in host unreachable"),
+        ValueError("invalid_client"),
+        KeyError("access_token"),
+    ],
+)
+def test_run_watch_prints_one_error_line_when_the_client_cannot_be_built(error, monkeypatch, capsys):
+    """A failed sign-in in cjapy.CJA() gives one ERROR line and exit 1, not a traceback."""
+    monkeypatch.delenv("CJA_AUTO_SDR_WATCH_TEST_MODE", raising=False)
+    args = SimpleNamespace(
+        watch_data_views=["dv_abc"], watch_interval="1h", watch_threshold=1, profile=None, config_file="config.json"
+    )
+
+    with (
+        patch("cja_auto_sdr.api.client.configure_cjapy", return_value=(True, "env", {})),
+        patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
+    ):
+        mock_cjapy.CJA.side_effect = error
+        assert run_watch(args) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    error_lines = [line for line in captured.err.splitlines() if line.startswith("ERROR:")]
+    assert error_lines == [f"ERROR: Failed to connect to CJA API: {error}"]
+    assert "Traceback" not in captured.err
+
+
+@patch("cja_auto_sdr.cli.commands.watch._resolve_cja_client", side_effect=KeyboardInterrupt)
+def test_run_watch_does_not_swallow_an_interrupt_during_sign_in(_mock_resolve):
+    args = SimpleNamespace(watch_data_views=["dv_abc"], watch_interval="1h", watch_threshold=1)
+    with pytest.raises(KeyboardInterrupt):
+        run_watch(args)
 
 
 @patch("cja_auto_sdr.cli.commands.watch._sleep_with_stop")

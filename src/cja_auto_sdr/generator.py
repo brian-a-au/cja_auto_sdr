@@ -550,6 +550,7 @@ def _push_to_notion_from_json(
     file-not-found, JSON parse errors, missing Notion config/dep, or Notion
     API failures (auth, rate-limit, etc.) with a friendly message.
     """
+    from cja_auto_sdr.output.sdr.coverage import COVERAGE_SHEET_NAME, coverage_frame_from_json
     from cja_auto_sdr.output.writers.notion import (
         NotionAPIError,
         NotionConfigurationError,
@@ -565,6 +566,8 @@ def _push_to_notion_from_json(
         payload = json.loads(json_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         _exit_error(f"--push-to-notion: invalid JSON in {json_file}: {exc}")
+    except UnicodeDecodeError as exc:
+        _exit_error(f"--push-to-notion: {json_file} is not a UTF-8 text file: {exc}")
     except OSError as exc:
         _exit_error(f"--push-to-notion: failed to read {json_file}: {exc}")
 
@@ -599,6 +602,9 @@ def _push_to_notion_from_json(
     for sheet_name, value, path in tables:
         if value:
             data_dict[sheet_name] = pd.DataFrame(_rows(value, path))
+    coverage_frame = coverage_frame_from_json(payload.get("coverage"))
+    if coverage_frame is not None:
+        data_dict[COVERAGE_SHEET_NAME] = coverage_frame
 
     effective_output_dir = output_dir or str(json_path.parent)
     base_filename = json_path.stem
@@ -616,6 +622,9 @@ def _push_to_notion_from_json(
         )
     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
         _exit_error(str(exc))
+    except OSError as exc:
+        # The page registry in the output folder could not be read or saved.
+        _exit_error(f"--push-to-notion: {exc}")
 
 
 def _normalize_output_format(raw_format: Any) -> str | None:
@@ -1103,7 +1112,11 @@ def _resolve_required_component_endpoints(
 ) -> frozenset[str]:
     """Resolve component endpoints that must fail-closed for this run."""
     if quality_report_only:
-        return STANDARD_COMPONENT_ENDPOINTS
+        # The report covers only the requested family, so only that family is required.
+        return _resolve_standard_component_requirements(
+            metrics_only=metrics_only,
+            dimensions_only=dimensions_only,
+        )
     if include_derived_inventory:
         # Derived inventory always depends on both component payloads.
         return STANDARD_COMPONENT_ENDPOINTS
@@ -2019,6 +2032,13 @@ def _validate_semantic_flag_relationships(
         _exit_error("--auto-prune requires --auto-snapshot or --prune-snapshots")
     if getattr(args, "fail_on_quality", None) and args.skip_validation:
         _exit_error("--fail-on-quality cannot be used with --skip-validation")
+    if (
+        getattr(args, "fail_on_quality", None)
+        and getattr(args, "inventory_only", False)
+        # --quality-report runs the validation itself.
+        and not getattr(args, "quality_report", None)
+    ):
+        _exit_error("--fail-on-quality cannot be used with --inventory-only, because no validation runs")
     if getattr(args, "quality_report", None) and args.skip_validation:
         _exit_error("--quality-report cannot be used with --skip-validation")
     if getattr(args, "quality_report", None) and non_sdr_mode:
@@ -3186,6 +3206,7 @@ def process_inventory_summary(
     inventory_order: list[str] | None = None,
     output_file: str | None = None,
     log_to_stderr: bool = False,
+    used_file_names: set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Process inventory summary mode - fetch inventory data and display statistics.
@@ -3205,6 +3226,7 @@ def process_inventory_summary(
         inventory_order: Order of inventory types as specified in CLI
         output_file: Exact JSON output path, or "-"/"stdout" to print the JSON
         log_to_stderr: Send log records to stderr (set under --agent-mode)
+        used_file_names: Record of the files that this run has written, see display_inventory_summary()
 
     Returns:
         Dictionary with summary statistics
@@ -3359,6 +3381,17 @@ def process_inventory_summary(
             recoverable_exceptions=RECOVERABLE_INVENTORY_SUMMARY_EXCEPTIONS,
         )
 
+    # A requested inventory that is None could not be read. The numbers of the others are still shown.
+    inventory_statuses = {
+        name: INVENTORY_STATUS_FAILED if inventory is None else INVENTORY_STATUS_COMPLETED
+        for name, requested, inventory in (
+            ("derived_fields", include_derived, derived_inventory),
+            ("calculated_metrics", include_calculated, calculated_inventory),
+            ("segments", include_segments, segments_inventory),
+        )
+        if requested
+    }
+
     # Display summary
     return display_inventory_summary(
         data_view_id=data_view_id,
@@ -3371,6 +3404,8 @@ def process_inventory_summary(
         quiet=quiet,
         inventory_order=inventory_order,
         output_file=output_file,
+        inventory_statuses=inventory_statuses,
+        used_file_names=used_file_names,
     )
 
 
@@ -4475,6 +4510,7 @@ def process_single_dataview(
                             force_new=notion_force_new,
                             database_id=notion_database_id,
                             create_database=notion_create_database,
+                            coverage=sdr_coverage,
                         )
                     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
                         # Must return a failed ProcessingResult here rather than calling
@@ -4545,25 +4581,27 @@ def process_single_dataview(
             if show_timings:
                 # Printed on request, so log at DEBUG to keep an INFO console from showing it twice.
                 logger.debug(perf_summary)
-                # Keep stdout clean when it carries the streamed JSON payload.
-                print(perf_summary, file=sys.stderr if stdout_json_output else sys.stdout)
+                # Keep stdout clean when it carries the streamed JSON payload, or when the
+                # logs go to stderr because the caller reads stdout.
+                timings_to_stderr = stdout_json_output or processing_config.log_to_stderr
+                print(perf_summary, file=sys.stderr if timings_to_stderr else sys.stdout)
             else:
                 logger.info(perf_summary)
 
             duration = time.perf_counter() - start_time
+
+            from cja_auto_sdr.output.csv_staging import csv_bundle_size
 
             # Calculate total file size
             total_size = 0
             for file_path in output_files:
                 try:
                     if os.path.isdir(file_path):
-                        # For CSV directories, sum all files
-                        for root, _dirs, files in os.walk(file_path):
-                            for f in files:
-                                total_size += os.path.getsize(os.path.join(root, f))
+                        # A CSV folder can still hold files of an earlier run, so count this bundle only.
+                        total_size += csv_bundle_size(file_path)
                     else:
                         total_size += os.path.getsize(file_path)
-                except OSError:
+                except (OSError, ValueError, KeyError):
                     # A file whose size cannot be read is left out of the total. The
                     # total size is only shown to the user and must not fail the run.
                     pass
@@ -4803,7 +4841,9 @@ def run_dry_run(
 
         # Test API with getDataViews call (with retry for transient errors)
         available_dvs = make_api_call_with_retry(
-            cja.getDataViews,
+            list_data_views,
+            cja,
+            logger,
             logger=logger,
             operation_name="getDataViews (dry-run)",
         )
@@ -4813,11 +4853,9 @@ def run_dry_run(
             print(f"  ✓ Found {dv_count} accessible data view(s)")
         elif available_dvs is None:
             print("  ⚠ API connection returned None - may be unstable")
-            available_dvs = []
         else:
             detail = _describe_unexpected_probe_payload(available_dvs)
             print(f"  ⚠ API connection returned unexpected payload ({detail})")
-            available_dvs = []
     except (KeyboardInterrupt, SystemExit):
         print()
         print(ConsoleColors.warning("Dry-run cancelled."))
@@ -4833,16 +4871,6 @@ def run_dry_run(
     # Step 3: Validate each data view
     print()
     print(f"[3/3] Validating {len(data_views)} data view(s)...")
-
-    # Build set of available data view IDs for quick lookup
-    available_ids = set()
-    if available_dvs is not None and (
-        (isinstance(available_dvs, pd.DataFrame) and not available_dvs.empty)
-        or (not isinstance(available_dvs, pd.DataFrame) and available_dvs)
-    ):
-        for dv in available_dvs:
-            if isinstance(dv, dict):
-                available_ids.add(dv.get("id", ""))
 
     valid_count = 0
     invalid_count = 0
@@ -5322,6 +5350,21 @@ def _emit_output_or_exit(data: str, output_file: str | None, is_stdout: bool) ->
         _exit_error(f"Failed to write output to '{output_file}': {e}")
 
 
+def _print_to_stdout(text: str) -> None:
+    """Print *text*, and exit 1 with no message when the reader has closed the pipe."""
+    try:
+        print(text)
+        # Without the flush, a short text would only fail when the interpreter exits.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader, e.g. ``head``, wants no more output. Point stdout at the null device,
+        # so that the text still in the buffer raises no second error at exit.
+        null_device = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null_device, sys.stdout.fileno())
+        os.close(null_device)
+        raise SystemExit(1) from None
+
+
 def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
     """Emit output data to a file, stdout pipe, or the console.
 
@@ -5365,14 +5408,14 @@ def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
                             launch_cmd,
                             stdin=subprocess.PIPE,
                         )
-                        proc.communicate(text.encode("utf-8"), timeout=300)
+                        # No timeout: the reader decides when to quit, and a killed pager
+                        # leaves the terminal without echo.
+                        proc.communicate(text.encode("utf-8"))
                         return
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
                     except OSError:
                         pass
-                    # pager unavailable or timed out — fall through to plain print
-        print(text)
+                    # pager unavailable — fall through to plain print
+        _print_to_stdout(text)
 
 
 # ==================== SHARED OUTPUT FORMATTERS ====================
@@ -6006,6 +6049,7 @@ def compare_org_reports(current: OrgReportResult, previous_path: str) -> OrgRepo
         current=current_snapshot,
     )
     comparison.warnings.extend(_org_baseline_threshold_warnings(current, prev_data))
+    comparison.warnings.extend(_org_baseline_scope_warnings(current, prev_data))
     return comparison
 
 
@@ -6032,6 +6076,52 @@ def _org_baseline_threshold_warnings(current: OrgReportResult, prev_data: Any) -
     return warnings
 
 
+def _org_baseline_scope_warnings(current: OrgReportResult, prev_data: Any) -> list[str]:
+    """Describe data view selections that differ between the baseline JSON and the current run."""
+    prev_params = prev_data.get("parameters") if isinstance(prev_data, dict) else None
+    if not isinstance(prev_params, dict):
+        return []
+    prev_summary = prev_data.get("summary")
+    prev_summary = prev_summary if isinstance(prev_summary, dict) else {}
+    # A limit at or above the number of available data views did not change the scope.
+    prev_total, prev_available = (prev_summary.get(key) for key in ("data_views_total", "total_available_data_views"))
+    prev_limit_cut = not (
+        isinstance(prev_total, int) and isinstance(prev_available, int) and prev_total >= prev_available
+    )
+    limit_cut = (bool(prev_params.get("limit")) and prev_limit_cut) or (
+        bool(current.parameters.limit) and current.total_data_views < current.total_available_data_views
+    )
+    warnings: list[str] = []
+    for key in ("filter_pattern", "exclude_pattern", "limit"):
+        if key not in prev_params or (key == "limit" and not limit_cut):
+            continue
+        before = prev_params[key] or None
+        after = getattr(current.parameters, key, None) or None
+        if before != after:
+            warnings.append(
+                f"Baseline used {key}={before} but this run uses {key}={after}; "
+                "data views and components can be listed as added or removed only because the scope differs."
+            )
+    return warnings
+
+
+def _org_report_trending_threshold_note(trending: OrgReportTrending) -> str | None:
+    """Return a warning when the snapshots of the trending window used different thresholds."""
+    differing: list[str] = []
+    for key in ("core", "overlap"):
+        labels = dict.fromkeys(
+            snapshot.threshold_labels[key] for snapshot in trending.snapshots if key in snapshot.threshold_labels
+        )
+        if len(labels) > 1:
+            differing.extend(labels)
+    if not differing:
+        return None
+    return (
+        f"Warning: The snapshots in the trending window used different thresholds ({', '.join(differing)}). "
+        "Core counts, high-similarity pairs and drift scores can change although no data view changed."
+    )
+
+
 def _org_report_history_exclusion_note(
     history_exclusion_reason: str | None,
     *,
@@ -6044,6 +6134,10 @@ def _org_report_history_exclusion_note(
         base_note = (
             "Note: Org reports scoped with --filter, --exclude, or --limit are excluded from persistent "
             "trending history."
+        )
+    elif history_exclusion_reason == "incomplete_data_views":
+        base_note = (
+            "Note: Org reports with failed or incomplete data views are excluded from persistent trending history."
         )
     else:
         base_note = "Note: Org reports without full similarity analysis are excluded from persistent trending history."
@@ -6168,6 +6262,9 @@ def _build_org_report_trending_window(
                     "Note: Fewer than 2 org-report snapshots found in persistent cache — trending skipped."
                 ),
             )
+        threshold_note = _org_report_trending_threshold_note(trending) if trending is not None else None
+        if threshold_note is not None:
+            status_print(ConsoleColors.warning(threshold_note))
 
     if saved_snapshot_path is not None:
         preserved_snapshot_paths = _org_report_trending_preserved_snapshot_paths(
@@ -6378,11 +6475,12 @@ def run_org_report(
 
         cja = cjapy.CJA()
 
-        # Create cache if caching enabled
+        # Create cache if caching enabled. --refresh-cache alone needs it too, to clear it;
+        # the analyzer reads and writes entries only with use_cache.
         cache = None
-        if org_config.use_cache:
+        if org_config.use_cache or org_config.clear_cache:
             cache = OrgReportCache()
-            if not quiet:
+            if org_config.use_cache and not quiet:
                 stats = cache.get_stats()
                 if stats["entries"] > 0:
                     _status_print(f"Cache: {stats['entries']} entries available")
@@ -6405,6 +6503,13 @@ def run_org_report(
         if result.total_data_views == 0:
             _status_print(ConsoleColors.warning("No data views found matching criteria"))
             return False, False
+
+        # The report is still written, because it holds the error of each data view.
+        every_fetch_failed = result.successful_data_views == 0
+        if every_fetch_failed:
+            _status_print(
+                ConsoleColors.error(f"ERROR: None of the {result.total_data_views} data views could be fetched")
+            )
 
         # Handle org-report comparison (Feature 4). A requested comparison that
         # cannot run still writes the report, then fails the run (exit 1).
@@ -6482,7 +6587,9 @@ def run_org_report(
                         _status_print(f"JSON saved to: {file_path}")
             append_github_step_summary(build_org_step_summary(result), logger)
             _populate_org_report_advisory_rollup(runtime_details, result, trending)
-            return not (governance_evaluation_failed or comparison_failed), result.thresholds_exceeded
+            return not (
+                governance_evaluation_failed or comparison_failed or every_fetch_failed
+            ), result.thresholds_exceeded
 
         # Handle format aliases (reports, data, ci)
         if output_format in FORMAT_ALIASES:
@@ -6604,7 +6711,7 @@ def run_org_report(
 
         append_github_step_summary(build_org_step_summary(result), logger)
         _populate_org_report_advisory_rollup(runtime_details, result, trending)
-        return not (governance_evaluation_failed or comparison_failed), result.thresholds_exceeded
+        return not (governance_evaluation_failed or comparison_failed or every_fetch_failed), result.thresholds_exceeded
 
     except ConcurrentOrgReportError as e:
         _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))
@@ -7094,6 +7201,49 @@ def _warn_sdr_mode_ignored_filter_limit(args: argparse.Namespace) -> None:
     print(
         ConsoleColors.warning(
             "Warning: --filter/--limit have no effect in SDR mode; they apply to --org-report and discovery commands."
+        ),
+        file=sys.stderr,
+    )
+
+
+def _warn_sdr_mode_ignored_auto_snapshot(args: argparse.Namespace) -> None:
+    """Warn when --auto-snapshot is given to SDR generation, which saves no snapshot."""
+    if not getattr(args, "auto_snapshot", False):
+        return
+    print(
+        ConsoleColors.warning(
+            "Warning: --auto-snapshot has no effect in SDR mode; it applies to --diff, --diff-snapshot and "
+            "--compare-with-prev. Use --snapshot FILE to save a snapshot."
+        ),
+        file=sys.stderr,
+    )
+
+
+def _git_commit_ignored_scope(args: argparse.Namespace, inferred_mode: RunMode) -> str | None:
+    """Return the mode, as text for a warning, when it never runs the --git-commit step."""
+    if inferred_mode == RunMode.SDR:
+        return "with --quality-report" if getattr(args, "quality_report", None) else None
+    if inferred_mode == RunMode.DIFF_SNAPSHOT:
+        return "with --compare-with-prev" if getattr(args, "compare_with_prev", False) else "with --diff-snapshot"
+    if inferred_mode in (RunMode.DIFF, RunMode.COMPARE_SNAPSHOTS, RunMode.SNAPSHOT, RunMode.INVENTORY_SUMMARY):
+        return f"with --{inferred_mode.value.replace('_', '-')}"
+    return None
+
+
+def _warn_git_commit_ignored(args: argparse.Namespace, *, scope: str | None) -> None:
+    """Warn when --git-commit or --git-push is given to a mode that never commits."""
+    flags = [
+        flag
+        for flag, dest in (("--git-commit", "git_commit"), ("--git-push", "git_push"))
+        if getattr(args, dest, False)
+    ]
+    if scope is None or not flags:
+        return
+    verb = "has" if len(flags) == 1 else "have"
+    print(
+        ConsoleColors.warning(
+            f"Warning: {' and '.join(flags)} {verb} no effect {scope}; nothing is committed to Git. "
+            "To commit a snapshot, generate the SDR to a file."
         ),
         file=sys.stderr,
     )
@@ -7749,7 +7899,20 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     if args.retry_base_delay < 0:
         _exit_error("--retry-base-delay cannot be negative")
     if args.retry_max_delay < args.retry_base_delay:
-        _exit_error("--retry-max-delay must be >= --retry-base-delay")
+        # Each option takes its default from a variable, so the user may have given no flag at all.
+        from_environment = [
+            f"{variable}={os.environ[variable]}"
+            for option, variable, value in (
+                ("--retry-base-delay", "RETRY_BASE_DELAY", args.retry_base_delay),
+                ("--retry-max-delay", "RETRY_MAX_DELAY", args.retry_max_delay),
+            )
+            if _safe_env_number(variable, float("nan"), float) == value and not _cli_option_specified(option)
+        ]
+        origin = f" From the environment: {', '.join(from_environment)}" if from_environment else ""
+        _exit_error(
+            "--retry-max-delay must be >= --retry-base-delay "
+            f"({args.retry_max_delay} is less than {args.retry_base_delay}).{origin}"
+        )
 
     # Track whether retention flags were explicitly provided so auto-prune
     # defaults don't override intentional values like --keep-last 0.
@@ -8180,6 +8343,8 @@ def _main_impl(run_state: dict[str, Any] | None = None):
                 enabled.append("--include-derived")
             print(ConsoleColors.info(f"--include-all-inventory enabled: {', '.join(enabled)}"))
 
+    _warn_git_commit_ignored(args, scope=_git_commit_ignored_scope(args, inferred_mode))
+
     data_view_inputs = _dispatch_snapshot_cli_modes(
         args,
         data_view_inputs=data_view_inputs,
@@ -8213,6 +8378,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         sys.exit(1)
 
     _warn_sdr_mode_ignored_filter_limit(args)
+    _warn_sdr_mode_ignored_auto_snapshot(args)
 
     # Resolve data view names to IDs
     # Create a temporary logger for name resolution
@@ -8266,6 +8432,15 @@ def _main_impl(run_state: dict[str, Any] | None = None):
             is_machine_readable=_stderr_errors_as_json(args),
             error_type="configuration_error",
             human_to_stderr=True,
+        )
+        sys.exit(1)
+
+    if not data_views and resolution_diagnostics.error_type == "connectivity_error" and _stderr_errors_as_json(args):
+        # The lookup itself failed, so nothing is known about the names.
+        _emit_discovery_error(
+            resolution_diagnostics.error_message or "Failed to resolve data view names",
+            is_machine_readable=True,
+            error_type="connectivity_error",
         )
         sys.exit(1)
 

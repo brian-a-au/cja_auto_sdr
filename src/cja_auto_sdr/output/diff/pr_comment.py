@@ -103,6 +103,9 @@ def write_diff_pr_comment_output(
     # Natural language summary
     lines.append(f"**Summary:** {summary.natural_language_summary}")
     lines.append("")
+    if summary.metadata_summary_line:
+        lines.append(summary.metadata_summary_line)
+        lines.append("")
 
     # Collapsible details
     for title, inventory_diffs in (

@@ -47,8 +47,8 @@ A **Solution Design Reference** is the essential documentation that bridges your
 | **Reliability** | Automatic Retry | Exponential backoff with jitter for transient network failures |
 | | Continue-on-Error | Batch processing continues even if individual Data Views fail |
 | | Pre-flight Validation | Validates config and connectivity before processing |
-| | Circuit Breaker | Prevent cascading failures with automatic recovery |
-| | API Auto-Tuning | Dynamic worker adjustment based on response times |
+| | Circuit Breaker | Count failed API requests of one data view and reject new ones after repeated failures |
+| | API Auto-Tuning | Log a suggested number of API workers, and limit the API requests of one data view that run at the same time |
 | | Shared Validation Cache | Cross-process cache sharing for batch operations |
 | **Comparison** | Data View Diff | Compare two Data Views to identify added, removed, and modified components |
 | | Snapshot Support | Save and compare against baseline snapshots for change tracking |
@@ -500,7 +500,7 @@ cja_auto_sdr/
 │   └── ...                    # Additional guides
 ├── examples/                  # Automation and GitHub Actions examples
 ├── scripts/                   # Utility scripts
-├── tests/                     # Test suite (10,457+ tests)
+├── tests/                     # Test suite (10,814+ tests)
 │   ├── category_rules.py      # File-based test-category rules
 │   ├── conftest.py            # Pytest fixtures and auto-marking
 │   ├── README.md              # Test inventory and execution guide
