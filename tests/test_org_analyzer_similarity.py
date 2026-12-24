@@ -2,7 +2,9 @@
 
 import logging
 import operator
+import random
 from copy import deepcopy
+from itertools import combinations
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -145,27 +147,56 @@ def test_similarity_only_does_not_materialize_rejected_distances(monkeypatch):
         pytest.fail("similarity-only analysis retained the full pairwise dictionary")
 
     monkeypatch.setattr(analyzer, "_compute_pairwise_jaccard", unexpected_materialization)
-    intersections = []
+    computed_pairs = []
+    set_intersections = []
     prepare_inputs = analyzer._prepare_jaccard_inputs
+    iter_pairs = analyzer._iter_pairwise_jaccard
 
     class CountedSet(set):
         def __and__(self, other):
-            intersections.append(1)
+            set_intersections.append(1)
             return super().__and__(other)
 
     def counted_inputs(values):
         valid, sets = prepare_inputs(values)
         return valid, [CountedSet(value) for value in sets]
 
-    monkeypatch.setattr(analyzer, "_prepare_jaccard_inputs", counted_inputs)
-    assert analyzer._compute_similarity_matrix(summaries) == []
-    assert len(intersections) == 40 * 39 // 2
+    def counted_pairs(sets):
+        for pair in iter_pairs(sets):
+            computed_pairs.append(pair[0])
+            yield pair
 
-    intersections.clear()
+    monkeypatch.setattr(analyzer, "_prepare_jaccard_inputs", counted_inputs)
+    monkeypatch.setattr(analyzer, "_iter_pairwise_jaccard", counted_pairs)
+    every_pair_once = list(combinations(range(40), 2))
+    assert analyzer._compute_similarity_matrix(summaries) == []
+    assert computed_pairs == every_pair_once
+    assert set_intersections == []
+
+    computed_pairs.clear()
     accepted = analyzer._compute_similarity_matrix([_dv(str(i), ["shared"], []) for i in range(40)])
     assert len(accepted) == 40 * 39 // 2
     assert all(pair.shared_count == pair.union_count == 1 for pair in accepted)
-    assert len(intersections) == 40 * 39 // 2
+    assert computed_pairs == every_pair_once
+    # The count comes with the pair, so an accepted pair is not intersected a second time.
+    assert set_intersections == []
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_pairwise_bit_masks_match_plain_set_intersection(seed):
+    rng = random.Random(seed)
+    pool = [f"variables/evar{i}" for i in range(rng.choice([1, 7, 8, 9, 64, 500]))]
+    sets = [set(rng.sample(pool, rng.randint(0, len(pool)))) for _ in range(25)]
+    sets += [set(), set(), set(pool), set(pool), {"metrics/only_here"}]
+    rng.shuffle(sets)
+
+    expected = []
+    for (i, left), (j, right) in combinations(enumerate(sets), 2):
+        shared = len(left & right)
+        union = len(left | right)
+        expected.append(((i, j), shared / union if union else 0.0, shared, union))
+
+    assert list(OrgComponentAnalyzer._iter_pairwise_jaccard(sets)) == expected
 
 
 @pytest.mark.parametrize("threshold", [0.9, 0.95, 1.0])

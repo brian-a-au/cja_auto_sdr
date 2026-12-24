@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--trending-window` warns when the snapshots used different thresholds:** another `--core-threshold`, `--core-min-count` or `--overlap-threshold` changes the core counts, the high-similarity pairs and the drift scores, although no data view changed. The run now prints one warning with the values. The scores do not change.
 - **`--compare-org-report` warns when the scope differs:** with another `--filter`, `--exclude` or `--limit` than in the baseline, data views and components are listed as added or removed although they are only out of scope. The comparison now prints a warning, as it does for different thresholds. The comparison itself does not change.
+- **The similarity analysis of the org report is faster:** it now counts the shared components of two data views with integer bit masks instead of a new set for each pair. In a synthetic test with 1,300 components per data view, 250 data views took 0.06 s instead of 1.15 s, and 500 took 0.14 s instead of 4.5 s. The results are the same. See [`docs/performance/pairwise-bit-masks.md`](docs/performance/pairwise-bit-masks.md).
 
 ## [3.17.0] - 2026-12-22
 

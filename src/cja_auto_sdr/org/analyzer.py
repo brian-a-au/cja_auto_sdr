@@ -1307,14 +1307,27 @@ class OrgComponentAnalyzer:
     def _iter_pairwise_jaccard(
         component_sets: list[set[str]],
     ) -> Iterator[tuple[tuple[int, int], float, int, int]]:
-        """Yield exact scores in input pair order without retaining rejected distances."""
-        for i in range(len(component_sets)):
-            set_i = component_sets[i]
-            len_i = len(set_i)
-            for j in range(i + 1, len(component_sets)):
-                set_j = component_sets[j]
-                intersection = len(set_i & set_j)
-                union = len_i + len(set_j) - intersection  # no `set_i | set_j` allocation
+        """Yield exact scores in input pair order without retaining rejected distances.
+
+        Each component gets one bit position, and each view becomes one integer.
+        The number of shared components is then the bit count of ``a & b``.
+        """
+        positions: dict[str, int] = {}
+        masks: list[int] = []
+        for component_ids in component_sets:
+            bits = bytearray((len(positions) + len(component_ids)) // 8 + 1)
+            for component_id in component_ids:
+                position = positions.setdefault(component_id, len(positions))
+                bits[position >> 3] |= 1 << (position & 7)
+            masks.append(int.from_bytes(bits, "little"))
+        sizes = [len(component_ids) for component_ids in component_sets]
+
+        for i in range(len(masks)):
+            mask_i = masks[i]
+            size_i = sizes[i]
+            for j in range(i + 1, len(masks)):
+                intersection = (mask_i & masks[j]).bit_count()
+                union = size_i + sizes[j] - intersection
                 yield (i, j), intersection / union if union > 0 else 0.0, intersection, union
 
     def _compute_similarity_matrix(
