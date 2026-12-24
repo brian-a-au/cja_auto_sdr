@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The log file is always UTF-8:** on a system with another default encoding, e.g. Windows with Python 3.14 or earlier, log lines with a check mark or a name in another script were missing from the file, and a traceback was printed for each one.
 - **`--profile-add` for a profile that exists no longer ends in a traceback without a terminal:** it prints `Aborted.`, keeps the profile and exits 1.
 - **The help for timeouts no longer calls `--retry-max-delay` a timeout:** the option limits the wait between two tries. The tool has no option for a request timeout.
+- **A data view without a name no longer breaks every lookup by name:** with pandas 3, one such data view in the organization made `cja_auto_sdr "My Data View"`, `--stats` and the `--list-*` commands that take a name fail with `'float' object has no attribute 'lower'`.
 
 ## [3.17.0] - 2026-12-22
 

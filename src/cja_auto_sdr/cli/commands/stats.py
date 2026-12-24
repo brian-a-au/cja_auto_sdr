@@ -149,7 +149,8 @@ def resolve_data_view_names(
             if isinstance(dv, dict):
                 dv_id = dv.get("id")
                 dv_name = dv.get("name")
-                if dv_id and dv_name:
+                # On pandas 3 a null name arrives as NaN, which is truthy but is not text.
+                if dv_id and dv_name and isinstance(dv_name, str):
                     id_to_name_lookup[dv_id] = dv_name
                     name_to_id_lookup.setdefault(dv_name, []).append(dv_id)
                     name_to_id_lookup_ci.setdefault(dv_name.lower(), []).append(dv_id)
