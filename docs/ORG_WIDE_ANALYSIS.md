@@ -426,7 +426,12 @@ Multi-sheet workbook with:
 - **Core Components** - Components in 50%+ of data views
 - **Isolated by DV** - Isolated component counts per data view
 - **Similarity** - High-overlap pairs
+- **Drift Details** - One row per component that only one data view of a pair has (with `--include-drift`)
 - **Recommendations** - Actionable governance items
+
+An Excel sheet holds 1,048,576 rows. When `Drift Details` needs more, the last row says how many rows were left out, and
+the run prints the same text as a warning. The JSON output has all of them, and the `Similarity` sheet still has the full
+counts for each pair.
 
 ### Markdown
 

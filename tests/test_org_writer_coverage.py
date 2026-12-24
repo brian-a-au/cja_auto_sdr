@@ -1467,6 +1467,51 @@ class TestWriteOrgReportExcel:
         returned = write_org_report_excel(result, out_path, str(tmp_path), logger)
         assert Path(returned).exists()
 
+    @pytest.mark.parametrize(("limit", "left_out"), [(6, 0), (5, 2), (4, 3)])
+    def test_excel_drift_details_stop_at_the_sheet_limit(self, tmp_path, caplog, limit, left_out):
+        """Excel holds a fixed number of rows, so the rows above the limit are counted, not written."""
+        result = _make_org_result(config_overrides={"include_drift": True})
+        first, second = result.similarity_pairs
+        first.only_in_dv1, first.only_in_dv2 = ["a1", "a2"], ["b1"]
+        second.only_in_dv1, second.only_in_dv2 = ["c1"], ["d1", "d2"]
+        out_path = tmp_path / "drift.xlsx"
+
+        with (
+            patch("cja_auto_sdr.org.writers.excel._MAX_SHEET_DATA_ROWS", limit),
+            caplog.at_level(logging.WARNING),
+        ):
+            write_org_report_excel(result, out_path, str(tmp_path), logging.getLogger("test_excel_drift_limit"))
+
+        rows = pd.read_excel(out_path, sheet_name="Drift Details", keep_default_na=False)
+        all_ids = ["a1", "a2", "b1", "c1", "d1", "d2"]
+        assert len(rows) <= limit
+        assert [value for value in rows["Component ID"] if value] == all_ids[: len(all_ids) - left_out]
+        if left_out:
+            note = rows.iloc[-1]["DV1 ID"]
+            assert note.startswith(f"{left_out} more rows")
+            assert "JSON" in note
+            assert note in caplog.text
+        else:
+            assert caplog.text == ""
+        # The counts for each pair stay complete.
+        assert list(pd.read_excel(out_path, sheet_name="Similarity")["Drift Total"]) == [3, 3]
+
+    def test_excel_percent_columns_have_a_percent_format(self, tmp_path):
+        from openpyxl import load_workbook
+
+        result = _make_org_result()
+        out_path = tmp_path / "percent.xlsx"
+        write_org_report_excel(result, out_path, str(tmp_path), logging.getLogger("test_excel_percent"))
+
+        workbook = load_workbook(out_path)
+        for sheet, column, value in (("Core Components", "E", 1), ("Similarity", "E", 0.92)):
+            assert workbook[sheet][f"{column}1"].value in ("Coverage %", "Similarity %")
+            cell = workbook[sheet][f"{column}2"]
+            assert (cell.value, cell.number_format) == (value, "0.0%")
+        # The columns beside them keep plain numbers.
+        assert workbook["Core Components"]["D2"].number_format == "General"
+        assert workbook["Similarity"]["F2"].number_format == "General"
+
     def test_excel_with_metadata(self, tmp_path):
         result = _make_org_result(config_overrides={"include_metadata": True})
         logger = logging.getLogger("test_excel_meta")
