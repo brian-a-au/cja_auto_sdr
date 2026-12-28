@@ -13,9 +13,13 @@ import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
+import pandas as pd
 import pytest
+from pandas.io.formats.excel import ExcelFormatter
 
+from cja_auto_sdr.org.writers import excel as excel_writer
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
@@ -390,3 +394,32 @@ def test_a_filter_sees_the_values_and_not_the_keys(mode, tmp_path):
         assert found and all(value in json.dumps(row, ensure_ascii=False) for row in found), (
             f"--filter '^{value}$' does not find the row with this value in {key}. Match each value on its own."
         )
+
+
+# ---------------------------------------------------------------------------
+# The number of rows in a sheet
+# ---------------------------------------------------------------------------
+
+
+def test_a_table_that_is_longer_than_a_sheet_ends_with_a_note(tmp_path):
+    """A table of pairs grows with the square of the data views. pandas refuses it, and the whole report is lost.
+
+    The limit is the number of components here, so that only a table that grows faster can reach it.
+    """
+    org = _large_org(6)
+    components = {row["id"] for table in (org.metrics, org.dimensions) for rows in table.values() for row in rows}
+    limit = len(components)
+    patches = [
+        lambda: patch.object(ExcelFormatter, "max_rows", limit + 1),  # The first row is the header.
+        lambda: patch.object(excel_writer, "_MAX_SHEET_DATA_ROWS", limit),
+    ]
+    argv = ("--org-report", "--include-drift", "--overlap-threshold", "0.1", "--format", "excel", "--output-dir", "out")
+    result = run_cli(argv, Workspace.create(tmp_path), org=org, patches=patches)
+    assert result.exit_code == 0, (
+        "A sheet has more rows than Excel allows. Cut the table at the limit and write how many rows are left out.\n"
+        + result.describe()
+    )
+    book = next(path for name, path in result.written.items() if name.endswith(".xlsx"))
+    pairs = pd.read_excel(book, sheet_name="Drift Details")
+    assert len(pairs) == limit, "The sample has too few pairs, so this test checks nothing."
+    assert "more rows" in str(pairs.iloc[-1, 0]), "The table is cut, and its last row does not say so."

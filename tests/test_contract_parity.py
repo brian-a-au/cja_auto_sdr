@@ -197,6 +197,58 @@ def test_every_list_of_changes_obeys_show_only(name):
         assert shown == {kind}, f"--show-only {kind.value} leaves {shown} in {name}. Filter the list in the comparator."
 
 
+def _one_kind(name: str, *, changed: bool) -> tuple[DiffResult, int]:
+    """A diff in which only the items of the list *name* can change. An inventory that is not needed is left out."""
+    empty = _diff()
+    lists = {"metric_diffs": "metrics", "dimension_diffs": "dimensions"}
+    lists |= {item: f"{item.removesuffix('_diffs')}_inventory" for item in DIFF_LISTS if item not in lists}
+    lists["calc_metrics_diffs"] = "calculated_metrics_inventory"
+    source, target = _snapshot("old"), _snapshot("old")
+    for item, attribute in lists.items():
+        assert getattr(empty, item) and getattr(source, attribute), f"Name the snapshot list of {item} here."
+        if item == name and changed:
+            setattr(target, attribute, getattr(_snapshot("new"), attribute))
+        elif item != name and attribute.endswith("_inventory"):
+            setattr(source, attribute, None)
+            setattr(target, attribute, None)
+    options = {"include_calc_metrics": name == "calc_metrics_diffs", "include_segments": name == "segments_diffs"}
+    result = DataViewComparator(LOGGER, **options).compare(source, target, "Before", "After")
+    return result, sum(diff.change_type is not ChangeType.UNCHANGED for diff in getattr(result, name))
+
+
+@pytest.mark.parametrize("name", DIFF_LISTS)
+def test_a_change_in_one_list_is_a_change_of_the_whole_diff(name):
+    """The exit code and the headline read the total, so a kind of item that the total leaves out is never seen."""
+    result, changes = _one_kind(name, changed=True)
+    assert changes == 3, "The sample has one added, one removed and one modified item."
+    assert (result.summary.total_changes, result.summary.has_changes) == (changes, True), (
+        f"DiffSummary.total_changes does not count {name}. Add this kind to each total in diff/models.py."
+    )
+
+
+@pytest.mark.parametrize("name", [item for item in DIFF_LISTS if item not in ("metric_diffs", "dimension_diffs")])
+def test_an_inventory_shows_also_when_it_is_the_only_one(name, tmp_path):
+    """A block for the inventories that asks for one kind only hides the other kind."""
+    label = name.removesuffix("_diffs").replace("calc_", "calculated_").replace("_", " ")
+
+    def shown(result: DiffResult) -> set[str]:
+        """Each line with the name of the inventory, without the width of the columns."""
+        return {
+            f"{renderer}: {' '.join(line.split()).rstrip(',')}"
+            for renderer, function in DIFF_RENDERERS.items()
+            for line in _render(function, result, tmp_path, use_color=False, limit=0).splitlines()
+            if [name for name in ("calculated metrics", "segments") if name in line.casefold().replace("_", " ")]
+            == [label]
+        }
+
+    same = _snapshot("old")
+    options = {"include_calc_metrics": True, "include_segments": True}
+    together = shown(DataViewComparator(LOGGER, **options).compare(same, same, "Before", "After"))
+    alone = shown(_one_kind(name, changed=False)[0])
+    assert together, f"No renderer shows {label!r}."
+    assert not together - alone, f"Shown only together with another inventory: {sorted(together - alone)}"
+
+
 # ---------------------------------------------------------------------------
 # Org reports
 # ---------------------------------------------------------------------------
