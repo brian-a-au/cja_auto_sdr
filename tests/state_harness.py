@@ -189,6 +189,8 @@ class Interleaver:
 
     def __init__(self, seed: int):
         self.random = random.Random(seed)
+        self.stay = (0, 0.5, 0.9)[seed % 3]
+        """How often a thread keeps the turn. Some faults need many short turns, others one long one."""
         self.turn: dict[int, threading.Semaphore] = {}
         self.names: dict[int, str] = {}
         self.finished = threading.Semaphore(0)
@@ -200,6 +202,8 @@ class Interleaver:
     def switch(self, _name: str = "") -> None:
         """Give the turn to a random runnable thread, which can be this one."""
         me = threading.get_ident()
+        if self.random.random() < self.stay:
+            return
         chosen = self.random.choice(sorted(self.turn, key=self.names.__getitem__))
         if chosen != me:
             self.turn[chosen].release()

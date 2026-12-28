@@ -390,7 +390,7 @@ def test_windows_never_gets_a_signal_as_a_probe():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "os.kill"
     ]
-    assert len(calls) == len(probes), f"Use _is_process_running() to look for a process, and not os.kill(): {calls}"
+    assert len(calls) == 1, f"Use is_process_running() to look for a process, and not os.kill(): {calls}"
     for probe in probes:
         with (
             patch.object(os, "kill", side_effect=AssertionError("os.kill() on Windows sends Ctrl+C")),

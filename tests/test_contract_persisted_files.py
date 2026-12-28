@@ -74,7 +74,7 @@ def a_snapshot() -> DataViewSnapshot:
         data_view_id=DV_ID,
         data_view_name="Contract One",
         owner="Owner One",
-        description=None,
+        description="",
         metrics=[component("metrics", "orders", "Orders", description=float("nan"))],
         dimensions=[component("dimensions", "page", "Page", tags=None)],
         calculated_metrics_inventory=[],

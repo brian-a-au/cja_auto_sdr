@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.logging import redact_text
 
 SCHEMA_VERSION = "cja-watch-event/v1"
@@ -75,4 +75,4 @@ def serialize_event(event: BaselineEvent | ChangeEvent | ErrorEvent) -> str:
         payload["error_message"] = redact_text(event.error_message)
     else:  # pragma: no cover — defensive; unreachable if callers honor the union.
         raise TypeError(f"unknown watch event type: {type(event).__name__}")
-    return json.dumps(payload, separators=(",", ":")) + "\n"
+    return dumps_json(payload, separators=(",", ":")) + "\n"

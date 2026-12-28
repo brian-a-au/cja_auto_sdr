@@ -8,7 +8,6 @@ generator.py both import from here instead of maintaining mirrored copies.
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import sys
@@ -63,6 +62,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.logging import redact_text
 
 if TYPE_CHECKING:
@@ -150,7 +150,7 @@ def _to_searchable_text(value: Any) -> str:
     if isinstance(value, (str, int, float, bool)):
         return str(value)
     try:
-        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+        return dumps_json(value, ensure_ascii=False, sort_keys=True)
     except TypeError:
         return str(value)
 
@@ -239,7 +239,7 @@ def _warn_unknown_sort_field(sort_field: str, rows: list[dict[str, Any]], *, is_
     )
     if is_machine_readable:
         # stderr holds only JSON in the machine-readable modes.
-        print(json.dumps({"warning": message, "warning_type": "unknown_sort_field"}), file=sys.stderr)
+        print(dumps_json({"warning": message, "warning_type": "unknown_sort_field"}), file=sys.stderr)
         return
     print(ConsoleColors.warning(f"Warning: {message}"), file=sys.stderr)
 
@@ -342,7 +342,7 @@ def _is_machine_readable_output(output_format: str | None, output_file: str | No
 def _format_discovery_json(payload: dict[str, Any]) -> str:
     """Format discovery payloads with a discovery-specific contract label."""
     try:
-        return json.dumps(payload, indent=2, allow_nan=False)
+        return dumps_json(payload, indent=2, reject_non_finite=True)
     except ValueError as exc:
         raise DiscoveryOutputContractError(
             "Discovery output contains non-JSON-compliant values",
@@ -363,7 +363,7 @@ def _emit_discovery_error(
         payload: dict[str, Any] = {"error": message, "error_type": error_type}
         if additional_fields:
             payload.update(additional_fields)
-        print(json.dumps(payload, allow_nan=False), file=sys.stderr)
+        print(dumps_json(payload, reject_non_finite=True), file=sys.stderr)
         return
 
     stream = sys.stderr if human_to_stderr else sys.stdout
@@ -398,7 +398,7 @@ def _emit_json_output(
     from cja_auto_sdr.generator import _emit_output
 
     try:
-        serialized_payload = json.dumps(payload, indent=2, allow_nan=False)
+        serialized_payload = dumps_json(payload, indent=2, reject_non_finite=True)
     except ValueError as exc:
         _emit_output_contract_error(
             f"{contract_label} contains non-JSON-compliant values",
@@ -464,6 +464,7 @@ def _coerce_valid_dataview_lookup_payload(
 def _fetch_dataview_lookup_payload(cja: cjapy.CJA, data_view_id: str) -> Any:
     """Call getDataView and normalize inaccessible lookup failures to not_found."""
     try:
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         return cja.getDataView(data_view_id)
     except (
         Exception
@@ -1248,7 +1249,7 @@ def _fetch_dataviews(
         if not normalized_dvs:
             if is_machine_readable:
                 if output_format == "json":
-                    return json.dumps({"dataViews": [], "count": 0}, indent=2)
+                    return dumps_json({"dataViews": [], "count": 0}, indent=2)
                 return "id,name,owner\n"
             return "\nNo data views found or no access to any data views.\n"
 
@@ -1593,6 +1594,7 @@ def _fetch_connections(
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv
 
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         raw_connections = cja.getConnections(output="raw", expansion="name,ownerFullName,dataSets")
         connections = _extract_connections_list(raw_connections)
 
@@ -1787,6 +1789,7 @@ def _fetch_datasets(
             if include_connection_metadata
             else _DATASET_DISCOVERY_BASE_EXPANSION
         )
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         raw_connections = cja.getConnections(output="raw", expansion=connection_expansion)
         conn_map: dict[str, dict[str, Any]] = {}  # connection_id -> {name, datasets}
         raw_datasets_by_connection: dict[str, list[Any]] = {}
@@ -1860,7 +1863,7 @@ def _fetch_datasets(
                 parent_conn_id = ""
 
             parent_info = conn_map.get(parent_conn_id) if parent_conn_id else None
-            parent_name = parent_info.get("name", "N/A") if parent_info else None
+            parent_name = (parent_info.get("name") or "N/A") if parent_info else None
             parent_datasets = parent_info.get("datasets", []) if parent_info else []
 
             display_data.append(
@@ -1902,11 +1905,12 @@ def _fetch_datasets(
 
             for connection_id in dict.fromkeys(connection_ids_to_hydrate):
                 try:
+                    # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
                     connection_detail = cja.getConnection(
                         connectionId=connection_id.removeprefix("dg_"),
                         expansion=_DATASET_DISCOVERY_SCHEMA_EXPANSION,
                     )
-                except RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS:  # Intentional best-effort boundary
+                except RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS:  # noqa: S112 - optional details; the rows stay as listed
                     continue
                 raw_datasets = raw_datasets_by_connection[connection_id]
                 merged_datasets = _merge_dataset_schema_info(

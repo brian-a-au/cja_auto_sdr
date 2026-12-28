@@ -99,7 +99,7 @@ class WatchCycleRunner:
                     include_calculated_metrics=True,
                     include_segments=True,
                 )
-            except Exception as exc:  # surfaced as error event, loop continues.
+            except Exception as exc:  # noqa: BLE001 - surfaced as error event, loop continues.
                 yield ErrorEvent(
                     ts=iso8601_utc_now(),
                     cycle=cycle,
@@ -129,7 +129,7 @@ class WatchCycleRunner:
 
             try:
                 diff = self._comparator.compare(prior, current)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - sent as an error event, and the loop goes on
                 yield ErrorEvent(
                     ts=iso8601_utc_now(),
                     cycle=cycle,

@@ -183,6 +183,7 @@ def test_main_prints_success_message(monkeypatch, capsys) -> None:
     )
     monkeypatch.setattr(check_version_sync, "get_canonical_version", lambda: "3.3.6")
     monkeypatch.setattr(check_version_sync, "check_all", lambda _canonical: [])
+    monkeypatch.setattr(check_version_sync, "check_unlisted_copies", lambda _canonical: [])
     monkeypatch.setattr(check_version_sync, "check_release_tag", lambda _canonical: None)
     monkeypatch.setattr(check_version_sync, "check_ci_tag_ref_match", lambda _canonical: None)
 
@@ -204,6 +205,7 @@ def test_main_prints_failure_block_with_canonical_source(monkeypatch, capsys) ->
         "check_all",
         lambda _canonical: ["  CHANGELOG.md: expected 3.3.6, found 3.3.5 (CHANGELOG.md latest release entry)"],
     )
+    monkeypatch.setattr(check_version_sync, "check_unlisted_copies", lambda _canonical: [])
     monkeypatch.setattr(
         check_version_sync,
         "check_release_tag",
@@ -230,6 +232,7 @@ def test_main_includes_ci_tag_mismatch_in_failure_output(monkeypatch, capsys) ->
     )
     monkeypatch.setattr(check_version_sync, "get_canonical_version", lambda: "3.3.6")
     monkeypatch.setattr(check_version_sync, "check_all", lambda _canonical: [])
+    monkeypatch.setattr(check_version_sync, "check_unlisted_copies", lambda _canonical: [])
     monkeypatch.setattr(check_version_sync, "check_release_tag", lambda _canonical: None)
     monkeypatch.setattr(
         check_version_sync,
@@ -242,3 +245,31 @@ def test_main_includes_ci_tag_mismatch_in_failure_output(monkeypatch, capsys) ->
     output = capsys.readouterr().out
 
     assert "GITHUB_REF tag mismatch: expected refs/tags/v3.3.6, found refs/tags/v3.3.5" in output
+
+
+def test_check_all_reports_every_stale_copy_outside_the_changelog(tmp_path, monkeypatch) -> None:
+    for name in ("CHANGELOG.md", "guide.md"):
+        (tmp_path / name).write_text("v1.2.3\nv1.2.2\n", encoding="utf-8")
+    monkeypatch.setattr(
+        check_version_sync,
+        "VERSION_LOCATIONS",
+        [(name, r"v(\d+\.\d+\.\d+)", name) for name in ("CHANGELOG.md", "guide.md")],
+    )
+    monkeypatch.setattr(check_version_sync, "ROOT", tmp_path)
+
+    assert check_version_sync.check_all("1.2.3") == ["  guide.md: expected 1.2.3, found 1.2.2 (guide.md)"]
+
+
+def test_an_unlisted_copy_of_the_version_is_reported(monkeypatch) -> None:
+    """A file with the version that is not in VERSION_LOCATIONS would be forgotten in the next release."""
+    canonical = check_version_sync.get_canonical_version()
+    assert check_version_sync.check_unlisted_copies(canonical) == []
+
+    monkeypatch.setattr(
+        check_version_sync,
+        "VERSION_LOCATIONS",
+        [entry for entry in check_version_sync.VERSION_LOCATIONS if entry[0] != "known-differences.json"],
+    )
+    errors = check_version_sync.check_unlisted_copies(canonical)
+    assert len(errors) == 1
+    assert "known-differences.json" in errors[0]

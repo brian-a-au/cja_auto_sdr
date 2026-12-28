@@ -29,6 +29,7 @@ from cja_auto_sdr.core.locks.backends import (
     _write_all,
     _write_info_path,
 )
+from tests.os_fake import fake_os
 
 
 @pytest.fixture
@@ -75,7 +76,7 @@ class TestWriteAll:
         """os.write returning 0 should raise OSError."""
         fd = os.open(str(tmp_path / "test"), os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            monkeypatch.setattr(os, "write", lambda fd, data: 0)
+            monkeypatch.setattr(*fake_os(backends_module, write=lambda fd, data: 0))
             with pytest.raises(OSError, match="short write"):
                 _write_all(fd, b"hello")
         finally:
@@ -85,7 +86,7 @@ class TestWriteAll:
         """os.write returning negative should raise OSError."""
         fd = os.open(str(tmp_path / "test"), os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            monkeypatch.setattr(os, "write", lambda fd, data: -1)
+            monkeypatch.setattr(*fake_os(backends_module, write=lambda fd, data: -1))
             with pytest.raises(OSError, match="short write"):
                 _write_all(fd, b"hello")
         finally:
@@ -886,7 +887,7 @@ class TestFcntlBackendWriteInfo:
         backend = FcntlFileLockBackend()
         info = _build_lock_info("test")
         # Should silently return without raising
-        backend.write_failure_tombstone(handle, info)
+        assert backend.write_failure_tombstone(handle, info) is None
 
     def test_write_failure_tombstone_path_mismatch_noop(self, tmp_path: Path) -> None:
         if backends_module.fcntl is None:
@@ -903,8 +904,9 @@ class TestFcntlBackendWriteInfo:
         backend = FcntlFileLockBackend()
         info = _build_lock_info("test")
         try:
-            # Should silently return without raising
             backend.write_failure_tombstone(handle, info)
+            # The path now names a file of another owner, which must stay as it is.
+            assert lock_file.read_text(encoding="utf-8") == "different"
         finally:
             os.close(fd)
 
@@ -1880,7 +1882,7 @@ class TestOpenLockFileRaces:
                 raise FileExistsError("exists")
             raise FileNotFoundError("gone")
 
-        monkeypatch.setattr(os, "open", _always_race)
+        monkeypatch.setattr(*fake_os(backends_module, open=_always_race))
         result = FcntlFileLockBackend._open_lock_file(tmp_path / "lock")
         assert result == (None, False)
 

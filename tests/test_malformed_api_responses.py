@@ -19,6 +19,7 @@ from cja_auto_sdr.generator import (
     DataQualityChecker,
     process_single_dataview,
 )
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -67,7 +68,7 @@ def _setup_mocks(
     logger.handlers = []
     logger.setLevel(logging.DEBUG)
     mock_setup_logging.return_value = logger
-    mock_init_cja.return_value = Mock()
+    mock_init_cja.return_value = make_cja_mock()
 
     mock_fetcher = Mock()
     mock_fetcher.fetch_all_data.return_value = (metrics_df, dimensions_df, dataview_info)
@@ -427,7 +428,7 @@ class TestAPIExceptionsDuringFetch:
         logger = logging.getLogger("conn_err")
         logger.handlers = []
         mock_setup_logging.return_value = logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.side_effect = ConnectionError("Network unreachable")
@@ -455,7 +456,7 @@ class TestAPIExceptionsDuringFetch:
         logger = logging.getLogger("timeout_err")
         logger.handlers = []
         mock_setup_logging.return_value = logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.side_effect = TimeoutError("API timed out")
@@ -482,7 +483,7 @@ class TestAPIExceptionsDuringFetch:
         logger = logging.getLogger("attr_err")
         logger.handlers = []
         mock_setup_logging.return_value = logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.side_effect = AttributeError("'NoneType' has no attribute 'getMetrics'")

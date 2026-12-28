@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 SIGNAL_EXIT_BASE = 128
 MAX_SIGNAL_NUMBER = 64
+# cja-rule: allow CJA030 scripts/orchestrator.py reads it
 INTERRUPT_EXIT_CODE = SIGNAL_EXIT_BASE + 2
 
 

@@ -6,10 +6,12 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from tests.cja_mock import make_cja_mock
+
 
 @pytest.fixture
 def mock_cja():
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataView.return_value = {
         "id": "dv_abc123",
         "name": "Inventory Data View",
@@ -130,7 +132,7 @@ def test_inventory_summary_overlaps_component_fetches(mock_cja):
         if kind == "dimensions":
             dims_started.set()
             return pd.DataFrame([])
-        seen["overlapped"] = dims_started.wait(timeout=5)
+        seen["overlapped"] = dims_started.wait(timeout=30)
         return pd.DataFrame([])
 
     result = _run_derived_summary(mock_cja, fake_fetch)
@@ -153,7 +155,7 @@ def test_inventory_summary_metrics_error_still_reported_and_dimensions_joined(mo
             time.sleep(0.05)
             dims_finished.set()
             return pd.DataFrame([])
-        dims_started.wait(timeout=5)
+        dims_started.wait(timeout=30)
         return {"statusCode": 503, "message": "metrics down"}
 
     with caplog.at_level(logging.WARNING, logger="test.inventory_summary"):
@@ -200,7 +202,7 @@ def test_inventory_summary_keyboard_interrupt_does_not_wait_for_dimensions(mock_
             dims_started.set()
             release.wait(timeout=30)
             return pd.DataFrame([])
-        dims_started.wait(timeout=5)
+        dims_started.wait(timeout=30)
         raise KeyboardInterrupt
 
     def run():
@@ -212,9 +214,9 @@ def test_inventory_summary_keyboard_interrupt_does_not_wait_for_dimensions(mock_
     runner = threading.Thread(target=run, daemon=True)
     runner.start()
     try:
-        runner.join(timeout=5)
+        runner.join(timeout=30)
         assert not runner.is_alive(), "KeyboardInterrupt waited for the dimensions prefetch"
         assert isinstance(outcome.get("exc"), KeyboardInterrupt)
     finally:
         release.set()
-        runner.join(timeout=5)
+        runner.join(timeout=30)

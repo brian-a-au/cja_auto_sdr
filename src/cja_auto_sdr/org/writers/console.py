@@ -6,6 +6,7 @@ from typing import Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import BANNER_WIDTH, effective_governance_overlap_threshold
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.org.models import (
     OrgReportComparison,
     OrgReportConfig,
@@ -206,6 +207,7 @@ def write_org_report_console(
         print()
 
     # Similarity Matrix (if computed)
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         print("-" * 110)
         print("HIGH OVERLAP PAIRS")
@@ -238,19 +240,19 @@ def write_org_report_console(
                     if pair.only_in_dv1 or pair.only_in_dv2:
                         print(f"\n  {pair.dv1_name} <-> {pair.dv2_name}:")
                         if pair.only_in_dv1:
-                            print(f"    Only in {pair.dv1_name[:20]}: {len(pair.only_in_dv1)} components")
+                            print(f"    Only in {cut_text(pair.dv1_name, 20)}: {len(pair.only_in_dv1)} components")
                             for comp_id in pair.only_in_dv1[:3]:
                                 name = pair.only_in_dv1_names.get(comp_id, "") if pair.only_in_dv1_names else ""
                                 display = f"{name} ({comp_id})" if name else comp_id
-                                print(f"      - {display[:50]}")
+                                print(f"      - {cut_text(display, 50)}")
                             if len(pair.only_in_dv1) > 3:
                                 print(f"      ... and {len(pair.only_in_dv1) - 3} more")
                         if pair.only_in_dv2:
-                            print(f"    Only in {pair.dv2_name[:20]}: {len(pair.only_in_dv2)} components")
+                            print(f"    Only in {cut_text(pair.dv2_name, 20)}: {len(pair.only_in_dv2)} components")
                             for comp_id in pair.only_in_dv2[:3]:
                                 name = pair.only_in_dv2_names.get(comp_id, "") if pair.only_in_dv2_names else ""
                                 display = f"{name} ({comp_id})" if name else comp_id
-                                print(f"      - {display[:50]}")
+                                print(f"      - {cut_text(display, 50)}")
                             if len(pair.only_in_dv2) > 3:
                                 print(f"      ... and {len(pair.only_in_dv2) - 3} more")
         print()
@@ -294,7 +296,7 @@ def write_org_report_console(
             name = cluster.cluster_name or f"Cluster {cluster.cluster_id}"
             print(f"  [{cluster.cluster_id}] {name} ({cluster.size} DVs, cohesion: {cluster.cohesion_score:.0%})")
             for dv_name in cluster.data_view_names[:3]:
-                print(f"      - {dv_name[:50]}")
+                print(f"      - {cut_text(dv_name, 50)}")
             if cluster.size > 3:
                 print(f"      ... and {cluster.size - 3} more")
         if len(result.clusters) > 10:
@@ -325,7 +327,7 @@ def write_org_report_console(
         for owner in sorted_owners[:15]:
             stats = owner_data.get(owner, {})
             print(
-                f"{owner[:30]:<30} {stats.get('data_view_count', 0):>6} "
+                f"{cut_text(owner, 30):<30} {stats.get('data_view_count', 0):>6} "
                 f"{stats.get('total_metrics', 0):>10} {stats.get('total_dimensions', 0):>12} "
                 f"{stats.get('avg_components_per_dv', 0):>8.1f}",
             )
@@ -367,7 +369,7 @@ def write_org_report_console(
         for pattern, comps in by_pattern.items():
             print(f"  {pattern} ({len(comps)} components):")
             for comp in comps[:5]:
-                name = comp.get("name", comp.get("component_id", ""))[:50]
+                name = cut_text(comp.get("name") or comp.get("component_id") or "", 50)
                 print(f"    - {name}")
             if len(comps) > 5:
                 print(f"    ... and {len(comps) - 5} more")

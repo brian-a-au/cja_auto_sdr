@@ -459,7 +459,7 @@ class TestFallbackSummaries:
         # A definition with no func, no predicates, no refs
         definition = {"func": "container", "context": "hits"}
         summary = _summary_for(definition)
-        assert "segment" in summary.lower() or len(summary) > 0
+        assert "segment" in summary.lower()
 
 
 # ==================== GROUP 5: Predicate Counting in traverse() ====================
@@ -804,7 +804,7 @@ class TestSegmentJsonSerializationFallback:
                 raise TypeError("bad type")
             return original_dumps(*args, **kwargs)
 
-        with patch("cja_auto_sdr.inventory.segments.json.dumps", side_effect=patched_dumps):
+        with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=patched_dumps):
             result = _process(seg)
         assert result is not None
         assert result.definition_json  # fallback produces a non-empty string
@@ -1014,7 +1014,7 @@ class TestSegmentSummaryPredicateConditionsFallback:
             },
         }
         summary = _summary_for(definition)
-        assert "condition" in summary.lower() or len(summary) > 0
+        assert "condition" in summary.lower()
 
 
 class TestSegmentDescribeDefinitionContainerKey:

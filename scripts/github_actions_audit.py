@@ -26,7 +26,7 @@ from cja_auto_sdr.core.exit_codes import (
 from cja_auto_sdr.core.exit_codes import (
     normalize_subprocess_exit_code as _normalize_exit_code,
 )
-from cja_auto_sdr.core.json_io import write_json_atomic
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic
 
 # Match the orchestrator's explicit project anchoring so this helper resolves
 # the checked-out package predictably even when invoked from another cwd.
@@ -391,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         _write_github_output("successful_snapshot_manifest", outcome.successful_snapshot_manifest)
         _write_github_output("interrupted", str(outcome.interrupted).lower())
         print(
-            json.dumps(
+            dumps_json(
                 {
                     "audit_exit_code": outcome.audit_exit_code,
                     "publish_ready": outcome.publish_ready,

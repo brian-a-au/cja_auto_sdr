@@ -24,6 +24,7 @@ from cja_auto_sdr.output.writers.notion import (
     _table_row_block,
     build_sdr_blocks,
 )
+from tests.cja_mock import make_cja_mock
 
 
 def test_rich_text_returns_list_with_text_object():
@@ -1052,7 +1053,7 @@ def _run_sdr(tmp_path, *, output_format="notion", cja=None, **config):
     fetcher.fetch_all_data.return_value = (frame("metrics", 3), frame("variables", 5), {"id": "dv1", "name": "X"})
     fetcher.get_fetch_statuses.return_value = {}
     if cja is None:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         for name in ("getFilters", "getSegments", "getCalculatedMetrics"):
             getattr(cja, name).return_value = pd.DataFrame()
     with (
@@ -1078,7 +1079,7 @@ _ALL_INVENTORIES = {
 
 
 def _failing_cja():
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     for name in ("getFilters", "getSegments"):
         getattr(cja, name).side_effect = RuntimeError("boom")
     return cja
@@ -1123,7 +1124,7 @@ def test_registry_row_states_only_what_the_run_measured(tmp_path, fake_notion, c
 
 
 def test_narrower_run_keeps_the_older_counts(tmp_path, fake_notion):
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     predicate = {"func": "streq", "str": "Home", "val": {"func": "attr", "name": "variables/web.page"}}
     definition = {
         "func": "segment",

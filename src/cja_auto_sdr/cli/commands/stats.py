@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from types import ModuleType
@@ -14,6 +13,7 @@ import cjapy
 
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
 from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
 
@@ -496,7 +496,7 @@ def show_stats(
             failed_ids.append(unresolved)
 
         if output_format == "json" or (is_stdout and output_format != "csv"):
-            output_data = json.dumps(
+            output_data = dumps_json(
                 {
                     "stats": stats_data,
                     "count": len(stats_data),
@@ -507,7 +507,7 @@ def show_stats(
                     },
                 },
                 indent=2,
-                allow_nan=False,
+                reject_non_finite=True,
             )
             if is_stdout or not output_file:
                 generator._print_to_stdout(output_data)
@@ -516,11 +516,14 @@ def show_stats(
         elif output_format == "csv":
             lines = ["id,name,owner,metrics,dimensions,total_components"]
             for item in stats_data:
+                # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                 name = item["name"].replace('"', '""')
+                # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                 owner = item["owner"].replace('"', '""')
                 item_id = str(item["id"])
                 if any(ch in item_id for ch in (",", '"', "\r", "\n")):
                     # Unresolved names land in the id column; quote them like name and owner
+                    # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                     item_id = '"' + item_id.replace('"', '""') + '"'
                 lines.append(
                     f'{item_id},"{name}","{owner}",{item["metrics"]},{item["dimensions"]},{item["total_components"]}'

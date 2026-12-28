@@ -34,6 +34,7 @@ def slugify(adobe_id: str) -> str:
         return _FALLBACK
     if not slug[0].isalpha():
         slug = _DIGIT_PREFIX + slug
+    # cja-rule: allow CJA012 an identifier, and the caller makes it unique
     return slug[:MAX_NAME_LENGTH].rstrip("_")
 
 

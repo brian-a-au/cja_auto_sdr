@@ -95,9 +95,9 @@ VALIDATION_CACHES = {
 }
 
 
-@pytest.fixture(scope="module", params=VALIDATION_CACHES)
+@pytest.fixture(params=VALIDATION_CACHES)
 def cache_class(request):
-    """One shared manager process for the whole module, because a new one takes a tenth of a second."""
+    """Makes caches and ends their manager processes after the test."""
     made = []
 
     def make(**settings: int) -> Any:
