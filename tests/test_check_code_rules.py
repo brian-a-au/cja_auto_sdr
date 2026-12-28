@@ -6,6 +6,7 @@ the correct alternative. A rule without both fails ``test_every_rule_has_samples
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from textwrap import dedent
@@ -143,7 +144,7 @@ SAMPLES = {
         good="def f(e):\n    print(ConsoleColors.error(f'ERROR: failed: {e}'), file=sys.stderr)",
     ),
     "duplicate_definition": Sample(
-        bad="def helper(x):\n    y = x + 1\n    z = y * 2\n    return z",
+        bad="def helper(x):\n    def inner(y):\n        z = y * x\n        return z\n    return inner",
         good="def helper(x):\n    return other.helper(x)",
     ),
     "unresolved_import": Sample(
@@ -303,30 +304,34 @@ def test_source_follows_the_rules(capsys):
 
 
 def test_every_rule_is_in_the_documented_table():
-    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    missing = [code for code in RULES if f"| {code} |" not in text]
-    assert not missing, f"Add {missing} to the table 'Code rules' in CLAUDE.md"
+    lines = (ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    rows = [line for line in lines if line.startswith("| CJA")]
+    assert rows == check_code_rules.table(), (
+        "The table 'Code Rules' in CLAUDE.md is old. Replace its rows with the output of "
+        "'uv run python scripts/check_code_rules.py --table'."
+    )
 
 
 class TestRuffGuards:
     """Ruff finds the rest. These settings carry the rules, so they must not disappear."""
 
     LINT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
+    GUARDS = re.compile(r"BLE|S11[02]$|TID251|PLW151[04]|RUF100|F811|F82[12]|F$|DTZ$|RET$|RET503|S$")
 
     def test_rules_from_past_bugs_stay_on(self):
-        assert {"BLE001", "PLW1514", "S", "TID", "RUF"} <= set(self.LINT["select"])
+        assert {"BLE001", "PLW1514", "DTZ", "F", "RET", "RUF", "S", "TID"} <= set(self.LINT["select"])
         assert self.LINT["flake8-bandit"]["check-typed-exception"] is True
-        assert not {"PLW1510", "S110", "S112", "TID251", "RUF100"} & set(self.LINT["ignore"])
+        ignored = [code for code in self.LINT["ignore"] if self.GUARDS.match(code)]
+        assert not ignored
 
     def test_source_has_no_file_wide_exemption(self):
         """An exception in src/ is one line with a reason, never a whole file."""
-        guards = ("BLE", "S110", "S112", "TID251", "PLW1510", "PLW1514", "RUF100")
         exempt = {
             f"{pattern}: {code}"
             for pattern, codes in self.LINT["per-file-ignores"].items()
             if pattern.startswith("src/")
             for code in codes
-            if code.startswith(guards)
+            if self.GUARDS.match(code)
         }
         assert not exempt
 

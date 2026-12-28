@@ -83,6 +83,7 @@ def extract_owner(owner_data: Any) -> tuple[str, str]:
     return ("", "")
 
 
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
 def extract_tags(tags_data: Any) -> list[str]:
     """Extract tag names from CJA API tags field.
 

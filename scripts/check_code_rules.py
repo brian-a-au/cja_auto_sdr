@@ -238,7 +238,7 @@ class Project:
                     body = [
                         s for s in node.body if not isinstance(s, ast.Import | ast.ImportFrom) and not is_docstring(s)
                     ]
-                    if len(body) > FORWARDER_STATEMENTS:
+                    if sum(isinstance(inner, ast.stmt) for s in body for inner in ast.walk(s)) > FORWARDER_STATEMENTS:
                         homes[node.name].add(module.rel)
         return homes
 
@@ -1239,12 +1239,25 @@ def load(paths: Iterable[Path]) -> list[Module]:
     return [Module(str(path), path.read_text(encoding="utf-8")) for path in collect_files(paths)]
 
 
+def table() -> list[str]:
+    """Return the rows of the table in CLAUDE.md: the code, the name and the first line of the docstring."""
+    rows = []
+    for code, function in sorted(RULES.items()):
+        summary = (inspect.getdoc(function) or "").splitlines()[0].replace("``", "`").replace("|", "\\|")
+        rows.append(f"| {code} | `{function.__name__}` | {summary} |")
+    return rows
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the code rules of this project (CJA001 and up).")
     parser.add_argument("paths", nargs="*", type=Path, help="Files or folders. Default: src/.")
     parser.add_argument("--select", nargs="+", default=[], choices=sorted(RULES), metavar="CODE")
     parser.add_argument("--list", action="store_true", help="Print every rule with its reason, then stop.")
+    parser.add_argument("--table", action="store_true", help="Print the rows of the table in CLAUDE.md, then stop.")
     args = parser.parse_args(argv)
+    if args.table:
+        print("\n".join(table()))
+        return 0
     if args.list:
         for code, function in sorted(RULES.items()):
             print(f"{code} {function.__name__}\n{inspect.getdoc(function)}\n")
