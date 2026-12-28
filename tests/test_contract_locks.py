@@ -24,7 +24,7 @@ import json
 import os
 import socket
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -79,6 +79,7 @@ def fake_clock(monkeypatch):
     clock = SimpleNamespace(sleep=sleep, time=lambda: time.time() + offset["value"], monotonic=time.monotonic)
     monkeypatch.setattr(lock_backends, "time", clock)
     monkeypatch.setattr(os, "fsync", lambda _fd: None)  # slow, and no test here ends the computer
+    return offset
 
 
 def manager(folder: Path, backend: str) -> LockManager:
@@ -104,6 +105,14 @@ def rewrite_info(folder: Path, seconds: float = 0, **fields: object) -> None:
             path.write_text(json.dumps(data | dates | fields), encoding="utf-8")
         if seconds:
             os.utime(path, (time.time() - seconds,) * 2)
+
+
+def seen_by_another_process(folder: Path) -> None:
+    """Put another live process in the place of this one, because a backend knows which locks its own process holds."""
+    path = folder / "x.lock.info"
+    with suppress(FileNotFoundError):
+        if json.loads(path.read_text(encoding="utf-8"))["pid"] == os.getpid():
+            rewrite_info(folder, pid=OTHER_LIVE_PID)
 
 
 def forget_process(calls: OsCalls | None = None, held: LockManager | None = None) -> None:
@@ -309,9 +318,12 @@ def _leftovers() -> dict[str, tuple[bytes | None, bytes | None, bool | None]]:
 LEFTOVERS = _leftovers()
 
 
-@pytest.mark.parametrize("contender", BACKENDS)
-def test_leftover_files_never_lock_everyone_out(contender, tmp_path):
+@pytest.mark.parametrize("contender", [*BACKENDS, "lease on a system without flock"])
+def test_leftover_files_never_lock_everyone_out(contender, tmp_path, monkeypatch):
     """Each leftover is judged fresh first and then as old files. No content may raise."""
+    if contender not in BACKENDS:
+        monkeypatch.setattr(lock_backends, "fcntl", None)
+        contender = "lease"
     problems = []
     for number, (name, (lock_file, metadata, free_at_once)) in enumerate(LEFTOVERS.items()):
         folder = tmp_path / str(number)
@@ -449,6 +461,8 @@ def test_a_file_call_that_fails_in_acquire(backend, keep_failing, start, tmp_pat
                 after = try_acquire(folder, contender)
             if after is not True:
                 problems.append(f"{where}: {contender} cannot take the lock afterwards: {after}")
+        if failed != "unlink" and (left := [path.name for path in folder.glob("*.tmp")]):
+            problems.append(f"{where}: a temporary file stays in the folder: {left}")
         if calls.open_fds:
             problems.append(f"{where}: files stay open: {sorted(calls.open_fds.values())}")
             calls.close_all()
@@ -476,6 +490,8 @@ def test_a_file_call_that_fails_in_release(backend, keep_failing, tmp_path):
                 problems.append(f"file call {position}: release() raised {type(error).__name__}: {error}")
         if len(calls.seen) <= position:
             break
+        if calls.seen[position] not in CANNOT_SEE:
+            seen_by_another_process(folder)
         for contender in BACKENDS:
             after = try_acquire(folder, contender)
             if after is False and calls.seen[position] in CANNOT_SEE:
@@ -489,8 +505,10 @@ def test_a_file_call_that_fails_in_release(backend, keep_failing, tmp_path):
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-def test_release_works_where_an_open_file_cannot_be_removed(backend, tmp_path):
+def test_release_works_where_an_open_file_cannot_be_removed(backend, tmp_path, monkeypatch):
     """Windows refuses to remove or replace a file that is open. Close it first."""
+    if backend != "fcntl":
+        monkeypatch.setattr(lock_backends, "fcntl", None)  # Windows has no flock
     calls = OsCalls(tmp_path, windows=True)
     with calls.installed():
         for _ in range(2):
@@ -501,6 +519,92 @@ def test_release_works_where_an_open_file_cannot_be_removed(backend, tmp_path):
             assert info is not None
     if backend != "fcntl":
         assert sorted(path.name for path in tmp_path.iterdir()) == [], "The release left files behind."
+
+
+@pytest.mark.parametrize("name", ["write", "replace"])
+def test_the_cleanup_after_a_failed_write_leaves_the_lock_of_another_run_alone(name, tmp_path, fake_clock):
+    """A write of the first run fails. At one later file call of its cleanup, a second run takes the lock."""
+    problems, taken = [], 0
+    with subfolders(tmp_path) as make:
+        for (old, new), failing in itertools.product(PAIRS, range(3)):
+            for position in range(100):
+                folder = make()
+                fake_clock["value"] = 0  # else the files of the first run look old
+                first, second = manager(folder, old), manager(folder, new)
+                state = {"writes": -1, "after": -1, "second": None}
+
+                def before(called: str, state=state, second=second, failing=failing, position=position) -> None:
+                    if state["after"] >= 0 or (called == name and state["writes"] == failing):
+                        state["after"] += 1
+                    if state["after"] == position + 1:
+                        state["second"] = False  # its own file calls are not counted
+                        state["second"] = second.acquire()
+                    state["writes"] += called == name
+                    if called == name and state["writes"] == failing:
+                        state["after"] = 0
+                        raise OSError(errno.ENOSPC, "injected failure")
+
+                calls = OsCalls(folder, before, only_threads=lambda state=state: state["second"] is not False)
+                with calls.installed(), suppress(OSError):
+                    first.acquire()
+                if state["second"] is None:
+                    break
+                if state["second"]:
+                    taken += 1
+                    info = second.read_info()
+                    if info is None or info["lock_id"] != second._handle.lock_id or not (folder / "x.lock").exists():
+                        after = calls.seen[-1]
+                        problems.append(f"{old} cleans up, {new} took the lock before the call of {after}: {info}")
+                second.release()
+                first.release()
+    assert taken, "The second run never got the lock, so this test checks nothing."
+    report(problems)
+
+
+STALL_GIVES_TWO_HOLDERS = {("lease", "fcntl")}
+"""Pairs of backends for which a stall of the first run, longer than the grace period, can end in two holders.
+
+The lease backend leaves its lock file without a flock. The fcntl backend takes over that same file, and the first
+run sees that its file is still in place. It needs two runs with different backends, and a stall in the few
+milliseconds between the creation of the lock file and the check of its identity.
+"""
+
+
+def test_a_run_that_stalls_in_acquire_does_not_keep_a_lock_that_was_taken_over(tmp_path):
+    """The first run stops at one file call until its files look old. Another run then takes the lock."""
+    with subfolders(tmp_path) as make:
+        two_holders, finished = set(), set()
+        for (old, new), start, position in itertools.product(PAIRS, ("free", "dead holder"), range(1000)):
+            if (old, new, start) in finished:
+                continue
+            folder = make()
+            _before_acquire(folder, start)
+            first, second = manager(folder, old), manager(folder, new)
+            state = {"position": -1, "stalled": False, "taken": False}
+
+            def before(_name: str, folder=folder, second=second, state=state, position=position) -> None:
+                state["position"] += 1
+                if state["position"] == position:
+                    state["stalled"] = True
+                    rewrite_info(folder, LONG_AGO)
+                    state["taken"] = second.acquire()
+                    state["stalled"] = False
+
+            calls = OsCalls(folder, before, only_threads=lambda state=state: not state["stalled"])
+            with calls.installed():
+                result = first.acquire()
+            if len(calls.seen) <= position:
+                finished.add((old, new, start))
+            elif result and state["taken"]:
+                two_holders.add((old, new))
+            second.release()
+            first.release()
+    assert len(finished) == 2 * len(PAIRS), "acquire() never came to its end."
+    assert two_holders == STALL_GIVES_TWO_HOLDERS & set(PAIRS), (
+        f"Two runs hold the lock after a stall: {two_holders - STALL_GIVES_TWO_HOLDERS}. acquire() must check, as its "
+        "last step, that the lock file on the disk is still its own. If a pair in STALL_GIVES_TWO_HOLDERS is safe now, "
+        "remove it there." + RULE
+    )
 
 
 UNSUPPORTED = sorted({getattr(errno, name) for name in ("ENOTSUP", "EOPNOTSUPP", "ENOSYS") if hasattr(errno, name)})
@@ -605,9 +709,12 @@ ROUNDS = 40
 
 
 @pytest.mark.parametrize(("one", "two"), [pair for pair in PAIRS if pair[0] <= pair[1]])
-@pytest.mark.parametrize("start", ["free", "held", "dead holder"])
+@pytest.mark.parametrize("start", ["free", "held", "dead holder", "free, writes fail"])
 def test_runs_that_switch_at_every_file_call_never_hold_the_lock_together(one, two, start, tmp_path, monkeypatch):
-    """Three runs switch at every file call in a random order. The seed gives the same order again."""
+    """Three runs switch at every file call in a random order. The seed gives the same order again.
+
+    With "writes fail" three writes in ten fail, so the cleanup after a failure runs next to the other runs.
+    """
     for seed in range(ROUNDS):
         folder = tmp_path / str(seed)
         folder.mkdir()
@@ -622,7 +729,13 @@ def test_runs_that_switch_at_every_file_call_never_hold_the_lock_together(one, t
         def contend(name: str, backend: str) -> None:
             mine = manager(folder, backend)
             for _ in range(2):
-                if not mine.acquire():
+                try:
+                    got_it = mine.acquire()
+                except OSError:
+                    if not start.endswith("writes fail"):
+                        raise
+                    got_it = False
+                if not got_it:
                     interleaver.switch()
                     continue
                 holders.append(name)
@@ -645,7 +758,13 @@ def test_runs_that_switch_at_every_file_call_never_hold_the_lock_together(one, t
         runs = {"a": lambda: contend("a", one), "b": lambda: contend("b", two), "c": lambda: contend("c", two)}
         if start == "held":
             runs["c"] = give_back
-        with OsCalls(folder, interleaver.switch, only_threads=interleaver.is_member).installed():
+
+        def before(name: str, interleaver=interleaver) -> None:
+            interleaver.switch()
+            if start.endswith("writes fail") and name in ("write", "replace") and interleaver.random.random() < 0.3:
+                raise OSError(errno.ENOSPC, "injected failure")
+
+        with OsCalls(folder, before, only_threads=interleaver.is_member).installed():
             interleaver.run(runs)
         assert not interleaver.errors, f"seed {seed}: {interleaver.errors}" + RULE
         if (after := try_acquire(folder, one)) is False:

@@ -23,6 +23,8 @@ import requests
 
 import cja_auto_sdr
 from cja_auto_sdr.cli.commands import watch
+from cja_auto_sdr.core.exceptions import LockOwnershipLostError
+from cja_auto_sdr.core.locks.manager import LockManager
 from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, data_view, healthy_org, run_cli
 
 SOURCE = Path(cja_auto_sdr.__file__).parent
@@ -165,8 +167,7 @@ class InterruptAtRequest:
             try:
                 if now:
                     signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
-                if self.seen >= self.position:
-                    time.sleep(0.005)
+                time.sleep(0.005)  # slower than the main thread, so the queue fills
                 return request(session, method, url, **kwargs)
             finally:
                 with self.lock:
@@ -192,7 +193,7 @@ def test_ctrl_c_ends_every_mode(tmp_path):
         for number, (name, argv) in enumerate(INTERRUPTED_RUNS.items()):
             workspace = Workspace.create(tmp_path / str(number))
             prepared = workspace.expand(argv)
-            for position in (2, 8):
+            for position in (2, 20):
                 sender = InterruptAtRequest(position)
                 result = run_cli(prepared, workspace, org=org, patches=[lambda sender=sender: sender])
                 if sender.seen < position:
@@ -203,7 +204,8 @@ def test_ctrl_c_ends_every_mode(tmp_path):
                     problems.append(f"{where}: exit code {result.exit_code}, {result.escaped!r}")
                 if sender.after > len(MANY):
                     problems.append(f"{where}: {sender.after} more requests")
-                if "--org-report" in argv and sender.running_at_exit:
+                # One is allowed: when Ctrl+C lands inside Thread.start(), the executor never learns of that thread.
+                if "--org-report" in argv and sender.running_at_exit > 1:
                     problems.append(f"{where}: the org lock is free, and {sender.running_at_exit} requests still run")
     finally:
         signal.signal(signal.SIGINT, old)
@@ -211,6 +213,61 @@ def test_ctrl_c_ends_every_mode(tmp_path):
         "After Ctrl+C cancel the queued futures, wait for the running ones, and let KeyboardInterrupt through:\n"
         + "\n".join(problems)
     )
+
+
+class LoseLock:
+    """Takes the org lock away while the run waits for its first requests. They hang until the run is over."""
+
+    def __init__(self) -> None:
+        self.lost = False
+        self.started = 0
+        self.gave_up = 0
+        self.over = threading.Event()
+
+    def start(self) -> None:
+        self.real = request = requests.Session.request
+        self.real_check = check = LockManager.ensure_held
+
+        def hang(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
+            if not url.split("?")[0].endswith(("/metrics", "/dimensions")):
+                return request(session, method, url, **kwargs)
+            self.started += 1
+            if self.started == 1:
+                time.sleep(0.4)  # longer than the main thread needs to start waiting
+                self.lost = True
+            self.gave_up += not self.over.wait(5)
+            raise requests.ConnectionError("the run is over")
+
+        def ensure_held(lock: LockManager) -> None:
+            if self.lost:
+                raise LockOwnershipLostError(str(lock.lock_path), reason="taken away by the test")
+            check(lock)
+
+        requests.Session.request, LockManager.ensure_held = hang, ensure_held  # type: ignore[method-assign]
+
+    def stop(self) -> None:
+        self.started_in_run = self.started
+        self.over.set()
+        for thread in threading.enumerate():
+            if thread.name.startswith("ThreadPoolExecutor"):
+                thread.join(10)
+        requests.Session.request, LockManager.ensure_held = self.real, self.real_check  # type: ignore[method-assign]
+
+
+def test_an_org_report_that_lost_its_lock_stops_at_once(tmp_path):
+    """It must not wait for a request that hangs, and must not start the queued ones."""
+    org = healthy_org()
+    for number, dv_id in enumerate(MANY):
+        org.data_views.append(data_view(dv_id, f"Many {number}"))
+        org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    thief = LoseLock()
+    result = run_cli(("--org-report",), Workspace.create(tmp_path), org=org, patches=[lambda: thief])
+    assert thief.lost, "The org report sends no component request any more, so this test checks nothing."
+    assert result.escaped is None, result.describe()
+    assert result.exit_code not in (0, 2), "An org report without its lock ended as a success."
+    rule = "Poll the lock with a timeout while requests run, and shut the executor down with wait=False on a lost lock."
+    assert not thief.gave_up, f"The run waited for requests that hang. {rule}"
+    assert thief.started == thief.started_in_run <= len(MANY) // 2, f"Queued requests started later. {rule}"
 
 
 LOCKS = {"Event", "Lock", "RLock", "Condition", "Semaphore", "BoundedSemaphore", "Barrier"}

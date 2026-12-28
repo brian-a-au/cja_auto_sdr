@@ -813,12 +813,8 @@ class LeaseFileLockBackend:
                         stale_threshold_seconds,
                         lock_path=lock_path,
                     ):
-                        if not self._remove_stale_lock_file(lock_path, path_inode):
+                        if not self._remove_lock_files(lock_path, path_inode, info_outcome.info.lock_id):
                             return AcquireResult(status=AcquireStatus.CONTENDED)
-                        self._safe_unlink_sidecar_if_owned(
-                            lock_path,
-                            expected_lock_id=info_outcome.info.lock_id,
-                        )
                         continue
                     return AcquireResult(status=AcquireStatus.CONTENDED)
 
@@ -843,7 +839,7 @@ class LeaseFileLockBackend:
                     elif not _is_path_stale_by_mtime(stale_ref, stale_threshold_seconds):
                         return AcquireResult(status=AcquireStatus.CONTENDED)
 
-                if not self._remove_stale_lock_file(lock_path, path_inode):
+                if not self._remove_lock_files(lock_path, path_inode, None):
                     return AcquireResult(status=AcquireStatus.CONTENDED)
                 # For missing/unreadable metadata we cannot prove ownership, so
                 # sidecar cleanup is intentionally skipped to avoid deleting a
@@ -926,8 +922,7 @@ class LeaseFileLockBackend:
             if lock_info is not None and lock_info.lock_id != handle.lock_id:
                 return
 
-            if self._safe_unlink_if_inode(handle.lock_path, held_inode):
-                self._safe_unlink_sidecar_if_owned(handle.lock_path, expected_lock_id=handle.lock_id)
+            if self._remove_lock_files(handle.lock_path, held_inode, handle.lock_id):
                 return
             if attempt < self.release_unlink_attempts - 1:
                 time.sleep(self.release_unlink_retry_sleep_seconds)
@@ -975,27 +970,41 @@ class LeaseFileLockBackend:
             return False
         return self._safe_unlink(lock_path)
 
-    def _remove_stale_lock_file(self, lock_path: Path, expected_inode: tuple[int, int]) -> bool:
-        """Remove a stale lock file while holding its flock, so that no other run can take it in between.
+    def _remove_lock_files(self, lock_path: Path, expected_inode: tuple[int, int], lock_id: str | None) -> bool:
+        """Remove a stale or released lock file, and before it the metadata if they belong to *lock_id*.
 
-        Without the flock, a run that takes the lock after the staleness check and before
-        the unlink keeps a lock on a removed file, and two runs hold the lock.
+        The flock keeps other runs away in between. Without it, a run that takes the lock after a check
+        and before the unlink keeps a lock on a removed file, and two runs hold the lock. The metadata go
+        first, because the next run can write its own as soon as the lock file is gone.
         """
+
+        def remove() -> bool:
+            no_metadata = (
+                lock_id is not None
+                and self._stat_inode(lock_path) == expected_inode
+                and self._safe_unlink_sidecar_if_owned(lock_path, expected_lock_id=lock_id)
+            )
+            removed = self._safe_unlink_if_inode(lock_path, expected_inode)
+            if not removed and no_metadata and lock_id is not None:
+                # A lock file without metadata looks like a run that starts, so say that it is free.
+                self._write_stale_tombstone(lock_path, lock_id, expected_inode)
+            return removed
+
         if fcntl is None:
-            return self._safe_unlink_if_inode(lock_path, expected_inode)
+            return remove()
         try:
             fd = os.open(str(lock_path), os.O_RDWR)
         except OSError:
-            return self._safe_unlink_if_inode(lock_path, expected_inode)
+            return remove()
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False
         except OSError:
             # A file system without flock has only the inode check.
-            return self._safe_unlink_if_inode(lock_path, expected_inode)
+            return remove()
         else:
-            return self._safe_unlink_if_inode(lock_path, expected_inode)
+            return remove()
         finally:
             with contextlib.suppress(OSError):
                 os.close(fd)

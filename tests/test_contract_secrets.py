@@ -7,7 +7,10 @@ log, the output files, the state in the home folder, and the files that were del
 
 from __future__ import annotations
 
+import itertools
+import json
 import os
+import re
 import stat
 import sys
 from collections.abc import Callable, Iterator
@@ -117,6 +120,42 @@ def test_the_masked_values_say_little():
     """A mask must not show a part of the secret, and only a few characters of the client ID."""
     masked = mask_client_id(CREDENTIALS["client_id"])
     assert sum(1 for char in masked if char != "*") <= 8
+
+
+ODD_CREDENTIALS = {
+    "usual lengths": {"client_id": "zq7xv9kw3jr5mt1bh8cy2dg6fn4pl0sw", "secret": "Vx8Lk3Rq9Tz2Hw7Nc5Jd1Mf6"},
+    "client ID too short": {"client_id": "zq7xv9kw3j", "secret": "Vx8Lk3Rq9Tz2Hw7Nc5Jd1Mf6"},
+    "secret too short": {"client_id": "zq7xv9kw3jr5mt1bh8cy2dg6fn4pl0sw", "secret": "Vx8Lk3Rq"},
+}
+"""Values with no word in them, so that a part of them in an output is no accident."""
+
+
+def _parts(text: str, length: int) -> set[str]:
+    return {text[start : start + length] for start in range(len(text) - length + 1)}
+
+
+def test_no_part_of_a_credential_is_shown(tmp_path):
+    """No 4 characters of the secret in a row, and no 5 of the client ID. A short value is not quoted either."""
+    wrong = []
+    number = itertools.count()
+    for name, values in ODD_CREDENTIALS.items():
+        parts = {part: "secret" for part in _parts(values["secret"], 4)}
+        parts |= {part: "client ID" for part in _parts(values["client_id"], 5)}
+        for mode in (mode for fault, mode in RUNS if fault == "healthy"):
+            if name != "usual lengths" and not re.search("config|profile", " ".join(mode.argv)):
+                continue
+            workspace = Workspace.create(tmp_path / str(next(number)))
+            argv = workspace.expand(mode.argv)
+            for path in [workspace.root / "config.json", *workspace.home.rglob("config.json")]:
+                if path.exists():
+                    path.write_text(json.dumps(CREDENTIALS | values), encoding="utf-8")
+            result = run_cli(argv, workspace)
+            shown = {kind for part, kind in parts.items() if part in result.stdout + result.stderr}
+            wrong += [f"{name}, {mode.name}: a part of the {kind}" for kind in sorted(shown)]
+    assert not wrong, (
+        "Show a secret as HIDDEN_VALUE_DISPLAY and a client ID with mask_client_id(), and give only the length of a "
+        "value that is too short:\n" + "\n".join(wrong)
+    )
 
 
 STATE_RUNS = [

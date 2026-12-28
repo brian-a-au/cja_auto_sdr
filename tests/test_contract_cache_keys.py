@@ -34,6 +34,7 @@ from cja_auto_sdr.core.json_io import load_json_cached
 from cja_auto_sdr.org.cache import OrgReportLock
 from cja_auto_sdr.output import notion_registry
 from tests.contract_harness import CREDENTIALS, DV_ID, FakeOrg, Workspace, healthy_org, run_cli
+from tests.state_harness import Interleaver
 
 SOURCE = Path(cja_auto_sdr.__file__).parent
 LOGGER = logging.getLogger("contract.caches")
@@ -180,6 +181,38 @@ def test_a_cached_result_cannot_be_changed_from_outside(cache_class):
     for issue in _validate(VALIDATION_INPUT, cache):
         issue.clear()
     assert _validate(VALIDATION_INPUT, cache) == _validate(VALIDATION_INPUT)
+
+
+class SwitchingLock:
+    """A lock that gives the turn to a random thread before it is taken."""
+
+    def __init__(self, interleaver: Interleaver):
+        self.interleaver = interleaver
+
+    def __enter__(self) -> None:
+        if self.interleaver.is_member():
+            self.interleaver.switch()
+
+    def __exit__(self, *_error: object) -> None:
+        return None
+
+
+def test_validations_that_run_together_keep_their_own_results():
+    """Metrics and dimensions are checked in two threads that share the list of issues and the cache."""
+    metrics = VALIDATION_INPUT
+    dimensions = (metrics[0].iloc[::-1].assign(name="Same"), "Dimensions", *metrics[2:])
+    for seed in range(20):
+        cache, interleaver = validation_caches.ValidationCache(logger=LOGGER), Interleaver(seed)
+        checker = DataQualityChecker(LOGGER, validation_cache=cache)
+        checker._issues_lock = SwitchingLock(interleaver)
+        check = checker.check_all_quality_issues_optimized
+        interleaver.run({"metrics": lambda: check(*metrics), "dimensions": lambda: check(*dimensions)})
+        assert not interleaver.errors
+        for arguments in (metrics, dimensions):
+            assert _validate(arguments, cache) == _validate(arguments), (
+                f"seed {seed}: the cache holds issues of the other thread for {arguments[1]}. "
+                "Collect the issues of one call in a local list."
+            )
 
 
 def test_a_worker_process_gets_the_same_shared_cache():
@@ -426,9 +459,11 @@ def test_org_report_is_the_same_with_a_warm_cache(tmp_path):
 def test_a_failed_request_is_not_kept(endpoint, answer, tmp_path):
     """After an API error the next run must ask again, and not show the gap from the cache."""
     runs, org = OrgRuns(tmp_path), healthy_org()
+    org.not_in_listing = ["owner"]  # then the report asks for each data view
     options = ["--include-metadata", "--include-names"]
     cold = runs.cold(options, org)
-    runs.cold(["--use-cache", *options], org.fail(endpoint, **answer))
+    failed = runs.cold(["--use-cache", *options], org.fail(endpoint, **answer))
+    assert failed != cold, f"The report does not ask for {endpoint} any more, so this test checks nothing."
     warm = _org_run(runs.workspace, ["--use-cache", *options], org)
     assert warm == cold, f"The answer to a failed request for {endpoint} came from the cache in the next run."
 
@@ -458,6 +493,34 @@ def test_a_cleared_cache_is_not_used(option, tmp_path):
     _org_run(runs.workspace, [option], org)
     content = json.loads(_cache_file(runs.workspace).read_text(encoding="utf-8"))
     assert DV_ID not in content, f"{option} without --use-cache left the old entries in the cache."
+
+
+@pytest.mark.parametrize("options", [[], ["--validate-cache"]], ids=["by age", "validated"])
+@pytest.mark.parametrize("fetched", [[], MANY], ids=["plain", "everything"])
+def test_an_unchanged_data_view_is_not_fetched_again(options, fetched, tmp_path):
+    """The report is right without this too, only slow. So count the requests."""
+    runs, org = OrgRuns(tmp_path), healthy_org()
+    runs.fill([*options, *fetched], org)
+    runs.restore()
+    second = run_cli((*ORG_REPORT, "--use-cache", *options, *fetched), runs.workspace, org=org)
+    again = [path for _method, path in second.requests if re.search(r"/(metrics|dimensions)$", path)]
+    assert second.exit_code == 0, second.describe()
+    assert not again, f"The cache was filled by the same command, but the second run asked again for {again}."
+
+
+def test_a_cache_that_cannot_be_written_does_not_stop_the_report(tmp_path):
+    """A file is in the place of each folder that the report fills. The lock is the exception: it must work."""
+    runs, org = OrgRuns(tmp_path), healthy_org()
+    options = ["--use-cache"]
+    cold = runs.cold(options, org)
+    state = runs.workspace.home / ".cja_auto_sdr"
+    folders = [path.name for path in state.iterdir() if path.is_dir() and path.name != "locks"]
+    assert folders, "The report keeps no state any more, so this test checks nothing."
+    for name in folders:
+        shutil.rmtree(state)
+        state.mkdir()
+        (state / name).write_text("a file")
+        assert _org_run(runs.workspace, options, org) == cold, f"The report needs the folder {name}."
 
 
 def test_a_refused_run_changes_nothing(tmp_path):

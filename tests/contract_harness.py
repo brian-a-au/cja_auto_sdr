@@ -69,6 +69,8 @@ class FakeOrg:
     connections: list[dict[str, Any]] = field(default_factory=list)
     failures: dict[str, dict[str, Any]] = field(default_factory=dict)
     """Regular expression of a URL path -> ``{"status": 500, "body": {...}}`` or ``{"raise": "ConnectionError"}``."""
+    not_in_listing: list[str] = field(default_factory=list)
+    """Fields that the list of data views leaves out. A request for one data view still returns them."""
 
     def clone(self) -> FakeOrg:
         return copy.deepcopy(self)
@@ -396,7 +398,7 @@ class FakeAdobe:
                     return 200, copy.deepcopy(row)
             return 404, {"statusCode": 404, "errorCode": "not_found", "message": "Connection not found"}
         for suffix, rows in (
-            ("/data/dataviews", org.data_views),
+            ("/data/dataviews", [{k: v for k, v in r.items() if k not in org.not_in_listing} for r in org.data_views]),
             ("/data/connections", org.connections),
             ("/calculatedmetrics", org.calculated_metrics),
             ("/segments", org.segments),

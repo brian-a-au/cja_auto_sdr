@@ -12,6 +12,7 @@ import itertools
 import json
 import os
 import re
+import string
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ from typing import Any
 import pytest
 
 from cja_auto_sdr.core import credentials as lookup
+from cja_auto_sdr.core.profiles import validate_profile_name
 from tests.contract_harness import CREDENTIALS, DV_ID, MODES, CliResult, Mode, Workspace, run_cli
 
 DECOY = {
@@ -180,12 +182,15 @@ SOURCES = (
 """Highest first, in the order of the documented lookup."""
 
 
-def _workspace(tmp_path: Path, source: Source) -> tuple[Workspace, dict[str, str]]:
-    """A folder in which every source below ``source`` holds the decoy. Returns it with the variables to set."""
+def _workspace(tmp_path: Path, source: Source, *, alone: bool = False) -> tuple[Workspace, dict[str, str]]:
+    """A folder in which every source below ``source`` holds the decoy, or none with ``alone``.
+
+    Returns the folder and the variables to set.
+    """
     workspace = Workspace.create(tmp_path)
     (workspace.root / "config.json").unlink()
     env: dict[str, str] = {}
-    below = [other.kind for other in SOURCES[SOURCES.index(source) + 1 :]]
+    below = [] if alone else [other.kind for other in SOURCES[SOURCES.index(source) + 1 :]]
     if "environment" in below:
         env = {name.upper(): value for name, value in DECOY.items()}
     if "dotenv" in below:
@@ -288,13 +293,14 @@ def test_every_command_reads_each_form_of_the_credential(source, tmp_path):
 def test_no_command_has_a_lookup_of_its_own(source, tmp_path):
     """Every mode that calls Adobe uses the source, and stops when one field is missing there."""
     wrong = []
-    for good in (True, False):
+    for good, alone in ((True, False), (True, True), (False, False)):
         content = next(shape.text for shape in source.shapes if shape.name == ("complete" if good else "no secret"))
-        workspace, env = _workspace(tmp_path / str(good), source)
+        workspace, env = _workspace(tmp_path / f"{good}_{alone}", source, alone=alone)
         options, variables = source.put(workspace, content)
         for name, mode in NETWORK_MODES.items():
             result = run_cli([*_argv(mode, tmp_path), *options], workspace, env=env | variables)
-            wrong += [f"{name}: {problem}" for problem in _problems_of_run(result, good, mode=name)]
+            where = f"{name}, no other source" if alone else name
+            wrong += [f"{where}: {problem}" for problem in _problems_of_run(result, good, mode=name)]
     assert not wrong, (
         f"With a credential in the source {source.kind}, these modes do something else than the lookup says. "
         "Start the API client with initialize_cja(), which uses lookup_credential().\n" + "\n".join(wrong)
@@ -366,6 +372,18 @@ def test_every_option_reads_a_profile_name_the_same_way(tmp_path):
             if result.escaped is not None or (result.exit_code == 0) is not good:
                 wrong.append(f"{option} {name!r}: exit code {result.exit_code}, {result.escaped!r}")
     assert not wrong, "These options read a profile name in their own way:\n" + "\n".join(wrong)
+
+
+def test_a_profile_name_is_a_plain_folder_name():
+    """No blank, line end, path separator or control character, at any place in the name."""
+    odd = [*string.whitespace, *"/\\:*?\"'<>|$~", "\0", "\x1b", "\u2028", "\x85"]
+    allowed = {repr(name) for one in odd for name in (one, f"{one}ab", f"a{one}b", f"ab{one}") if _is_name(name)}
+    assert not allowed, f"validate_profile_name() allows {allowed}. Use re.fullmatch(), because $ allows a line end."
+    assert all(_is_name(name) for name in ("a", "client-a", "Client_1.prod"))
+
+
+def _is_name(text: str) -> bool:
+    return validate_profile_name(text)[0]
 
 
 # ---------------------------------------------------------------------------
