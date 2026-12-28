@@ -523,18 +523,14 @@ class TestApplyExcelFormattingRowHeight:
 class TestApplyExcelFormattingErrorHandling:
     """Tests for error handling"""
 
-    @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
     def test_logs_error_on_invalid_writer(self, mock_logger, tmp_path, sample_metrics_df):
         """Test that errors are logged when writer is invalid"""
-        # Create a mock writer that will fail
-        # Note: Mock objects can trigger ZipFile.__del__ warnings during garbage collection
-        mock_writer = Mock()
-        mock_writer.book = Mock()
-        mock_writer.book.add_format = Mock(side_effect=Exception("Format error"))
-        mock_writer.sheets = {}
-
-        with pytest.raises(Exception, match="Format error"):
-            apply_excel_formatting(mock_writer, sample_metrics_df, "Metrics", mock_logger)
+        with (
+            pd.ExcelWriter(tmp_path / "test_output.xlsx", engine="xlsxwriter") as writer,
+            patch.object(writer.book, "add_format", side_effect=ValueError("Format error")),
+            pytest.raises(ValueError, match="Format error"),
+        ):
+            apply_excel_formatting(writer, sample_metrics_df, "Metrics", mock_logger)
 
         mock_logger.error.assert_called()
 
