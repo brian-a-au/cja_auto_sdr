@@ -42,6 +42,7 @@ from tests.cli_lab import (
     validate,
     with_companions,
 )
+from tests.contract_harness import CliResult
 
 MODE_IDS = [mode.name for mode in MODES]
 
@@ -296,19 +297,21 @@ def test_a_group_of_formats_writes_each_format_of_the_group(mode, lab):
     if command_of(mode) not in OPTION_COMMANDS["format"] or _is_typed(mode.argv, "format"):
         pytest.skip("the command has no choice of formats")
 
-    def kinds(choice: str) -> set[str] | None:
-        result = lab.baseline((*mode.argv, *sample(ACTIONS["format"], choice)))[0].result
-        if names_option(result.stderr, ACTIONS["format"]):
-            return None  # A message says that the command does not support this format.
+    def written(choice: str) -> CliResult:
+        return lab.baseline((*mode.argv, *sample(ACTIONS["format"], choice)))[0].result
+
+    def kinds(result: CliResult) -> set[str]:
         return {Path(name).suffix for name in result.written if not name.startswith("logs")}
 
     problems = []
     for group in _choices("format"):
         members = generator._resolve_requested_output_formats(group) - {group}
-        written = kinds(group) if members else None
-        if written is None:
+        if not members:
             continue
-        missing = set().union(*(kinds(member) or set() for member in members)) - written
+        result = written(group)
+        if command_of(mode) == "inventory_summary" and names_option(result.stderr, ACTIONS["format"]):
+            continue  # It takes one format, and the message says that a group is not supported.
+        missing = set().union(*(kinds(written(member)) for member in members)) - kinds(result)
         if missing:
             problems.append(f"--format {group} writes no {sorted(missing)} file, and {sorted(members)} do")
     assert not problems, (

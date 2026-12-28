@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from cja_auto_sdr.cli import parser as parser_module
-from tests.cli_lab import ACTIONS, Lab, home_argv, is_number, names_option, option_flag
+from tests.cli_lab import ACTIONS, Lab, home_argv, is_number, names_option, option_flag, sample
 
 NUMBERS = ("nan", "inf", "-1", "0", "9" * 25)
 GARBAGE = ("", "((", "\u00b2x")
@@ -45,11 +45,20 @@ ANY_TEXT: dict[str, str] = {
 }
 """Options for which a wrong value cannot be told from a right one -> why."""
 
-NUMERIC = sorted(dest for dest, action in ACTIONS.items() if is_number(action))
+TYPED_NUMERIC = {dest for dest, action in ACTIONS.items() if is_number(action)}
+# Some options take a number or a word, such as --workers auto. Their sample value is a number.
+NUMERIC = sorted(
+    TYPED_NUMERIC
+    | {
+        dest
+        for dest, action in ACTIONS.items()
+        if action.option_strings and dest not in ANY_TEXT and sample(action)[-1].isdecimal()
+    }
+)
 TEXT = sorted(
     dest
     for dest, action in ACTIONS.items()
-    if action.option_strings and action.nargs is None and not action.choices and dest not in NUMERIC
+    if action.option_strings and action.nargs is None and not action.choices and dest not in TYPED_NUMERIC
 )
 
 
@@ -124,7 +133,7 @@ def test_text_that_means_nothing(dest, lab):
 def test_the_exceptions_for_free_text_are_real_options():
     assert set(ANY_TEXT) <= set(TEXT), f"Remove from ANY_TEXT: {sorted(set(ANY_TEXT) - set(TEXT))}"
     assert set(ZERO_DAYS_IS_FINE) <= set(TEXT)
-    assert set(NEGATIVE_IS_FINE) <= {action.dest for action in ACTIONS.values() if is_number(action)}
+    assert set(NEGATIVE_IS_FINE) <= set(NUMERIC)
 
 
 # ---------------------------------------------------------------------------
