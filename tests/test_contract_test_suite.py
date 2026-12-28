@@ -208,14 +208,16 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
         )
         return done.returncode, done.stdout + done.stderr
 
+    def order(output: str) -> list[str]:
+        return [line.split()[0].rpartition("::")[2] for line in output.splitlines() if "::" in line and "%]" in line]
+
     code, output = run("--order-seed", "7")
     assert code == 1, output
-    assert "11 passed, 2 errors" in output
+    assert "11 passed" in output
+    assert "2 errors" in output
     assert "a SIGINT or SIGTERM handler was replaced" in output
-    assert "tried to connect to 192.0.2.1" in output
-    order = [line.split()[0] for line in output.splitlines() if "::" in line and "%]" in line]
-    again = [line.split()[0] for line in run("--order-seed", "7")[1].splitlines() if "::" in line and "%]" in line]
-    plain = [line.split()[0] for line in run()[1].splitlines() if "::" in line and "%]" in line]
-    assert order == again
-    assert order != plain
-    assert sorted(order) == sorted(plain)
+    assert "tried to look up the host '192.0.2.1'" in output
+    in_file = [f"test_{name}" for name in ("leaves_a_variable", "leaves_a_handler", "swallows_the_refusal", *range(8))]
+    assert order(output) != in_file
+    assert sorted(order(output)) == sorted(in_file)
+    assert order(run("--order-seed", "7")[1]) == order(output)

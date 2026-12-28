@@ -34,8 +34,8 @@ CJA SDR Generator — a CLI tool for generating Solution Design Reference (SDR) 
 ```
 src/cja_auto_sdr/
 ├── __init__.py              # Lazy forwarding (__version__, main → generator)
-├── __main__.py              # Fast-path entry point (~553 lines)
-├── generator.py             # Main orchestrator (~8.4K lines, monolithic workhorse)
+├── __main__.py              # Fast-path entry point
+├── generator.py             # Main orchestrator (monolithic workhorse)
 │
 ├── api/                     # API client, resilience & caching
 │   ├── client.py            # CJA API wrapper
@@ -182,10 +182,12 @@ Fast-path flags (no heavy imports): `--version`/`-V`, `--help`/`-h`, `--exit-cod
 ### Commands
 
 ```bash
+uv run python scripts/check_all.py      # Every static CI check, in parallel (--fix repairs what it can)
 uv run pytest tests/                    # Full test suite
 uv run pytest tests/ -x -q              # Quick fail-fast run
 uv run ruff check src/ tests/ scripts/ examples/           # Lint (41 active rule sets), same paths as CI
 uv run ruff format --check src/ tests/ scripts/ examples/  # Format check (drop --check to rewrite files)
+uv run pytest tests/ --order-seed random  # Run the tests in another order; the seed is printed
 uv run pytest tests/ --collect-only -q  # Get accurate test count
 ```
 
@@ -194,7 +196,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | Workflow | Purpose |
 |----------|---------|
 | `tests.yml` | Unit tests (95% coverage gate, `-n auto` xdist), integration/e2e/slow/Linux smoke tests, macOS/Windows smoke tests (3.14 on PRs, 3.11+3.14 on main), package build + no-extras + pip-on-3.11 install checks |
-| `lint.yml` | Ruff check + format, actionlint, shellcheck, lockfile check (`uv lock --check`) |
+| `lint.yml` | Ruff check + format, README links, actionlint and shellcheck (pinned by `scripts/lint_tools.py`), lockfile check (`uv lock --check`) |
 | `dependency-review.yml` | Blocks pull requests that introduce moderate-or-higher vulnerable dependencies |
 | `dependabot-policy.yml` | Runs `scripts/dependabot_review.py` on pull requests to review the author and the actual lockfile changes |
 | `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` and merges, with no approval, the Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
@@ -206,6 +208,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 
 ### Test Organization
 
+- **Rules for tests:** `tests/hermetic.py` refuses network access and writes outside temporary folders. `tests/suite_rules.py` rejects sleeps, clock comparisons, tests without an assertion and mock clients without a spec. See `tests/README.md`
 - **Markers:** `unit` (default, auto-applied), `integration`, `e2e`, `slow`, `smoke`, `run_summary_contract`
 - **Auto-classification:** `conftest.py` applies markers from `category_rules.py` to all tests automatically
 - **Parallelism:** Unit CI slice uses `pytest-xdist` (`-n auto`); no global xdist in `pytest.ini`
@@ -213,6 +216,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 
 ### Test Conventions
 
+- The mock of the CJA client is `make_cja_mock()` from `tests/cja_mock.py`, which has only the methods of the real client
 - Mock pattern: `@patch('cja_auto_sdr.generator.cjapy')`, `@patch('cja_auto_sdr.generator.configure_cjapy')`
 - Output capture: `capsys` (pytest built-in) for stdout/stderr
 - File tests: `tmp_path` fixture for temporary directories
@@ -303,7 +307,7 @@ When adding new CLI flags, update these docs:
 
 ### Documentation Inventory (`docs/`)
 
-25 files covering: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview, calculated metrics inventory, derived fields inventory, segments inventory, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/`.
+The guides cover: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview, calculated metrics inventory, derived fields inventory, segments inventory, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/`.
 
 ---
 
@@ -311,7 +315,10 @@ When adding new CLI flags, update these docs:
 
 | Script | Purpose |
 |--------|---------|
-| `check_version_sync.py` | Validates version consistency across 8 files against canonical source |
+| `check_version_sync.py` | Validates version consistency against the canonical source, and reports a file with the version that is not in its list |
+| `check_all.py` | Runs every static CI check in parallel with the commands that CI uses. `--fix` repairs what a tool can repair |
+| `lint_tools.py` | Downloads the pinned shellcheck and actionlint, checks their SHA-256 and runs them |
+| `check_dist.py` | Compares the wheel and the source package with the files in git, and tests the installed tool from an empty folder |
 | `update_test_counts.py` | Updates/validates test counts in README files (`--check` for CI) |
 | `orchestrator.py` | Subprocess orchestration for programmatic automation |
 | `github_actions_audit.py` | Helpers for the example GitHub Actions SDR audit workflow in `examples/` |

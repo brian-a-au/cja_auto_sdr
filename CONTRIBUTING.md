@@ -51,22 +51,22 @@ that contract, update AGENTS.md in the same pull request.
 Run these before you open a pull request. CI runs the same checks.
 
 ```bash
-uv run ruff check src/ tests/ scripts/ examples/
-uv run ruff format --check src/ tests/ scripts/ examples/
+uv run python scripts/check_all.py
 uv run pytest tests/ -x -q
 ```
+
+The first command runs every static check of CI at the same time, with the same
+commands and tool versions. It takes a few seconds. With `--fix` it also repairs
+what a tool can repair: the format, the lockfile and the test counts in the README
+files.
 
 The unit suite must keep at least 95% coverage. Add tests for new behavior and
 for each bug you fix.
 
-If you add or remove tests, refresh the test counts in the README files:
-
-```bash
-uv run python scripts/update_test_counts.py
-```
-
-If you add a new test file, also add a row for it to the table in
-[tests/README.md](tests/README.md).
+If you add or remove tests, run `scripts/check_all.py --fix` to refresh the test
+counts. If you add a new test file, also add a row for it to the table in
+[tests/README.md](tests/README.md). That file also explains the rules for tests,
+e.g., a test must not use the network or write outside its temporary folder.
 
 ## Documentation
 
