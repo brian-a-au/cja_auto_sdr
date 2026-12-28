@@ -567,7 +567,7 @@ def _normalized_similarity_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, 
         dv2_id = normalize_org_report_data_view_id(pair[1])
         if not dv1_id or not dv2_id:
             continue
-        normalized_pairs.add(tuple(sorted((dv1_id, dv2_id))))
+        normalized_pairs.add((min(dv1_id, dv2_id), max(dv1_id, dv2_id)))
     return normalized_pairs
 
 

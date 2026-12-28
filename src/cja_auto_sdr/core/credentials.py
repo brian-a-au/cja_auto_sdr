@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config_validation import validate_credentials
 from cja_auto_sdr.core.constants import (
@@ -35,6 +35,9 @@ from cja_auto_sdr.core.exceptions import (
     ProfileConfigError,
     ProfileNotFoundError,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 def normalize_credential_value(value: Any) -> str:
@@ -132,7 +135,7 @@ class CredentialLoader(ABC):
     def source_name(self) -> str:
         """Return the name of this credential source."""
 
-    def load(self, logger: logging.Logger) -> dict[str, str] | None:
+    def load(self, logger: AnyLogger) -> dict[str, str] | None:
         """Load credentials, handling errors gracefully.
 
         Args:
@@ -151,7 +154,7 @@ class CredentialLoader(ABC):
             return None
 
     @abstractmethod
-    def _load_impl(self, logger: logging.Logger) -> dict[str, Any] | None:
+    def _load_impl(self, logger: AnyLogger) -> dict[str, Any] | None:
         """Implementation-specific loading logic.
 
         Args:
@@ -172,7 +175,7 @@ class JsonFileCredentialLoader(CredentialLoader):
     def source_name(self) -> str:
         return f"json:{self.file_path.name}"
 
-    def _load_impl(self, logger: logging.Logger) -> dict[str, Any] | None:
+    def _load_impl(self, logger: AnyLogger) -> dict[str, Any] | None:
         if not os.path.exists(self.file_path):
             return None
 
@@ -196,7 +199,7 @@ class DotenvCredentialLoader(CredentialLoader):
     def source_name(self) -> str:
         return f"dotenv:{self.file_path.name}"
 
-    def _load_impl(self, _logger: logging.Logger) -> dict[str, Any] | None:
+    def _load_impl(self, _logger: AnyLogger) -> dict[str, Any] | None:
         if not os.path.exists(self.file_path):
             return None
 
@@ -233,7 +236,7 @@ class EnvironmentCredentialLoader(CredentialLoader):
     def source_name(self) -> str:
         return "environment"
 
-    def _load_impl(self, _logger: logging.Logger) -> dict[str, Any] | None:
+    def _load_impl(self, _logger: AnyLogger) -> dict[str, Any] | None:
         credentials = {}
         for config_key, env_var in ENV_VAR_MAPPING.items():
             value = os.environ.get(env_var)
@@ -301,7 +304,9 @@ def _has_credential_field(credentials: dict[str, str] | None) -> bool:
 
 
 def _same_credential(first: dict[str, str] | None, second: dict[str, str] | None) -> bool:
-    return bool(first) and bool(second) and _comparable_credential(first) == _comparable_credential(second)
+    if not first or not second:
+        return False
+    return _comparable_credential(first) == _comparable_credential(second)
 
 
 # ==================== THE .ENV FILE OF THE WORKING FOLDER ====================
@@ -452,7 +457,7 @@ class Lookup:
 class _LookupRun:
     """One run of the lookup. It follows rule L3.1 and stops at the first source that holds a credential field."""
 
-    def __init__(self, *, config_file: str | Path, config_file_given: bool, logger: logging.Logger) -> None:
+    def __init__(self, *, config_file: str | Path, config_file_given: bool, logger: AnyLogger) -> None:
         self.config_file = config_file
         self.config_file_given = config_file_given
         self.logger = logger
@@ -772,9 +777,9 @@ class _LookupRun:
         out.sources.append(entry)
         if out.decided:
             entry["skipped"] = "lower_priority"
-            dotenv_won = out.winner is not None and out.winner["kind"] == "dotenv"
             if (
-                dotenv_won
+                out.winner is not None
+                and out.winner["kind"] == "dotenv"
                 and not missing_standard_fields(credentials)
                 and not _same_credential(dotenv_credentials, credentials)
             ):
@@ -812,7 +817,7 @@ def lookup_credential(
     profile_flag: str | None = None,
     config_file: str | Path = DEFAULT_CONFIG_FILE,
     config_file_given: bool = False,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> Lookup:
     """Find the credential in the one order of rule L3.1. Makes no network call and never raises.
 
@@ -895,7 +900,7 @@ class CredentialResolver:
     variables, then ``.env`` in the working folder, then the default config file.
     """
 
-    def __init__(self, logger: logging.Logger):
+    def __init__(self, logger: AnyLogger):
         self.logger = logger
 
     def resolve(
@@ -928,7 +933,7 @@ class CredentialResolver:
             error = found.error or CredentialSourceError("No valid credentials found", source="all")
             # One line with the code of the standard, so that a tool that runs this one as a
             # child process and hides its stderr can still show why the lookup stopped.
-            problem = found.problems[0] if found.problems else {"code": error.code or "no_credential"}
+            problem: dict[str, Any] = found.problems[0] if found.problems else {"code": error.code or "no_credential"}
             emit_error(problem["code"], problem.get("message") or error.message, missing=problem.get("missing"))
             raise error
         for notice in found.notices:
@@ -967,7 +972,7 @@ def load_credentials_from_env() -> dict[str, str] | None:
     return filter_credentials(credentials) or None
 
 
-def validate_env_credentials(credentials: dict[str, str], logger: logging.Logger) -> bool:
+def validate_env_credentials(credentials: dict[str, str], logger: AnyLogger) -> bool:
     """
     Validate that environment credentials have minimum required fields for OAuth.
 

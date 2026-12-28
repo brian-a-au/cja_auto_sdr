@@ -20,6 +20,8 @@ from cja_auto_sdr.core.credential_notices import mask_client_id
 from tests.contract_harness import (
     ACCESS_TOKEN,
     CREDENTIALS,
+    DV_ID,
+    DV_ID_2,
     MODES,
     FakeOrg,
     Workspace,
@@ -117,26 +119,42 @@ def test_the_masked_values_say_little():
     assert sum(1 for char in masked if char != "*") <= 8
 
 
+STATE_RUNS = [
+    *(mode.argv for fault, mode in RUNS if fault == "healthy"),
+    ("--org-report", "--use-cache"),
+    ("--diff", DV_ID, DV_ID_2, "--auto-snapshot"),
+]
+"""Every mode, and the options that make the tool keep state."""
+
+
+def _is_state(path: Path, workspace: Workspace) -> bool:
+    """Files in the home folder, and data view snapshots in any folder."""
+    return path.is_relative_to(workspace.home) or b'"snapshot_version"' in path.read_bytes()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no file modes")
 def test_state_and_credentials_are_private(tmp_path):
-    """With the usual umask, nobody else can read a stored credential, a cache, a snapshot in the home folder, or list the profiles."""
+    """With the usual umask, nobody else can read a stored credential, a cache or a snapshot, or list the profiles."""
     old = os.umask(0o022)
     try:
-        wrong = []
-        for number, mode in enumerate(mode for name, mode in RUNS if name == "healthy"):
+        wrong, kept = [], 0
+        for number, argv in enumerate(STATE_RUNS):
             workspace = Workspace.create(tmp_path / str(number))
-            before = {path for folder in (workspace.root, workspace.home) for path in folder.rglob("*")}
-            run_cli(mode.argv, workspace)
-            profiles = workspace.home / ".cja"
+            prepared = workspace.expand(argv)
+            before = set(tmp_path.rglob("*"))
+            run_cli(prepared, workspace)
+            new = set(tmp_path.rglob("*")) - before
+            private = [path for path in new if path.is_file() and _is_state(path, workspace)]
+            private += [path for path in new if path.is_dir() and path.is_relative_to(workspace.home / ".cja")]
+            kept += len(private)
             wrong += [
-                f"{mode.name}: {path.relative_to(tmp_path)} has mode {stat.S_IMODE(path.stat().st_mode):04o}"
-                for path in workspace.home.rglob("*")
-                if path not in before
-                and (path.is_file() or path.is_relative_to(profiles))
-                and path.stat().st_mode & 0o077
+                f"{' '.join(argv)}: {path.relative_to(tmp_path)} has mode {stat.S_IMODE(path.stat().st_mode):04o}"
+                for path in private
+                if path.stat().st_mode & 0o077
             ]
     finally:
         os.umask(old)
+    assert kept > 5, "The runs left almost no state. Look at STATE_RUNS."
     assert not wrong, "Other users can read this state. Use write_json_atomic() and make_private_dirs():\n" + "\n".join(
         wrong
     )

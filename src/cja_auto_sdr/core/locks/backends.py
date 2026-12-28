@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import socket
+import sys
 import threading
 import time
 import uuid
@@ -30,10 +31,13 @@ from cja_auto_sdr.core.error_policies import RECOVERABLE_LOCK_METADATA_PARSE_EXC
 
 _logger = logging.getLogger(__name__)
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - exercised on non-POSIX only
+if sys.platform == "win32":
     fcntl = None
+else:
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - exercised on non-POSIX only
+        fcntl = None  # type: ignore[assignment]  # the module or None
 
 _FLOCK_UNSUPPORTED_ERRNOS = {
     err_no
@@ -326,7 +330,8 @@ def _is_windows_process_running(pid: int) -> bool:
     still_active = 259
     error_access_denied = 5
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    # unused-ignore: these two names exist only when mypy runs with --platform win32.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel32.GetExitCodeProcess.restype = wintypes.BOOL
@@ -336,7 +341,8 @@ def _is_windows_process_running(pid: int) -> bool:
     handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
     if not handle:
         # Access denied means the process exists but belongs to another user.
-        return ctypes.get_last_error() == error_access_denied
+        last_error: int = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
+        return last_error == error_access_denied
     try:
         exit_code = wintypes.DWORD()
         if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
@@ -454,7 +460,9 @@ class LockHandle(Protocol):
     """Opaque backend-specific lock handle."""
 
     lock_path: Path
+    fd: int
     lock_id: str
+    closed: bool
 
 
 class LockBackend(Protocol):
@@ -500,7 +508,7 @@ class FcntlFileLockBackend:
     def is_supported() -> bool:
         return fcntl is not None
 
-    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> _FcntlLockHandle | None:
+    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> LockHandle | None:
         result = self.acquire_result(lock_path, stale_threshold_seconds)
         if result.status == AcquireStatus.ACQUIRED and result.handle is not None:
             return result.handle
@@ -657,7 +665,7 @@ class FcntlFileLockBackend:
         with contextlib.suppress(OSError):
             os.close(fd)
 
-    def release(self, handle: _FcntlLockHandle) -> None:
+    def release(self, handle: LockHandle) -> None:
         if handle.closed:
             return
         try:
@@ -672,14 +680,14 @@ class FcntlFileLockBackend:
                 os.close(handle.fd)
             handle.closed = True
 
-    def write_info(self, handle: _FcntlLockHandle, info: LockInfo) -> None:
+    def write_info(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed:
             raise OSError("lock handle is closed")
         if not self._fd_matches_path(handle.fd, handle.lock_path):
             raise OSError(errno.ESTALE, "lock path changed while writing metadata")
         _write_info_path(_metadata_path(handle.lock_path), info)
 
-    def write_failure_tombstone(self, handle: _FcntlLockHandle, info: LockInfo) -> None:
+    def write_failure_tombstone(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed or not self._fd_matches_path(handle.fd, handle.lock_path):
             return
         stale_info = LockInfo(
@@ -717,8 +725,8 @@ class FcntlFileLockBackend:
                 return _ReadInfoOutcome(info=None, state="missing", source_path=None)
             if attempt < self.metadata_read_retry_attempts:
                 time.sleep(self.metadata_read_retry_sleep_seconds)
-        source = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
-        return _ReadInfoOutcome(info=None, state="unreadable", source_path=source)
+        unreadable = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
+        return _ReadInfoOutcome(info=None, state="unreadable", source_path=unreadable)
 
 
 @dataclass
@@ -744,7 +752,7 @@ class LeaseFileLockBackend:
     release_unlink_attempts = 5
     release_unlink_retry_sleep_seconds = 0.02
 
-    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> _LeaseLockHandle | None:
+    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> LockHandle | None:
         result = self.acquire_result(lock_path, stale_threshold_seconds)
         if result.status == AcquireStatus.ACQUIRED and result.handle is not None:
             return result.handle
@@ -872,6 +880,7 @@ class LeaseFileLockBackend:
 
     def _read_info_with_retries(self, lock_path: Path) -> _ReadInfoOutcome:
         metadata_path = _metadata_path(lock_path)
+        legacy_candidate = False
         for attempt in range(self.unreadable_retry_attempts + 1):
             info = self.read_info(lock_path)
             if info is not None:
@@ -884,10 +893,10 @@ class LeaseFileLockBackend:
                 return _ReadInfoOutcome(info=None, state="missing", source_path=None)
             if attempt < self.unreadable_retry_attempts:
                 time.sleep(self.unreadable_retry_sleep_seconds)
-        source = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
-        return _ReadInfoOutcome(info=None, state="unreadable", source_path=source)
+        unreadable = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
+        return _ReadInfoOutcome(info=None, state="unreadable", source_path=unreadable)
 
-    def release(self, handle: _LeaseLockHandle) -> None:
+    def release(self, handle: LockHandle) -> None:
         if handle.closed:
             return
 
@@ -899,7 +908,7 @@ class LeaseFileLockBackend:
             with _HELD_LEASE_LOCK_IDS_GUARD:
                 _HELD_LEASE_LOCK_IDS.discard(handle.lock_id)
 
-    def _remove_own_files(self, handle: _LeaseLockHandle) -> None:
+    def _remove_own_files(self, handle: LockHandle) -> None:
         held_inode = self._fstat_inode(handle.fd)
         with contextlib.suppress(OSError):
             os.close(handle.fd)
@@ -927,7 +936,7 @@ class LeaseFileLockBackend:
         # file-handle contention), write stale metadata so contenders can recover.
         self._write_stale_tombstone(handle.lock_path, handle.lock_id, held_inode)
 
-    def write_info(self, handle: _LeaseLockHandle, info: LockInfo) -> None:
+    def write_info(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed:
             raise OSError("lock handle is closed")
         held_inode = self._fstat_inode(handle.fd)

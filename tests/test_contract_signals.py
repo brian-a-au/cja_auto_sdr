@@ -11,16 +11,19 @@ import ast
 import json
 import signal
 import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType, SimpleNamespace
 from typing import Any
 
 import pytest
+import requests
 
 import cja_auto_sdr
 from cja_auto_sdr.cli.commands import watch
-from tests.contract_harness import DV_ID, DV_ID_2, CliResult, Workspace, run_cli
+from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, data_view, healthy_org, run_cli
 
 SOURCE = Path(cja_auto_sdr.__file__).parent
 SIGNALS = (signal.SIGINT, signal.SIGTERM)
@@ -42,12 +45,22 @@ class SignalAtLine:
 
     def start(self) -> None:
         self.real_time, self.real_trace = watch.time, sys.gettrace()
+        self.after: set[str] = set()
+        self.real_request = request = requests.Session.request
+
+        def note(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
+            if self.sent_at is not None:
+                self.after.update(dv_id for dv_id in (DV_ID, DV_ID_2) if dv_id in url)
+            return request(session, method, url, **kwargs)
+
+        requests.Session.request = note  # type: ignore[method-assign]
         watch.time = SimpleNamespace(sleep=self._sleep, monotonic=lambda: self.now, time=lambda: self.now)
         sys.settrace(self._trace)
 
     def stop(self) -> None:
         sys.settrace(self.real_trace)
         watch.time = self.real_time
+        requests.Session.request = self.real_request  # type: ignore[method-assign]
 
     def _sleep(self, seconds: float) -> None:
         self.now += seconds if self.sent_at is not None else 1000
@@ -105,12 +118,97 @@ def test_watch_stops_at_every_line(handlers, tmp_path):
         if result.escaped is not None or result.exit_code != 0:
             problems.append(f"{where}: exit code {result.exit_code}, {result.escaped!r}")
         problems += [f"{where}: {one.name} is not back" for one in SIGNALS if signal.getsignal(one) is not handlers]
+        if len(sender.after) > 1:
+            problems.append(f"{where}: the cycle went on with the other data views")
         for line in result.stdout.splitlines():
             json.loads(line)
         for one in SIGNALS:
             signal.signal(one, handlers)
     assert not problems, (
         "--watch must end soon after a signal, whatever it does at that moment, and give the signal handlers back:\n"
+        + "\n".join(problems)
+    )
+
+
+MANY = [f"dv_many_{number:02d}" for number in range(40)]
+INTERRUPTED_RUNS = {
+    **{
+        mode.name: mode.argv
+        for mode in MODES
+        if mode.network and not mode.subprocess_only and "notion" not in mode.name
+    },
+    "batch": ("--batch", *MANY, "--continue-on-error"),
+    "stats": (*MANY, "--stats"),
+}
+"""Every mode that calls Adobe. The two with a list of data views get many."""
+
+
+class InterruptAtRequest:
+    """Presses Ctrl+C during the given API request, and counts the requests that start later."""
+
+    def __init__(self, position: int):
+        self.position = position
+        self.seen = 0
+        self.after = 0
+        self.running = 0
+        self.lock = threading.Lock()
+
+    def start(self) -> None:
+        self.real = request = requests.Session.request
+
+        def interrupt(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
+            with self.lock:
+                self.seen += 1
+                self.after += self.seen > self.position
+                self.running += 1
+                now = self.seen == self.position
+            try:
+                if now:
+                    signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+                if self.seen >= self.position:
+                    time.sleep(0.005)
+                return request(session, method, url, **kwargs)
+            finally:
+                with self.lock:
+                    self.running -= 1
+
+        requests.Session.request = interrupt  # type: ignore[method-assign]
+
+    def stop(self) -> None:
+        self.running_at_exit = self.running
+        requests.Session.request = self.real  # type: ignore[method-assign]
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a signal for the main thread")
+def test_ctrl_c_ends_every_mode(tmp_path):
+    """Requests that are under way may finish. The queued ones must not start."""
+    org = healthy_org()
+    for number, dv_id in enumerate(MANY):
+        org.data_views.append(data_view(dv_id, f"Many {number}"))
+        org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    old = signal.signal(signal.SIGINT, signal.default_int_handler)
+    problems = []
+    try:
+        for number, (name, argv) in enumerate(INTERRUPTED_RUNS.items()):
+            workspace = Workspace.create(tmp_path / str(number))
+            prepared = workspace.expand(argv)
+            for position in (2, 8):
+                sender = InterruptAtRequest(position)
+                result = run_cli(prepared, workspace, org=org, patches=[lambda sender=sender: sender])
+                if sender.seen < position:
+                    continue
+                where = f"{name}, Ctrl+C at request {position}"
+                # Python itself turns a KeyboardInterrupt that leaves main() into exit code 130.
+                if result.exit_code != 130 and not isinstance(result.escaped, KeyboardInterrupt):
+                    problems.append(f"{where}: exit code {result.exit_code}, {result.escaped!r}")
+                if sender.after > len(MANY):
+                    problems.append(f"{where}: {sender.after} more requests")
+                if "--org-report" in argv and sender.running_at_exit:
+                    problems.append(f"{where}: the org lock is free, and {sender.running_at_exit} requests still run")
+    finally:
+        signal.signal(signal.SIGINT, old)
+    assert not problems, (
+        "After Ctrl+C cancel the queued futures, wait for the running ones, and let KeyboardInterrupt through:\n"
         + "\n".join(problems)
     )
 

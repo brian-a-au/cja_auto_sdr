@@ -7,14 +7,20 @@ caller can use it without joining the ``api.client`` import cycle.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.constants import DATA_VIEW_LIST_LIMIT
+
+if TYPE_CHECKING:
+    import cjapy
+    import pandas as pd
+
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _module_logger = logging.getLogger(__name__)
 
 
-def list_data_views(cja: Any, logger: logging.Logger | None = None) -> Any:
+def list_data_views(cja: cjapy.CJA, logger: AnyLogger | None = None) -> pd.DataFrame:
     """Return ``cja.getDataViews()`` with every data view on one page.
 
     cjapy 0.3.2 and earlier read a ``last`` key that the data views endpoint does

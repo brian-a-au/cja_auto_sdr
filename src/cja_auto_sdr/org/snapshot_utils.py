@@ -1069,7 +1069,7 @@ def normalized_similarity_pair_ids(pair: Mapping[str, Any]) -> tuple[str, str] |
     ).normalized
     if not dv1 or not dv2 or dv1 == dv2:
         return None
-    return tuple(sorted((dv1, dv2)))
+    return min(dv1, dv2), max(dv1, dv2)
 
 
 def _org_report_high_similarity_pairs_from_rows(

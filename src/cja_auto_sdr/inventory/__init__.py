@@ -9,6 +9,8 @@ Provides inventory builders for CJA components:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cja_auto_sdr.inventory.calculated_metrics import (
     CalculatedMetricsInventory,
     CalculatedMetricsInventoryBuilder,
@@ -62,10 +64,13 @@ __all__ = [
 ]
 
 
-from cja_auto_sdr.core.lazy import make_getattr
+if TYPE_CHECKING:
+    from cja_auto_sdr.inventory.summary import display_inventory_summary
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(
-    __name__,
-    ["display_inventory_summary"],
-    mapping={"display_inventory_summary": "cja_auto_sdr.inventory.summary"},
-)
+    __getattr__ = make_getattr(
+        __name__,
+        ["display_inventory_summary"],
+        mapping={"display_inventory_summary": "cja_auto_sdr.inventory.summary"},
+    )

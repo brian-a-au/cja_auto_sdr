@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.api.resilience import ErrorMessageHelper
 from cja_auto_sdr.core.constants import (
@@ -13,6 +13,9 @@ from cja_auto_sdr.core.constants import (
     CREDENTIAL_FIELDS,
     JWT_DEPRECATED_FIELDS,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 class ConfigValidator:
@@ -119,7 +122,7 @@ class ConfigValidator:
         return True, None
 
     @classmethod
-    def validate_all(cls, credentials: dict[str, str], logger: logging.Logger) -> list[str]:
+    def validate_all(cls, credentials: dict[str, str], logger: AnyLogger) -> list[str]:
         """
         Run all validations and return list of issues.
 
@@ -134,22 +137,22 @@ class ConfigValidator:
 
         # Validate ORG_ID
         if "org_id" in credentials:
-            valid, error = cls.validate_org_id(credentials["org_id"])
-            if not valid:
+            _valid, error = cls.validate_org_id(credentials["org_id"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
         # Validate CLIENT_ID
         if "client_id" in credentials:
-            valid, error = cls.validate_client_id(credentials["client_id"])
-            if not valid:
+            _valid, error = cls.validate_client_id(credentials["client_id"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
         # Validate SECRET
         if "secret" in credentials:
-            valid, error = cls.validate_secret(credentials["secret"])
-            if not valid:
+            _valid, error = cls.validate_secret(credentials["secret"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
@@ -165,7 +168,7 @@ class ConfigValidator:
 
 def validate_credentials(
     credentials: dict[str, str],
-    logger: logging.Logger,
+    logger: AnyLogger,
     strict: bool = False,
     source: str = "unknown",
 ) -> tuple[bool, list[str]]:
@@ -221,7 +224,7 @@ def validate_credentials(
     return is_valid, issues
 
 
-def validate_config_file(config_file: str | Path, logger: logging.Logger) -> bool:
+def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
     """
     Validate configuration file exists and has required structure.
 

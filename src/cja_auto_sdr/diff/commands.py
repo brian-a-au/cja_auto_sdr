@@ -12,17 +12,21 @@ import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import OutputError
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
+from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
+from cja_auto_sdr.diff.models import DataViewSnapshot
 from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
 from cja_auto_sdr.output.diff.common import _display_name
 from cja_auto_sdr.output.excel_staging import prepare_staged_destination
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ApiText
     from cja_auto_sdr.diff.models import DiffResult
 
 __all__ = [
@@ -33,10 +37,17 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 # Diff formats that render exactly one file, so --diff-output can name it.
@@ -47,7 +58,7 @@ class _DiffOutputDestinationError(OutputError):
     """The ``--diff-output`` destination cannot be written (hard-linked or not a regular file)."""
 
 
-def _print_diff_output_destination_error(generator: Any, error: OutputError) -> None:
+def _print_diff_output_destination_error(error: OutputError) -> None:
     print(generator.ConsoleColors.error(f"ERROR: Cannot write --diff-output: {error!s}"), file=sys.stderr)
 
 
@@ -109,9 +120,8 @@ def _write_diff_report(
 
 
 def _print_cross_data_view_inventory_error(
-    generator: Any,
-    source_snapshot: Any,
-    target_name: str | None,
+    source_snapshot: DataViewSnapshot,
+    target_name: ApiText,
     target_id: str,
     *,
     output_format: str = "console",
@@ -167,12 +177,12 @@ def _populate_diff_advisory_rollup(
         logging.getLogger("diff").debug("Advisory rollup computation failed", exc_info=True)
 
 
-def _emit_api_failure_hint(generator: Any, exc: Exception) -> None:
+def _emit_api_failure_hint(exc: Exception) -> None:
     """Print a diff/snapshot API hint to stderr when one is available."""
     generator._print_api_hint(exc, file=sys.stderr)
 
 
-def _emit_requested_inventory_failure(generator: Any, exc: Exception, *, is_machine_readable: bool = True) -> bool:
+def _emit_requested_inventory_failure(exc: Exception, *, is_machine_readable: bool = True) -> bool:
     stage = getattr(exc, "_cja_snapshot_failure_stage", None)
     if stage not in {"calculated_metrics_inventory", "segments_inventory", "requested_inventory_validation"}:
         return False
@@ -189,9 +199,7 @@ def _emit_requested_inventory_failure(generator: Any, exc: Exception, *, is_mach
     return True
 
 
-def _warn_threshold_exit_code(
-    generator: Any, diff_result: Any, warn_threshold: float | None, *, quiet_diff: bool
-) -> int | None:
+def _warn_threshold_exit_code(diff_result: DiffResult, warn_threshold: float | None, *, quiet_diff: bool) -> int | None:
     """Return exit code 3 when the larger change percentage exceeds ``warn_threshold``.
 
     Prints the warning to stderr unless ``quiet_diff`` is set. Returns None when no
@@ -225,7 +233,6 @@ def handle_snapshot_command(
     include_segments: bool = False,
 ) -> bool:
     """Handle the --snapshot command to save a data view snapshot."""
-    generator = _generator_module()
     try:
         inventory_info = []
         if include_calculated_metrics:
@@ -263,13 +270,13 @@ def handle_snapshot_command(
                 include_segments=include_segments,
             )
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            if _emit_requested_inventory_failure(generator, e):
+            if _emit_requested_inventory_failure(e):
                 return False
             print(
                 generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"),
                 file=sys.stderr,
             )
-            _emit_api_failure_hint(generator, e)
+            _emit_api_failure_hint(e)
             return False
         saved_path = snapshot_manager.save_snapshot(snapshot, snapshot_file)
 
@@ -296,7 +303,7 @@ def handle_snapshot_command(
         print(
             generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"), file=sys.stderr
         )
-        _emit_api_failure_hint(generator, e)
+        _emit_api_failure_hint(e)
         return False
 
 
@@ -333,12 +340,11 @@ def handle_diff_command(
     keep_last_specified: bool = False,
     keep_since_specified: bool = False,
     profile: str | None = None,
-    diff_config=None,
+    diff_config: generator.DiffConfig | None = None,
     output_to_stdout: bool = False,
     runtime_details: dict[str, Any] | None = None,
 ) -> tuple[bool, bool, int | None]:
     """Handle the --diff command to compare two data views."""
-    generator = _generator_module()
     if diff_config is None:
         diff_config = generator.DiffConfig(
             source_id=source_id,
@@ -408,8 +414,8 @@ def handle_diff_command(
     keep_since_specified = diff_config.keep_since_specified
     profile = diff_config.profile
 
+    logger = logging.getLogger(__name__)
     try:
-        logger = logging.getLogger(__name__)
         logger.setLevel(logging.INFO if not quiet else logging.WARNING)
 
         if reverse_diff:
@@ -446,7 +452,7 @@ def handle_diff_command(
                 generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
                 file=sys.stderr,
             )
-            _emit_api_failure_hint(generator, e)
+            _emit_api_failure_hint(e)
             logger.debug("Diff comparison failed during data view fetch", exc_info=True)
             return False, False, None
 
@@ -505,7 +511,7 @@ def handle_diff_command(
         )
         diff_result = comparator.compare(source_snapshot, target_snapshot, source_label, target_label)
 
-        exit_code_override = _warn_threshold_exit_code(generator, diff_result, warn_threshold, quiet_diff=quiet_diff)
+        exit_code_override = _warn_threshold_exit_code(diff_result, warn_threshold, quiet_diff=quiet_diff)
 
         if not quiet_diff:
             effective_format = "pr-comment" if format_pr_comment else output_format
@@ -533,7 +539,7 @@ def handle_diff_command(
                     output_to_stdout=output_to_stdout,
                 )
             except _DiffOutputDestinationError as e:
-                _print_diff_output_destination_error(generator, e)
+                _print_diff_output_destination_error(e)
                 return False, False, None
             if not quiet and output_format != "console" and not output_to_stdout:
                 print()
@@ -549,7 +555,7 @@ def handle_diff_command(
             generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
             file=sys.stderr,
         )
-        _emit_api_failure_hint(generator, e)
+        _emit_api_failure_hint(e)
         logger.debug("Diff comparison failed", exc_info=True)
         return False, False, None
 
@@ -589,12 +595,11 @@ def handle_diff_snapshot_command(
     profile: str | None = None,
     include_calc_metrics: bool = False,
     include_segments: bool = False,
-    diff_snapshot_config=None,
+    diff_snapshot_config: generator.DiffSnapshotConfig | None = None,
     output_to_stdout: bool = False,
     runtime_details: dict[str, Any] | None = None,
 ) -> tuple[bool, bool, int | None]:
     """Handle the --diff-snapshot command to compare a data view against a saved snapshot."""
-    generator = _generator_module()
     if diff_snapshot_config is None:
         diff_snapshot_config = generator.DiffSnapshotConfig(
             data_view_id=data_view_id,
@@ -668,8 +673,8 @@ def handle_diff_snapshot_command(
     include_calc_metrics = diff_snapshot_config.include_calc_metrics
     include_segments = diff_snapshot_config.include_segments
 
+    logger = logging.getLogger(__name__)
     try:
-        logger = logging.getLogger(__name__)
         logger.setLevel(logging.INFO if not quiet else logging.WARNING)
 
         if not quiet and not quiet_diff:
@@ -694,9 +699,7 @@ def handle_diff_snapshot_command(
         source_snapshot = snapshot_manager.load_snapshot(snapshot_file)
 
         if (include_calc_metrics or include_segments) and source_snapshot.data_view_id != data_view_id:
-            _print_cross_data_view_inventory_error(
-                generator, source_snapshot, None, data_view_id, output_format=output_format
-            )
+            _print_cross_data_view_inventory_error(source_snapshot, None, data_view_id, output_format=output_format)
             return False, False, None
 
         missing_inventory = []
@@ -768,7 +771,7 @@ def handle_diff_snapshot_command(
                 generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
                 file=sys.stderr,
             )
-            _emit_api_failure_hint(generator, e)
+            _emit_api_failure_hint(e)
             logger.debug("Diff-snapshot comparison failed during data view fetch", exc_info=True)
             return False, False, None
 
@@ -792,9 +795,9 @@ def handle_diff_snapshot_command(
                 try:
                     from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
 
-                    builder = SegmentsInventoryBuilder(logger=logger)
-                    inventory = builder.build(cja, data_view_id, target_snapshot.data_view_name)
-                    target_snapshot.segments_inventory = [s.to_full_dict() for s in inventory.segments]
+                    segments_builder = SegmentsInventoryBuilder(logger=logger)
+                    segments = segments_builder.build(cja, data_view_id, target_snapshot.data_view_name)
+                    target_snapshot.segments_inventory = [s.to_full_dict() for s in segments.segments]
                     if not quiet and not quiet_diff:
                         print(f"  Segments: {len(target_snapshot.segments_inventory)} items")
                 except generator.RECOVERABLE_OPTIONAL_INVENTORY_EXCEPTIONS as e:
@@ -858,7 +861,7 @@ def handle_diff_snapshot_command(
             source_label, target_label = labels
         diff_result = comparator.compare(source_snapshot, target_snapshot, source_label, target_label)
 
-        exit_code_override = _warn_threshold_exit_code(generator, diff_result, warn_threshold, quiet_diff=quiet_diff)
+        exit_code_override = _warn_threshold_exit_code(diff_result, warn_threshold, quiet_diff=quiet_diff)
 
         if not quiet_diff:
             effective_format = "pr-comment" if format_pr_comment else output_format
@@ -886,7 +889,7 @@ def handle_diff_snapshot_command(
                     output_to_stdout=output_to_stdout,
                 )
             except _DiffOutputDestinationError as e:
-                _print_diff_output_destination_error(generator, e)
+                _print_diff_output_destination_error(e)
                 return False, False, None
             if not quiet and output_format != "console" and not output_to_stdout:
                 print()
@@ -896,25 +899,25 @@ def handle_diff_snapshot_command(
         _populate_diff_advisory_rollup(runtime_details, diff_result, changes_only=changes_only)
         return True, diff_result.summary.has_changes, exit_code_override
     except FileNotFoundError as e:
-        if _emit_requested_inventory_failure(generator, e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
             return False, False, None
         print(generator.ConsoleColors.error(f"ERROR: Snapshot file not found: {snapshot_file}"), file=sys.stderr)
         return False, False, None
     except ValueError as e:
-        if _emit_requested_inventory_failure(generator, e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
             return False, False, None
         print(generator.ConsoleColors.error(f"ERROR: Invalid snapshot file: {e!s}"), file=sys.stderr)
         return False, False, None
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        if _emit_requested_inventory_failure(generator, e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
             return False, False, None
         print(
             generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
             file=sys.stderr,
         )
-        _emit_api_failure_hint(generator, e)
+        _emit_api_failure_hint(e)
         logger.debug("Diff-snapshot comparison failed", exc_info=True)
         return False, False, None
 
@@ -949,9 +952,8 @@ def handle_compare_snapshots_command(
     runtime_details: dict[str, Any] | None = None,
 ) -> tuple[bool, bool, int | None]:
     """Handle the --compare-snapshots command to compare two snapshot files directly."""
-    generator = _generator_module()
+    logger = logging.getLogger(__name__)
     try:
-        logger = logging.getLogger(__name__)
         logger.setLevel(logging.INFO if not quiet else logging.WARNING)
 
         if not quiet and not quiet_diff:
@@ -975,7 +977,6 @@ def handle_compare_snapshots_command(
 
         if (include_calc_metrics or include_segments) and source_snapshot.data_view_id != target_snapshot.data_view_id:
             _print_cross_data_view_inventory_error(
-                generator,
                 source_snapshot,
                 target_snapshot.data_view_name,
                 target_snapshot.data_view_id,
@@ -1032,7 +1033,7 @@ def handle_compare_snapshots_command(
         )
         diff_result = comparator.compare(source_snapshot, target_snapshot, source_label, target_label)
 
-        exit_code_override = _warn_threshold_exit_code(generator, diff_result, warn_threshold, quiet_diff=quiet_diff)
+        exit_code_override = _warn_threshold_exit_code(diff_result, warn_threshold, quiet_diff=quiet_diff)
 
         if not quiet_diff:
             effective_format = "pr-comment" if format_pr_comment else output_format
@@ -1062,7 +1063,7 @@ def handle_compare_snapshots_command(
                     output_to_stdout=output_to_stdout,
                 )
             except _DiffOutputDestinationError as e:
-                _print_diff_output_destination_error(generator, e)
+                _print_diff_output_destination_error(e)
                 return False, False, None
             if not quiet and output_format != "console" and not output_to_stdout:
                 print()
@@ -1077,7 +1078,7 @@ def handle_compare_snapshots_command(
         print(generator.ConsoleColors.error(f"ERROR: {message}"), file=sys.stderr)
         return False, False, None
     except ValueError as e:
-        if _emit_requested_inventory_failure(generator, e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
             return False, False, None
         print(generator.ConsoleColors.error(f"ERROR: Invalid snapshot file: {e!s}"), file=sys.stderr)
         return False, False, None

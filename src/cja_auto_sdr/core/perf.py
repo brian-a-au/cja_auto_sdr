@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.constants import BANNER_WIDTH
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.api.cache import SharedValidationCache, ValidationCache
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 class PerformanceTracker:
@@ -13,16 +18,16 @@ class PerformanceTracker:
 
     MAX_METRICS = 500
 
-    def __init__(self, logger: logging.Logger):
+    def __init__(self, logger: AnyLogger) -> None:
         self.metrics: dict[str, float] = {}
         self.logger = logger
         self.start_times: dict[str, float] = {}
 
-    def start(self, operation_name: str):
+    def start(self, operation_name: str) -> None:
         """Start timing an operation"""
         self.start_times[operation_name] = time.perf_counter()
 
-    def end(self, operation_name: str):
+    def end(self, operation_name: str) -> None:
         """End timing an operation"""
         if operation_name in self.start_times:
             duration = time.perf_counter() - self.start_times[operation_name]
@@ -53,7 +58,7 @@ class PerformanceTracker:
         lines.extend(["=" * BANNER_WIDTH, f"{'Total Execution Time':35s}: {total:6.2f}s", "=" * BANNER_WIDTH])
         return "\n".join(lines)
 
-    def add_cache_statistics(self, cache):
+    def add_cache_statistics(self, cache: ValidationCache | SharedValidationCache) -> None:
         """Add cache statistics to performance metrics"""
         stats = cache.get_statistics()
 

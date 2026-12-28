@@ -16,6 +16,7 @@ still, because ``time.sleep`` only moves a fake clock.
 
 from __future__ import annotations
 
+import ast
 import errno
 import inspect
 import itertools
@@ -344,7 +345,7 @@ def patch_kill(probed: list, value: object) -> bool:
             raise OverflowError("signed integer is greater than maximum")
         raise ProcessLookupError
 
-    with patch.object(os, "kill", kill), patch.object(lock_backends, "_IS_WINDOWS", False):
+    with patch.object(os, "kill", kill), patch.object(lock_backends, "_IS_WINDOWS", False, create=True):
         return lock_backends._is_process_running(value)
 
 
@@ -358,8 +359,33 @@ def test_the_answers_of_the_process_probe(error, alive):
     from cja_auto_sdr.org.cache import OrgReportLock
 
     for probe in (lock_backends._is_process_running, OrgReportLock._is_process_running):
-        with patch.object(os, "kill", side_effect=error), patch.object(lock_backends, "_IS_WINDOWS", False):
+        with (
+            patch.object(os, "kill", side_effect=error),
+            patch.object(lock_backends, "_IS_WINDOWS", False, create=True),
+        ):
             assert probe(OTHER_LIVE_PID) is alive
+
+
+def test_windows_never_gets_a_signal_as_a_probe():
+    """On Windows ``os.kill(pid, 0)`` sends Ctrl+C to the process group of the other run."""
+    from cja_auto_sdr.org.cache import OrgReportLock
+
+    probes = (lock_backends._is_process_running, OrgReportLock._is_process_running)
+    source = Path(lock_backends.__file__).parents[2]
+    calls = [
+        f"{path.relative_to(source)}:{node.lineno}"
+        for path in source.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "os.kill"
+    ]
+    assert len(calls) == len(probes), f"Use _is_process_running() to look for a process, and not os.kill(): {calls}"
+    for probe in probes:
+        with (
+            patch.object(os, "kill", side_effect=AssertionError("os.kill() on Windows sends Ctrl+C")),
+            patch.object(lock_backends, "_IS_WINDOWS", True, create=True),
+            patch.object(lock_backends, "_is_windows_process_running", lambda _pid: True, create=True),
+        ):
+            assert probe(OTHER_LIVE_PID) is True
 
 
 # ---------------------------------------------------------------------------
