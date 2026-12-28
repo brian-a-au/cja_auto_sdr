@@ -22,6 +22,7 @@ from cja_auto_sdr.diff.models import DataViewSnapshot
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload, OwnerPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 _SNAPSHOT_FAILURE_STAGE_ATTR = "_cja_snapshot_failure_stage"
@@ -102,7 +103,7 @@ class SnapshotManager:
             raise ValueError(f"Invalid snapshot timestamp: cannot normalize {created_at!r}") from exc
         return as_utc
 
-    def _snapshot_created_at_utc(self, snapshot: dict) -> datetime | None:
+    def _snapshot_created_at_utc(self, snapshot: dict[str, Any]) -> datetime | None:
         """Resolve snapshot created_at to UTC datetime with mtime fallback."""
         parsed = self._parse_snapshot_created_at(snapshot.get("created_at", ""))
         if parsed is not None:
@@ -116,7 +117,7 @@ class SnapshotManager:
                 return None
         return None
 
-    def _snapshot_sort_key(self, snapshot: dict) -> datetime:
+    def _snapshot_sort_key(self, snapshot: dict[str, Any]) -> datetime:
         """Sort key for snapshots by normalized UTC created_at."""
         created_at = self._snapshot_created_at_utc(snapshot)
         return created_at if created_at is not None else datetime.min.replace(tzinfo=UTC)
@@ -168,7 +169,7 @@ class SnapshotManager:
         # Store the name exactly as returned so snapshots from earlier releases compare equal;
         # writers blank a null name for display.
         dv_name = dv_info.get("name", "Unknown")
-        dv_owner = dv_info.get("owner", {})
+        dv_owner: OwnerPayload | ApiText = dv_info.get("owner", "")
         owner_name = dv_owner.get("name", "") if isinstance(dv_owner, dict) else str(dv_owner)
         dv_description = dv_info.get("description", "")
 
@@ -202,7 +203,7 @@ class SnapshotManager:
                 stage="metrics_fetch",
             )
         metrics_frame: Any = raw_metrics if legacy_metrics_like_frame else metrics_outcome.frame
-        metrics_list = metrics_frame.to_dict("records") if not metrics_frame.empty else []
+        metrics_list: list[ComponentPayload] = metrics_frame.to_dict("records") if not metrics_frame.empty else []
         self.logger.info(f"  Fetched {len(metrics_list)} metrics")
 
         self.logger.info("Fetching dimensions...")
@@ -226,7 +227,9 @@ class SnapshotManager:
                 stage="dimensions_fetch",
             )
         dimensions_frame: Any = raw_dimensions if legacy_dimensions_like_frame else dimensions_outcome.frame
-        dimensions_list = dimensions_frame.to_dict("records") if not dimensions_frame.empty else []
+        dimensions_list: list[ComponentPayload] = (
+            dimensions_frame.to_dict("records") if not dimensions_frame.empty else []
+        )
         self.logger.info(f"  Fetched {len(dimensions_list)} dimensions")
 
         snapshot = DataViewSnapshot(
@@ -302,9 +305,9 @@ class SnapshotManager:
 
         return snapshot
 
-    def list_snapshots(self, directory: str) -> list[dict]:
+    def list_snapshots(self, directory: str) -> list[dict[str, Any]]:
         """List available snapshots in a directory."""
-        snapshots: list[dict] = []
+        snapshots: list[dict[str, Any]] = []
         directory = os.path.abspath(directory)
 
         if not os.path.exists(directory):
@@ -412,10 +415,10 @@ class SnapshotManager:
 
         return deleted
 
-    def generate_snapshot_filename(self, data_view_id: str, data_view_name: str | None = None) -> str:
+    def generate_snapshot_filename(self, data_view_id: str, data_view_name: ApiText = None) -> str:
         """Generate a timestamped filename for auto-saved snapshots."""
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        if data_view_name:
+        if isinstance(data_view_name, str) and data_view_name:
             safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data_view_name)
             safe_name = safe_name[:50]
             return f"{safe_name}_{data_view_id}_{timestamp}.json"

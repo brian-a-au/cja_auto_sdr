@@ -220,6 +220,7 @@ mypy_path = "typings"  # local types for cjapy, which ships none
 python_version = "3.11"
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
+disallow_any_generics = true
 check_untyped_defs = true
 strict_equality = true
 warn_redundant_casts = true

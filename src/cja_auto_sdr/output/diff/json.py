@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
 
 
-def _serialize_component_diff(d: ComponentDiff) -> dict:
+def _serialize_component_diff(d: ComponentDiff) -> dict[str, Any]:
     return {
         "id": d.id,
         "name": d.name,
@@ -36,7 +36,7 @@ def _serialize_component_diff(d: ComponentDiff) -> dict:
     }
 
 
-def _serialize_inventory_diff(d: InventoryItemDiff) -> dict:
+def _serialize_inventory_diff(d: InventoryItemDiff) -> dict[str, Any]:
     return {
         "id": d.id,
         "name": d.name,

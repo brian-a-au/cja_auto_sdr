@@ -3069,14 +3069,14 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
             if not isinstance(dv_description, str):
                 dv_description = str(dv_description) if dv_description is not None else "No description"
 
-            owner_info = dv_info.get("owner", {})
+            owner_info: object = dv_info.get("owner", {})
             if not isinstance(owner_info, dict):
                 raise TypeError(f"Expected data view owner payload to be dict, got {type(owner_info).__name__}")
             dv_owner = owner_info.get("name", "Unknown")
 
             has_components = "components" in dv_info
-            components = dv_info.get("components", {})
-            if has_components and not isinstance(components, dict):
+            components: object = dv_info.get("components", {})
+            if not isinstance(components, dict):
                 raise TypeError(f"Expected components payload to be dict, got {type(components).__name__}")
         except (AttributeError, KeyError, TypeError, ValueError) as payload_error:
             logger.error("Malformed data view payload returned by API")
@@ -3929,7 +3929,7 @@ def process_single_dataview(
         # Collect enabled inventory tasks — closures defined conditionally.
         # The shared logger is intentional; stdlib logging is thread-safe, but
         # emitted lines may interleave when inventories run concurrently.
-        _inventory_tasks: list[tuple[str, Callable, Callable, str]] = []
+        _inventory_tasks: list[tuple[str, Callable[..., Any], Callable[..., Any], str]] = []
         # Inventory builders for calculated metrics and segments both call API
         # methods on the same `cja` instance. Serialize those calls in case the
         # client/session object is not safe for concurrent method execution.
@@ -5135,11 +5135,11 @@ class DataViewCache:
     def __init__(self) -> None:
         if self._initialized:
             return
-        self._cache: dict[str, tuple[list[dict], float]] = {}
+        self._cache: dict[str, tuple[list[DataViewPayload], float]] = {}
         self._ttl_seconds = 300  # 5 minute default TTL
         self._initialized = True
 
-    def get(self, cache_key: str) -> list[dict] | None:
+    def get(self, cache_key: str) -> list[DataViewPayload] | None:
         """
         Get cached data views for a context key.
 
@@ -5158,7 +5158,7 @@ class DataViewCache:
                 del self._cache[cache_key]
             return None
 
-    def set(self, cache_key: str, data: list[dict]) -> None:
+    def set(self, cache_key: str, data: list[DataViewPayload]) -> None:
         """
         Cache data views for a context key.
 
@@ -5219,7 +5219,7 @@ def _build_data_view_cache_key(
     )
 
 
-def get_cached_data_views(cja: cjapy.CJA, cache_key: str, logger: AnyLogger) -> list[dict]:
+def get_cached_data_views(cja: cjapy.CJA, cache_key: str, logger: AnyLogger) -> list[DataViewPayload]:
     """
     Get data views with caching support.
 
@@ -5461,7 +5461,7 @@ def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
 # ==================== SHARED OUTPUT FORMATTERS ====================
 
 
-def _format_as_json(payload: dict, *, contract_label: str = "Output") -> str:
+def _format_as_json(payload: dict[str, Any], *, contract_label: str = "Output") -> str:
     """Format a result dict as indented JSON with strict contract checks."""
     try:
         return json.dumps(payload, indent=2, allow_nan=False)
@@ -5471,7 +5471,7 @@ def _format_as_json(payload: dict, *, contract_label: str = "Output") -> str:
         ) from exc
 
 
-def _format_as_csv(columns: list[str], rows: list[dict]) -> str:
+def _format_as_csv(columns: list[str], rows: list[dict[str, Any]]) -> str:
     """Format discovery rows as CSV with the given column headers."""
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
@@ -5483,7 +5483,7 @@ def _format_as_csv(columns: list[str], rows: list[dict]) -> str:
 
 def _format_as_table(
     header_line: str,
-    items: list[dict],
+    items: list[dict[str, Any]],
     columns: list[str],
     col_labels: list[str] | None = None,
 ) -> str:
@@ -5573,13 +5573,15 @@ from cja_auto_sdr.cli.commands.discovery import (
 )
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.cli.commands.stats import StatsRow
+    from cja_auto_sdr.core.api_types import DataViewPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 
 def _run_list_command(
     banner_text: str,
     command_name: str,
-    fetch_and_format: Callable,
+    fetch_and_format: Callable[..., Any],
     config_file: str = "config.json",
     output_format: str = "table",
     output_file: str | None = None,
@@ -5990,7 +5992,7 @@ def validate_config_only(
 # ==================== STATS COMMAND ====================
 
 
-def _stats_error_row(data_view_id: str, error: Exception) -> dict[str, Any]:
+def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _stats_error_row as _impl
 
     return _impl(data_view_id, error)
@@ -6008,13 +6010,13 @@ def _require_numeric_component_count_for_stats(
     return _impl(cja, data_view_id, fetch_spec=fetch_spec, component_label=component_label)
 
 
-def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
+def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _collect_stats_row as _impl
 
     return _impl(cja, data_view_id)
 
 
-def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> dict[str, Any]:
+def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _collect_stats_row_with_fallback as _impl
 
     return _impl(cja, data_view_id, logger)

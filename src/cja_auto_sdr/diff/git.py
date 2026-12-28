@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.error_policies import RECOVERABLE_GIT_SUBPROCESS_EXCEPTIONS
 from cja_auto_sdr.core.json_io import replace_non_finite
 from cja_auto_sdr.core.version import __version__
@@ -44,9 +45,9 @@ def _run_git_command(
     timeout: int,
     text: bool = True,
     env: dict[str, str] | None = None,
-) -> tuple[subprocess.CompletedProcess | None, Exception | None]:
+) -> tuple[subprocess.CompletedProcess[str] | None, Exception | None]:
     """Run a git command behind a non-throwing boundary."""
-    run_kwargs: dict = {
+    run_kwargs: dict[str, Any] = {
         "cwd": str(cwd) if cwd is not None else None,
         "capture_output": True,
         "text": text,
@@ -138,27 +139,27 @@ def git_get_user_info() -> tuple[str, str]:
 def save_git_friendly_snapshot(
     snapshot: DataViewSnapshot,
     output_dir: Path,
-    quality_issues: list[dict] | None = None,
+    quality_issues: list[dict[str, Any]] | None = None,
     logger: AnyLogger | None = None,
 ) -> dict[str, Path]:
     """Save snapshot in Git-friendly format (separate JSON files)."""
     logger = logger or logging.getLogger(__name__)
 
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (snapshot.data_view_name or ""))
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in api_text(snapshot.data_view_name))
     safe_name = safe_name[:50] if safe_name else snapshot.data_view_id
     dv_dir = output_dir / f"{safe_name}_{snapshot.data_view_id}"
     dv_dir.mkdir(parents=True, exist_ok=True)
 
     saved_files = {}
 
-    metrics_sorted = sorted(snapshot.metrics, key=lambda x: x.get("id", ""))
+    metrics_sorted = sorted(snapshot.metrics, key=lambda x: api_text(x.get("id")))
     metrics_file = dv_dir / "metrics.json"
     with open(metrics_file, "w", encoding="utf-8") as f:
         f.write(json.dumps(replace_non_finite(metrics_sorted), indent=2, ensure_ascii=False, default=str))
     saved_files["metrics"] = metrics_file
     logger.debug(f"Saved {len(metrics_sorted)} metrics to {metrics_file}")
 
-    dimensions_sorted = sorted(snapshot.dimensions, key=lambda x: x.get("id", ""))
+    dimensions_sorted = sorted(snapshot.dimensions, key=lambda x: api_text(x.get("id")))
     dimensions_file = dv_dir / "dimensions.json"
     with open(dimensions_file, "w", encoding="utf-8") as f:
         f.write(json.dumps(replace_non_finite(dimensions_sorted), indent=2, ensure_ascii=False, default=str))
@@ -227,7 +228,7 @@ def generate_git_commit_message(
     data_view_name: str,
     metrics_count: int,
     dimensions_count: int,
-    quality_issues: list[dict] | None = None,
+    quality_issues: list[dict[str, Any]] | None = None,
     diff_result: DiffResult | None = None,
     custom_message: str | None = None,
 ) -> str:
@@ -287,7 +288,7 @@ def git_commit_snapshot(
     data_view_name: str,
     metrics_count: int,
     dimensions_count: int,
-    quality_issues: list[dict] | None = None,
+    quality_issues: list[dict[str, Any]] | None = None,
     diff_result: DiffResult | None = None,
     custom_message: str | None = None,
     push: bool = False,

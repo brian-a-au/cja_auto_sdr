@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_display_text,
@@ -42,6 +43,7 @@ from cja_auto_sdr.inventory.utils import (
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
@@ -255,7 +257,7 @@ class SegmentsInventory:
     """Complete inventory of segments for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     segments: list[SegmentSummary] = field(default_factory=list)
 
     @property
@@ -383,7 +385,7 @@ class SegmentsInventoryBuilder:
         self,
         cja: cjapy.CJA,
         data_view_id: str,
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> SegmentsInventory:
         """
         Build a segments inventory from the CJA API.
@@ -443,7 +445,7 @@ class SegmentsInventoryBuilder:
 
     def _process_segment(
         self,
-        segment_data: dict[str, Any],
+        segment_data: ComponentPayload,
         stats: BatchProcessingStats | None = None,
     ) -> SegmentSummary | None:
         """Process a single segment and return a summary.
@@ -455,7 +457,7 @@ class SegmentsInventoryBuilder:
         segment_id = validate_required_id(segment_data, id_field="id", name_field="name", logger=self.logger)
         if not segment_id:
             if stats:
-                stats.record_skip("missing ID", segment_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", api_text(segment_data.get("name"), "Unknown"))
             return None
 
         segment_name = self._coerce_display_text(segment_data.get("name", "Unknown"), fallback="Unknown")

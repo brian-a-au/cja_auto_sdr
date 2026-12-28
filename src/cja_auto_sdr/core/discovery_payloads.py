@@ -6,11 +6,14 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
 from cja_auto_sdr.core.discovery_normalization import is_missing_value
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ComponentPayload, DataViewPayload
 
 EXPLICIT_ERROR_KEYS = frozenset({"error", "errorcode", "errordescription", "error_description"})
 STATUS_KEYS = frozenset({"statuscode", "status_code", "status"})
@@ -123,7 +126,7 @@ class PayloadAssessment:
     """Normalized payload assessment used by discovery list/describe commands."""
 
     kind: PayloadKind
-    rows: list[dict[str, Any]]
+    rows: list[ComponentPayload]
     reason: str
     raw_type: str
 
@@ -133,7 +136,7 @@ class DataViewLookupAssessment:
     """Normalized assessment for getDataView lookup payloads."""
 
     kind: PayloadKind
-    payload: dict[str, Any] | None
+    payload: DataViewPayload | None
     reason: str
     raw_type: str
 
@@ -559,13 +562,15 @@ def assess_dataview_lookup_payload(
         )
 
     canonical_payload = canonicalize_dataview_lookup_payload(payload)
+    # The answer is sorted into kinds below. Callers read its fields through the typed payload.
+    typed_payload = cast("DataViewPayload", canonical_payload)
     normalized_items = normalize_lookup_items(canonical_payload)
 
     marker_key = _first_lookup_failure_flag_key(normalized_items)
     if marker_key is not None:
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason=f"failure_flag:{marker_key}",
             raw_type=raw_type,
         )
@@ -574,7 +579,7 @@ def assess_dataview_lookup_payload(
     if detail_key is not None:
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason=f"failure_detail:{detail_key}",
             raw_type=raw_type,
         )
@@ -582,7 +587,7 @@ def assess_dataview_lookup_payload(
     if is_dataview_error_payload(canonical_payload):
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason="error_shape",
             raw_type=raw_type,
         )
@@ -590,7 +595,7 @@ def assess_dataview_lookup_payload(
     if not has_identity_value(normalized_items, ("id", "name")):
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason="missing_identity",
             raw_type=raw_type,
         )
@@ -599,7 +604,7 @@ def assess_dataview_lookup_payload(
     if id_reason is not None:
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason=id_reason,
             raw_type=raw_type,
         )
@@ -611,7 +616,7 @@ def assess_dataview_lookup_payload(
     if unknown_placeholder_reason is not None:
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason=unknown_placeholder_reason,
             raw_type=raw_type,
         )
@@ -619,14 +624,14 @@ def assess_dataview_lookup_payload(
     if not _has_minimum_dataview_lookup_metadata(normalized_items):
         return DataViewLookupAssessment(
             kind=PayloadKind.ERROR,
-            payload=canonical_payload,
+            payload=typed_payload,
             reason="insufficient_metadata",
             raw_type=raw_type,
         )
 
     return DataViewLookupAssessment(
         kind=PayloadKind.DATA,
-        payload=canonical_payload,
+        payload=typed_payload,
         reason="valid_lookup_payload",
         raw_type=raw_type,
     )
@@ -685,7 +690,9 @@ def assess_component_payload(raw_payload: Any) -> PayloadAssessment:
             return assess_component_payload(extracted_rows)
         if looks_like_component_error_payload(raw_payload):
             return PayloadAssessment(PayloadKind.ERROR, [], "object_error_shape", raw_type)
-        return PayloadAssessment(PayloadKind.DATA, [dict(raw_payload)], "single_object_row", raw_type)
+        return PayloadAssessment(
+            PayloadKind.DATA, [cast("ComponentPayload", dict(raw_payload))], "single_object_row", raw_type
+        )
 
     if isinstance(raw_payload, (list, tuple, set)):
         rows = list(raw_payload)
@@ -700,12 +707,12 @@ def assess_component_payload(raw_payload: Any) -> PayloadAssessment:
         if any(looks_like_component_error_payload(row) for row in dict_rows):
             return PayloadAssessment(PayloadKind.ERROR, [], "error_row_detected", raw_type)
 
-        return PayloadAssessment(PayloadKind.DATA, dict_rows, "mapping_rows", raw_type)
+        return PayloadAssessment(PayloadKind.DATA, cast("list[ComponentPayload]", dict_rows), "mapping_rows", raw_type)
 
     return PayloadAssessment(PayloadKind.INVALID, [], "unsupported_payload_type", raw_type)
 
 
-def coerce_component_rows_or_none(raw_payload: Any) -> list[dict[str, Any]] | None:
+def coerce_component_rows_or_none(raw_payload: Any) -> list[ComponentPayload] | None:
     """Normalize component payloads into row dicts, or None when invalid/error."""
     assessment = assess_component_payload(raw_payload)
     if assessment.kind in {PayloadKind.DATA, PayloadKind.EMPTY}:

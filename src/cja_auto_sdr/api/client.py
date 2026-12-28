@@ -7,7 +7,7 @@ import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import cjapy
 
@@ -27,6 +27,7 @@ from cja_auto_sdr.core.exceptions import (
 )
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import DataViewPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 _LEGACY_TEMP_CONFIG_PREFIXES = ("cja_env_config_", "cja_profile_test_")
@@ -222,13 +223,13 @@ def _describe_unexpected_probe_payload(payload: object) -> str:
     return f"type={type(payload).__name__}"
 
 
-def _normalize_dataview_listing_payload(payload: object) -> list[Any] | None:
+def _normalize_dataview_listing_payload(payload: object) -> list[DataViewPayload] | None:
     """Normalize a getDataViews() payload into rows, or return None when invalid."""
     if payload is None:
         return []
 
     if type(payload).__name__ == "DataFrame" and hasattr(payload, "to_dict"):
-        records: list[Any] = payload.to_dict("records")
+        records: list[DataViewPayload] = payload.to_dict("records")
         return records
 
     if isinstance(payload, list):
@@ -259,7 +260,7 @@ def _normalize_dataview_listing_payload_or_raise(
     payload: object,
     *,
     operation: str = "getDataViews",
-) -> list[Any]:
+) -> list[DataViewPayload]:
     """Normalize a getDataViews() payload or raise when the shape is invalid."""
     normalized = _normalize_dataview_listing_payload(payload)
     if normalized is None:

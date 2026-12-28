@@ -238,6 +238,7 @@ REQUIRED_SETTINGS = {
     "check_untyped_defs": "mypy skips the body of a function that has no annotations",
     "disallow_untyped_defs": "a new function without annotations hides its result from every caller",
     "disallow_incomplete_defs": "a parameter without a type accepts any value",
+    "disallow_any_generics": "a bare `dict` or `list` holds unchecked values",
     "strict_equality": "a comparison that can never be true is not reported",
     "warn_return_any": "a function can return an unchecked value under a precise type",
     "warn_unused_ignores": "old ignore comments stay and hide new errors",

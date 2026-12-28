@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_display_text,
@@ -43,6 +44,7 @@ from cja_auto_sdr.inventory.utils import (
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
@@ -202,9 +204,9 @@ class CalculatedMetricSummary:
     formula_summary: str  # Brief description of what the metric calculates
 
     # Additional metadata
-    polarity: str  # positive, negative, neutral
-    metric_type: str  # decimal, percent, currency, time, integer
-    precision: int  # Decimal precision
+    polarity: ApiText  # positive, negative, neutral
+    metric_type: ApiText  # decimal, percent, currency, time, integer
+    precision: int | float | None  # Decimal precision
 
     # Governance fields (new)
     approved: bool = False  # Approval status
@@ -249,7 +251,7 @@ class CalculatedMetricSummary:
             "metric_references": ", ".join(self.metric_references) if self.metric_references else "-",
             "segment_references": ", ".join(self.segment_references) if self.segment_references else "-",
             "formula_summary": self.formula_summary or "-",
-            "polarity": self.polarity.title() if self.polarity else "-",
+            "polarity": self.polarity.title() if isinstance(self.polarity, str) and self.polarity else "-",
             "format": self.metric_type or "-",
             "created": format_iso_date(self.created),
             "modified": format_iso_date(self.modified),
@@ -308,7 +310,7 @@ class CalculatedMetricsInventory:
     """Complete inventory of calculated metrics for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     metrics: list[CalculatedMetricSummary] = field(default_factory=list)
 
     @property
@@ -429,7 +431,7 @@ class CalculatedMetricsInventoryBuilder:
         self,
         cja: cjapy.CJA,
         data_view_id: str,
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> CalculatedMetricsInventory:
         """
         Build a calculated metrics inventory from the CJA API.
@@ -489,7 +491,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _process_metric(
         self,
-        metric_data: dict[str, Any],
+        metric_data: ComponentPayload,
         stats: BatchProcessingStats | None = None,
     ) -> CalculatedMetricSummary | None:
         """Process a single calculated metric and return a summary.
@@ -501,7 +503,7 @@ class CalculatedMetricsInventoryBuilder:
         metric_id = validate_required_id(metric_data, id_field="id", name_field="name", logger=self.logger)
         if not metric_id:
             if stats:
-                stats.record_skip("missing ID", metric_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", api_text(metric_data.get("name"), "Unknown"))
             return None
 
         metric_name = self._coerce_display_text(metric_data.get("name", "Unknown"), fallback="Unknown")

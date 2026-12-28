@@ -25,6 +25,7 @@ from cja_auto_sdr.output.diff.common import _display_name
 from cja_auto_sdr.output.excel_staging import prepare_staged_destination
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ApiText
     from cja_auto_sdr.diff.models import DiffResult
 
 __all__ = [
@@ -119,7 +120,7 @@ def _write_diff_report(
 
 def _print_cross_data_view_inventory_error(
     source_snapshot: DataViewSnapshot,
-    target_name: str | None,
+    target_name: ApiText,
     target_id: str,
     *,
     output_format: str = "console",

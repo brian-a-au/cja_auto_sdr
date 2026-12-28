@@ -11,7 +11,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks.backends import (
@@ -241,7 +241,7 @@ class LockManager:
             backend=self.backend.name,
         )
 
-    def read_info(self) -> dict | None:
+    def read_info(self) -> dict[str, Any] | None:
         """Read lock metadata for diagnostics."""
         lock_info = self.backend.read_info(self.lock_path)
         if lock_info is None:

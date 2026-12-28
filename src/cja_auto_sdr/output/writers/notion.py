@@ -125,11 +125,11 @@ class NotionAPIError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _rich_text(content: str) -> list[dict]:
+def _rich_text(content: str) -> list[dict[str, Any]]:
     return [{"type": "text", "text": {"content": str(content)[:2000]}}]
 
 
-def _heading2_block(content: str) -> dict:
+def _heading2_block(content: str) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "heading_2",
@@ -137,11 +137,11 @@ def _heading2_block(content: str) -> dict:
     }
 
 
-def _divider_block() -> dict:
+def _divider_block() -> dict[str, Any]:
     return {"object": "block", "type": "divider", "divider": {}}
 
 
-def _paragraph_block(content: str) -> dict:
+def _paragraph_block(content: str) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "paragraph",
@@ -149,7 +149,7 @@ def _paragraph_block(content: str) -> dict:
     }
 
 
-def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict:
+def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict[str, Any]:
     if len(content) > _MAX_TEXT_CHARS:
         content = content[: _MAX_TEXT_CHARS - 1] + "…"
     return {
@@ -163,7 +163,7 @@ def _callout_block(content: str, emoji: str = "📋", color: str = "default") ->
     }
 
 
-def _table_row_block(cells: list[str]) -> dict:
+def _table_row_block(cells: list[str]) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "table_row",
@@ -173,7 +173,7 @@ def _table_row_block(cells: list[str]) -> dict:
     }
 
 
-def _table_block(df: pd.DataFrame) -> dict | None:
+def _table_block(df: pd.DataFrame) -> dict[str, Any] | None:
     cols = list(df.columns)
     # Notion rejects table blocks with table_width == 0. A DataFrame with no
     # columns has nothing to render — return None and let the caller skip it.
@@ -206,11 +206,11 @@ def _has_value(val: object) -> bool:
     return bool(val) and not pd.isna(val)
 
 
-def _section_blocks(section_name: str, df: pd.DataFrame | None) -> list[dict]:
+def _section_blocks(section_name: str, df: pd.DataFrame | None) -> list[dict[str, Any]]:
     if df is None or df.empty or not list(df.columns):
         return []
     icon = _SECTION_ICONS.get(section_name, "📄")
-    blocks: list[dict] = [_heading2_block(f"{icon} {section_name}")]
+    blocks: list[dict[str, Any]] = [_heading2_block(f"{icon} {section_name}")]
     # Split sections larger than the per-table cap into sibling tables under
     # the same heading so each table stays within Notion's 100-children limit.
     for start in range(0, len(df), _MAX_TABLE_DATA_ROWS):
@@ -225,7 +225,7 @@ def _section_blocks(section_name: str, df: pd.DataFrame | None) -> list[dict]:
     return blocks
 
 
-def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
+def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict[str, Any]]:
     if dq_df is None or dq_df.empty:
         return []
     blocks = []
@@ -243,7 +243,7 @@ def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
     return blocks
 
 
-def _metadata_callout_block(metadata_dict: dict) -> dict:
+def _metadata_callout_block(metadata_dict: dict[str, Any]) -> dict[str, Any]:
     priority_keys = [
         "Data View Name",
         "Data View ID",
@@ -257,12 +257,12 @@ def _metadata_callout_block(metadata_dict: dict) -> dict:
 
 def build_sdr_blocks(
     data_dict: dict[str, pd.DataFrame],
-    metadata_dict: dict,
-) -> list[dict]:
+    metadata_dict: dict[str, Any],
+) -> list[dict[str, Any]]:
     from cja_auto_sdr.output.sdr import to_display_frame
 
     data_dict = {name: (to_display_frame(df) if df is not None else df) for name, df in data_dict.items()}
-    blocks: list[dict] = [_metadata_callout_block(metadata_dict), _divider_block()]
+    blocks: list[dict[str, Any]] = [_metadata_callout_block(metadata_dict), _divider_block()]
     blocks.extend(_section_blocks("Coverage", data_dict.get("Coverage")))
 
     dq_df = data_dict.get("Data Quality")
@@ -488,7 +488,7 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
 def _append_blocks(
     client: Any,
     page_id: str,
-    blocks: list[dict],
+    blocks: list[dict[str, Any]],
     batch_size: int = 100,
 ) -> None:
     """Append blocks to a Notion page in batches (API limit: 100 per call)."""
@@ -505,7 +505,7 @@ def create_or_update_page(
     parent_page_id: str,
     page_title: str,
     data_view_id: str,
-    blocks: list[dict],
+    blocks: list[dict[str, Any]],
     registry_path: Path,
     *,
     force_new: bool = False,

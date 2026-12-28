@@ -142,7 +142,7 @@ def _json_log_lines() -> bool:
     return _command_line_asks_for_json_logs()
 
 
-class _CurrentStderrHandler(logging.StreamHandler):
+class _CurrentStderrHandler(logging.StreamHandler[Any]):
     """A handler that writes to whatever ``sys.stderr`` is when the record comes."""
 
     def __init__(self) -> None:

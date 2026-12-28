@@ -471,7 +471,7 @@ def _format_diagnostic_text_value(value: object) -> str:
 
 
 def emit_diagnostic(
-    logger: logging.Logger | logging.LoggerAdapter,
+    logger: logging.Logger | logging.LoggerAdapter[Any],
     event: str,
     category: str,
     *,
@@ -506,7 +506,7 @@ def emit_diagnostic(
     logger.log(level, message, extra=extra, stacklevel=stacklevel)
 
 
-def _unwrap_logger(logger: logging.Logger | logging.LoggerAdapter | None) -> logging.Logger | None:
+def _unwrap_logger(logger: logging.Logger | logging.LoggerAdapter[Any] | None) -> logging.Logger | None:
     current = logger
     while isinstance(current, logging.LoggerAdapter):
         current = current.logger
@@ -534,7 +534,7 @@ def with_log_context(logger: AnyLogger, **context: object) -> AnyLogger:
     return ContextLoggerAdapter(base_logger, existing_context)
 
 
-def flush_logging_handlers(logger: logging.Logger | logging.LoggerAdapter | None = None) -> None:
+def flush_logging_handlers(logger: logging.Logger | logging.LoggerAdapter[Any] | None = None) -> None:
     """Flush logger handlers, including propagated root handlers."""
     handlers: list[logging.Handler] = []
     seen: set[int] = set()

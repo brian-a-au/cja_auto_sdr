@@ -340,4 +340,5 @@ When adding new CLI flags, update these docs:
 
 - `[tool.mypy]` in `pyproject.toml` checks all of `src/`. Every function has annotations. There is no baseline, so a new error is fixed, not recorded. An ignore needs its error code and a reason.
 - cjapy ships no types. `typings/cjapy/` describes the methods that `src/` uses. Add a method or a parameter there first. `tests/test_type_check_setup.py` compares it with the installed cjapy.
+- `core/api_types.py` holds the types of the raw API records. Every field can be null or NaN there, so mypy reports `dv["name"].lower()`. Keep these types up to the function that normalizes the value, and do not widen a raw record to `dict[str, Any]`. mypy does not report a null name that goes into an f-string, a DataFrame or a value of type `Any`.
 - A lazy module puts its `__getattr__` in the `else:` of `if TYPE_CHECKING:` and names the real targets in the `if` part. Code that looks up `generator` late uses `LazyModule` from `core/lazy.py`. `tests/test_type_check_setup.py` checks both.

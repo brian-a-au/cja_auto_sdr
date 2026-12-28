@@ -114,7 +114,7 @@ class ValidationCache:
 
         # Cache storage: key -> (issues_list, timestamp)
         # OrderedDict tracks insertion/access order for O(1) LRU eviction
-        self._cache: OrderedDict[str, tuple[list[dict], float]] = OrderedDict()
+        self._cache: OrderedDict[str, tuple[list[dict[str, Any]], float]] = OrderedDict()
 
         # Thread safety
         self._lock = threading.Lock()
@@ -164,7 +164,7 @@ class ValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-    ) -> tuple[list[dict] | None, str]:
+    ) -> tuple[list[dict[str, Any]] | None, str]:
         """
         Retrieve cached validation results if available
 
@@ -210,7 +210,7 @@ class ValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-        issues: list[dict],
+        issues: list[dict[str, Any]],
         cache_key: str | None = None,
     ) -> None:
         """
@@ -432,7 +432,7 @@ class SharedValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-    ) -> tuple[list[dict] | None, str]:
+    ) -> tuple[list[dict[str, Any]] | None, str]:
         """
         Retrieve cached validation results if available.
 
@@ -534,7 +534,7 @@ class SharedValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-        issues: list[dict],
+        issues: list[dict[str, Any]],
         cache_key: str | None = None,
     ) -> None:
         """

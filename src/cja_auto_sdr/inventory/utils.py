@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ComponentPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 __version__ = "1.0.0"
@@ -108,7 +110,7 @@ def normalize_api_response(
     response: Any,
     response_type: str = "items",
     logger: AnyLogger | None = None,
-) -> list[dict[str, Any]] | None:
+) -> list[ComponentPayload] | None:
     """Normalize CJA API responses (DataFrame or list) to list of dicts.
 
     Args:
@@ -130,10 +132,11 @@ def normalize_api_response(
             log.info(f"No {response_type} found (empty DataFrame)")
             return None
         # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
-        return [
+        rows: Any = [
             {str(key): value for key, value in record.items() if not _is_missing_cell(value)}
             for record in response.to_dict("records")
         ]
+        return cast("list[ComponentPayload]", rows)
 
     if isinstance(response, list):
         if not response:
@@ -347,7 +350,7 @@ class BatchProcessingStats:
 
 
 def validate_required_id(
-    item_data: dict[str, Any],
+    item_data: Mapping[str, Any],
     id_field: str = "id",
     name_field: str = "name",
     logger: AnyLogger | None = None,

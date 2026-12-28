@@ -14,7 +14,7 @@ import signal
 import sys
 import time
 from types import FrameType
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from cja_auto_sdr.core.logging import emit_diagnostic, setup_logging
 from cja_auto_sdr.diff.comparator import DataViewComparator
@@ -148,7 +148,7 @@ class _NullCja:
         raise ConnectionError("test mode: no real CJA client")
 
 
-def _resolve_cja_client(args: Any) -> Any:
+def _resolve_cja_client(args: Any) -> cjapy.CJA:
     """Resolve a configured cja client for the watch loop.
 
     Mirrors the two-step pattern used by cli/commands/list.py:150-163:
@@ -157,7 +157,8 @@ def _resolve_cja_client(args: Any) -> Any:
     loop without real credentials.
     """
     if os.environ.get("CJA_AUTO_SDR_WATCH_TEST_MODE") == "1":
-        return _NullCja()
+        # The loop calls only getDataView before this stand-in raises.
+        return cast("cjapy.CJA", _NullCja())
     from cja_auto_sdr import generator  # import generator to use its already-bound cjapy
     from cja_auto_sdr.api.client import configure_cjapy
 

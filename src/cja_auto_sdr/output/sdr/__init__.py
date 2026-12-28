@@ -75,7 +75,7 @@ class ExcelFormatCache:
 
     def __init__(self, workbook: Any) -> None:
         self.workbook = workbook
-        self._cache: dict[tuple, Any] = {}
+        self._cache: dict[tuple[Any, ...], Any] = {}
 
     def get_format(self, properties: dict[str, Any]) -> Any:
         """Get or create a format with the given properties.

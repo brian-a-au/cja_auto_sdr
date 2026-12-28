@@ -8,11 +8,12 @@ import json
 import logging
 import sys
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, overload
 
 import cjapy
 
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
@@ -193,10 +194,9 @@ def resolve_data_view_names(
 
         for dv in available_dvs:
             if isinstance(dv, dict):
-                dv_id = dv.get("id")
-                dv_name = dv.get("name")
-                # On pandas 3 a null name arrives as NaN, which is truthy but is not text.
-                if dv_id and dv_name and isinstance(dv_name, str):
+                dv_id = api_text(dv.get("id"))
+                dv_name = api_text(dv.get("name"))
+                if dv_id and dv_name:
                     id_to_name_lookup[dv_id] = dv_name
                     name_to_id_lookup.setdefault(dv_name, []).append(dv_id)
                     name_to_id_lookup_ci.setdefault(dv_name.lower(), []).append(dv_id)
@@ -338,7 +338,19 @@ def resolve_data_view_names(
         )
 
 
-def _stats_error_row(data_view_id: str, error: Exception) -> dict[str, Any]:
+class StatsRow(TypedDict):
+    """One row of ``--stats``. Every value is ready to print, so a null name cannot get in here."""
+
+    id: str
+    name: str
+    owner: str
+    metrics: int
+    dimensions: int
+    total_components: int
+    description: str
+
+
+def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
     """Build a consistent non-fatal stats error row for one data view."""
     return {
         "id": data_view_id,
@@ -365,7 +377,7 @@ def _require_numeric_component_count_for_stats(
     raise ValueError(f"Failed to retrieve {component_label} for data view '{data_view_id}'")
 
 
-def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
+def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:
     """Fetch one data view's stats row. Raises on API/runtime errors."""
     raw_dv_info = generator._fetch_dataview_lookup_payload(cja, data_view_id)
     dv_info, lookup_failure_reason, _ = generator._coerce_valid_dataview_lookup_payload(
@@ -401,7 +413,7 @@ def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
     }
 
 
-def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> dict[str, Any]:
+def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> StatsRow:
     """Return one stats row, converting non-fatal per-item failures into an ERROR row."""
     try:
         return _collect_stats_row(cja, data_view_id)
@@ -412,12 +424,12 @@ def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: 
 
 def _collect_stats_rows(
     cja: cjapy.CJA, data_view_ids: list[str], logger: AnyLogger
-) -> tuple[list[dict[str, Any]], list[str]]:
+) -> tuple[list[StatsRow], list[str]]:
     """Collect one row per data view, plus the IDs whose rows failed.
 
     Failures are tracked by ID, not by the ``ERROR`` row name, because a real data view can be named ``ERROR``.
     """
-    rows: list[dict[str, Any]] = []
+    rows: list[StatsRow] = []
     failed_ids: list[str] = []
     for data_view_id in data_view_ids:
         try:

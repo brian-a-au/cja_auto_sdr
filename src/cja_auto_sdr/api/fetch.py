@@ -32,6 +32,7 @@ from cja_auto_sdr.core.exceptions import CircuitBreakerOpen
 from cja_auto_sdr.core.perf import PerformanceTracker
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import DataViewPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
 API_FETCH_TASK_COUNT = 3  # metrics + dimensions + dataview
@@ -44,7 +45,7 @@ T = TypeVar("T")
 _PAGE_ERROR_KEYS = frozenset({"error", "errorcode", "error_code", "errordescription", "error_description"})
 
 
-class ComponentFetchFailure(dict):
+class ComponentFetchFailure(dict[str, Any]):
     """Canonical error payload for a component list fetch the API rejected.
 
     A ``dict`` so the retry/circuit-breaker layer can still read ``statusCode``
@@ -439,7 +440,7 @@ class ParallelAPIFetcher:
         with self._fetch_status_lock:
             return dict(self._last_fetch_statuses)
 
-    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, DataViewPayload | dict[str, Any]]:
         """
         Fetch metrics, dimensions, and data view info in parallel
 
@@ -671,7 +672,7 @@ class ParallelAPIFetcher:
             self._record_fetch_status("dimensions", "failed", reason="exception", error_message=str(e))
             return pd.DataFrame()
 
-    def _fetch_dataview_info(self, data_view_id: str) -> dict:
+    def _fetch_dataview_info(self, data_view_id: str) -> DataViewPayload | dict[str, Any]:
         """Fetch data view information with error handling and retry"""
         try:
             self.logger.debug("Fetching data view information for %s", data_view_id)
