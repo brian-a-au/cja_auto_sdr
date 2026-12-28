@@ -1,0 +1,60 @@
+"""Checks of the contract harness itself: it covers every run mode, and its fake API behaves like the real one."""
+
+from __future__ import annotations
+
+import pytest
+
+from cja_auto_sdr.generator import RunMode
+from tests.contract_harness import (
+    DV_ID,
+    MODES,
+    FakeAdobe,
+    Workspace,
+    data_view,
+    healthy_org,
+    mode_ids,
+    run_cli,
+    run_cli_subprocess,
+)
+
+
+def test_every_run_mode_has_a_command_line():
+    """A new run mode is only covered by the contract tests when MODES has a command line for it."""
+    missing = {mode.value for mode in RunMode} - {mode.run_mode for mode in MODES}
+    unknown = {mode.run_mode for mode in MODES} - {mode.value for mode in RunMode}
+    assert not missing, f"Add a Mode to MODES in tests/contract_harness.py for: {sorted(missing)}"
+    assert not unknown, f"MODES names run modes that the CLI does not have: {sorted(unknown)}"
+
+
+@pytest.mark.parametrize("mode", MODES, ids=mode_ids(MODES))
+def test_mode_is_classified_as_declared(mode, tmp_path):
+    """The command line of each entry really selects the run mode that the entry names."""
+    from cja_auto_sdr.cli.parser import parse_arguments
+    from cja_auto_sdr.generator import _infer_run_mode_enum
+
+    argv = [argument if not argument.startswith("{") else "file.json" for argument in mode.argv]
+    assert _infer_run_mode_enum(parse_arguments(argv, enable_autocomplete=False)).value == mode.run_mode
+
+
+def test_fake_listing_pages_like_the_real_api():
+    """The real API answers one page with ``lastPage``. cjapy looks for ``last``, so it sees only page one."""
+    org = healthy_org()
+    org.data_views = [data_view(f"dv_{number}", f"View {number}") for number in range(150)]
+    fake = FakeAdobe(org)
+    first = fake.request("GET", "https://cja.adobe.io/data/dataviews", {"limit": 100, "page": 0}).json()
+    assert (len(first["content"]), first["lastPage"], first["totalElements"]) == (100, False, 150)
+    assert "last" not in first
+
+
+def test_run_cli_reports_exit_code_streams_and_files(tmp_path):
+    result = run_cli((DV_ID, "--format", "json", "--output", "out.json"), Workspace.create(tmp_path))
+    assert result.exit_code == 0, result.describe()
+    assert "out.json" in result.written
+    assert ("GET", f"/data/dataviews/{DV_ID}") in result.requests
+
+
+def test_run_cli_subprocess_uses_the_fake_api(tmp_path):
+    workspace = Workspace.create(tmp_path)
+    result = run_cli_subprocess(("--list-dataviews", "--format", "json", "--output", "-"), workspace)
+    assert result.exit_code == 0, result.describe()
+    assert DV_ID in result.stdout
