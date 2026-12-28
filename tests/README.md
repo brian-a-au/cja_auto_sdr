@@ -169,7 +169,10 @@ tests/
 ├── test_contract_outputs.py         # Every mode and format with complete, hostile and empty organizations
 ├── test_contract_parity.py          # All formats of a report show the same values, whole
 ├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
-├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
+├── test_contract_metamorphic.py     # Hash seed, row and thread order, caches, filters and reversed diffs
+├── test_contract_console.py        # Every console table keeps its columns and its values, also narrow and with colors
+├── test_contract_statements.py     # Counts, labels, file names and claims in messages match the data
+├── test_contract_missing_values.py # Every form of a missing value reads the same, in helpers, diffs and writers
 ├── contract_run_oracles.py          # Rules about streams, exit codes and failures (used by test_contract_*.py)
 ├── test_contract_faults.py          # Every mode with API, file system and input file faults, and its streams
 ├── test_contract_faults_e2e.py      # Faults that need real processes: workers, pipes, signals
@@ -383,7 +386,10 @@ tests/
 | `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
 | `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
 | `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
-| `test_contract_metamorphic.py` | 19 | Hash seed, row order, caches, filters and reversed diffs |
+| `test_contract_metamorphic.py` | 19 | Hash seed, row and thread order, caches, filters and reversed diffs |
+| `test_contract_console.py` | 0 | Every console table keeps its columns and its values, also narrow and with colors |
+| `test_contract_statements.py` | 0 | Counts, labels, file names and claims in messages match the data |
+| `test_contract_missing_values.py` | 0 | Every form of a missing value reads the same, in helpers, diffs and writers |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |
