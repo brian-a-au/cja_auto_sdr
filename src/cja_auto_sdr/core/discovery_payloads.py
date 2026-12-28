@@ -145,12 +145,12 @@ class DataViewLookupAssessment:
         return self.kind is PayloadKind.DATA
 
 
-def normalized_payload_keys(payload: Mapping[str, Any]) -> set[str]:
+def normalized_payload_keys(payload: Mapping[str, object]) -> set[str]:
     """Return normalized dictionary keys for payload-shape checks."""
     return {str(key).strip().casefold() for key in payload}
 
 
-def has_identity_value(payload: Mapping[str, Any], identity_keys: tuple[str, ...]) -> bool:
+def has_identity_value(payload: Mapping[str, object], identity_keys: tuple[str, ...]) -> bool:
     """Return True when any identity key has a non-missing value."""
     for key in identity_keys:
         value = payload.get(key)
@@ -161,7 +161,7 @@ def has_identity_value(payload: Mapping[str, Any], identity_keys: tuple[str, ...
 
 
 def _lookup_value_has_substance(
-    value: Any,
+    value: object,
     *,
     _seen_containers: set[int] | None = None,
 ) -> bool:
@@ -196,17 +196,17 @@ def _lookup_value_has_substance(
     return True
 
 
-def _lookup_value_is_missing(value: Any) -> bool:
+def _lookup_value_is_missing(value: object) -> bool:
     return not _lookup_value_has_substance(value)
 
 
-def _should_replace_lookup_value(current_value: Any, replacement_value: Any) -> bool:
+def _should_replace_lookup_value(current_value: object, replacement_value: object) -> bool:
     if current_value is _LOOKUP_MISSING_VALUE:
         return True
     return _lookup_value_is_missing(current_value) and not _lookup_value_is_missing(replacement_value)
 
 
-def normalize_lookup_items(payload: Mapping[str, Any]) -> dict[str, Any]:
+def normalize_lookup_items(payload: Mapping[str, object]) -> dict[str, Any]:
     """Return case-folded lookup payload keys for defensive field access.
 
     When multiple source keys collapse to the same normalized key (for example,
@@ -221,7 +221,7 @@ def normalize_lookup_items(payload: Mapping[str, Any]) -> dict[str, Any]:
     return normalized_items
 
 
-def _canonicalize_lookup_owner(owner_payload: Mapping[str, Any]) -> dict[str, Any]:
+def _canonicalize_lookup_owner(owner_payload: Mapping[str, object]) -> dict[str, Any]:
     canonical_owner = dict(owner_payload)
     normalized_owner = normalize_lookup_items(canonical_owner)
     for normalized_key, canonical_key in _LOOKUP_OWNER_CANONICAL_KEY_ALIASES.items():
@@ -234,7 +234,7 @@ def _canonicalize_lookup_owner(owner_payload: Mapping[str, Any]) -> dict[str, An
     return canonical_owner
 
 
-def canonicalize_dataview_lookup_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+def canonicalize_dataview_lookup_payload(payload: Mapping[str, object]) -> dict[str, Any]:
     """Backfill canonical dataview lookup keys while preserving original fields."""
     canonical_payload = dict(payload)
     normalized_items = normalize_lookup_items(canonical_payload)
@@ -269,7 +269,7 @@ def _schema_indicates_error(
 
 
 def looks_like_error_payload(
-    payload: Mapping[str, Any],
+    payload: Mapping[str, object],
     *,
     identity_keys: tuple[str, ...] = ("id", "name"),
     explicit_error_keys: frozenset[str] = EXPLICIT_ERROR_KEYS,
@@ -280,12 +280,12 @@ def looks_like_error_payload(
     return _schema_indicates_error(keys, has_identity=has_identity, explicit_error_keys=explicit_error_keys)
 
 
-def _lookup_field_is_present(value: Any) -> bool:
+def _lookup_field_is_present(value: object) -> bool:
     return _lookup_value_has_substance(value)
 
 
 def _lookup_contains_any_present_key(
-    normalized_items: Mapping[str, Any],
+    normalized_items: Mapping[str, object],
     *,
     candidate_keys: frozenset[str],
 ) -> bool:
@@ -298,7 +298,7 @@ def _is_diagnostic_lookup_key(normalized_key: str) -> bool:
     return normalized_key.startswith(_DIAGNOSTIC_KEY_PREFIXES)
 
 
-def _has_minimum_dataview_lookup_metadata(normalized_items: Mapping[str, Any]) -> bool:
+def _has_minimum_dataview_lookup_metadata(normalized_items: Mapping[str, object]) -> bool:
     """Return True when lookup payload carries more than bare identity/error hints."""
     if _lookup_field_is_present(normalized_items.get("name")):
         return True
@@ -317,7 +317,7 @@ def _has_minimum_dataview_lookup_metadata(normalized_items: Mapping[str, Any]) -
     return False
 
 
-def _is_diagnostic_only_dataview_payload(normalized_items: Mapping[str, Any]) -> bool:
+def _is_diagnostic_only_dataview_payload(normalized_items: Mapping[str, object]) -> bool:
     if not has_identity_value(normalized_items, ("id", "name")):
         return False
 
@@ -331,7 +331,7 @@ def _is_diagnostic_only_dataview_payload(normalized_items: Mapping[str, Any]) ->
     return not _has_minimum_dataview_lookup_metadata(normalized_items)
 
 
-def is_dataview_error_payload(payload: Mapping[str, Any]) -> bool:
+def is_dataview_error_payload(payload: Mapping[str, object]) -> bool:
     """Return True when getDataView payload appears to be an API error object."""
     normalized_payload = normalize_lookup_items(payload)
     if looks_like_error_payload(
@@ -344,7 +344,7 @@ def is_dataview_error_payload(payload: Mapping[str, Any]) -> bool:
     return _is_diagnostic_only_dataview_payload(normalized_payload)
 
 
-def _is_truthy_marker(value: Any) -> bool:
+def _is_truthy_marker(value: object) -> bool:
     if is_missing_value(value, treat_blank_string=True, treat_null_like_strings=True):
         return False
     if isinstance(value, bool):
@@ -365,7 +365,7 @@ def _is_truthy_marker(value: Any) -> bool:
         return True
 
 
-def _first_lookup_failure_flag_key(normalized_items: Mapping[str, Any]) -> str | None:
+def _first_lookup_failure_flag_key(normalized_items: Mapping[str, object]) -> str | None:
     """Return first truthy lookup-failure flag in fixed precedence order."""
     for marker_key in LOOKUP_FAILURE_FLAG_PRECEDENCE:
         if _is_truthy_marker(normalized_items.get(marker_key)):
@@ -373,7 +373,7 @@ def _first_lookup_failure_flag_key(normalized_items: Mapping[str, Any]) -> str |
     return None
 
 
-def _first_lookup_failure_detail_key(normalized_items: Mapping[str, Any]) -> str | None:
+def _first_lookup_failure_detail_key(normalized_items: Mapping[str, object]) -> str | None:
     """Return first lookup-failure detail key with a present value."""
     for detail_key in LOOKUP_FAILURE_DETAIL_PRECEDENCE:
         detail_value = normalized_items.get(detail_key)
@@ -383,7 +383,7 @@ def _first_lookup_failure_detail_key(normalized_items: Mapping[str, Any]) -> str
     return None
 
 
-def _normalize_dataview_lookup_payload(raw_payload: Any) -> tuple[dict[str, Any] | None, str, str]:
+def _normalize_dataview_lookup_payload(raw_payload: object) -> tuple[dict[str, Any] | None, str, str]:
     raw_type = type(raw_payload).__name__
     if raw_payload is None:
         return None, raw_type, "none_payload"
@@ -407,7 +407,7 @@ def _normalize_dataview_lookup_payload(raw_payload: Any) -> tuple[dict[str, Any]
     return None, raw_type, "unsupported_payload_type"
 
 
-def _coerce_lookup_scalar_text(value: Any) -> str | None:
+def _coerce_lookup_scalar_text(value: object) -> str | None:
     """Safely coerce primitive lookup scalar values to text."""
     if isinstance(value, str):
         return value
@@ -422,7 +422,7 @@ def _coerce_lookup_scalar_text(value: Any) -> str | None:
 
 
 def _assess_expected_lookup_id(
-    normalized_items: Mapping[str, Any],
+    normalized_items: Mapping[str, object],
     *,
     expected_data_view_id: str | None,
 ) -> tuple[str | None, str | None]:
@@ -451,7 +451,7 @@ def _assess_expected_lookup_id(
 def _is_legacy_unknown_lookup_placeholder(
     *,
     expected_data_view_id: str | None,
-    normalized_items: Mapping[str, Any],
+    normalized_items: Mapping[str, object],
 ) -> bool:
     if expected_data_view_id is None:
         return False
@@ -473,7 +473,7 @@ def _is_legacy_unknown_lookup_placeholder(
     return name_text.strip().casefold() == "unknown"
 
 
-def _unknown_placeholder_diagnostic_key(normalized_items: Mapping[str, Any]) -> str | None:
+def _unknown_placeholder_diagnostic_key(normalized_items: Mapping[str, object]) -> str | None:
     """Return a diagnostic key when an Unknown placeholder carries lookup-failure hints."""
     marker_key = _first_lookup_failure_flag_key(normalized_items)
     if marker_key is not None:
@@ -509,7 +509,7 @@ def _unknown_placeholder_diagnostic_key(normalized_items: Mapping[str, Any]) -> 
 
 def _unknown_lookup_placeholder_reason(
     expected_data_view_id: str | None,
-    normalized_items: Mapping[str, Any],
+    normalized_items: Mapping[str, object],
 ) -> str | None:
     """Return placeholder failure reason when payload matches fallback Unknown lookup output."""
     if _is_legacy_unknown_lookup_placeholder(
@@ -539,7 +539,7 @@ def _unknown_lookup_placeholder_reason(
 
 
 def assess_dataview_lookup_payload(
-    raw_payload: Any,
+    raw_payload: object,
     *,
     expected_data_view_id: str | None = None,
 ) -> DataViewLookupAssessment:
@@ -637,7 +637,7 @@ def assess_dataview_lookup_payload(
     )
 
 
-def extract_component_sequence(payload: Mapping[str, Any]) -> list[Any] | None:
+def extract_component_sequence(payload: Mapping[str, object]) -> list[Any] | None:
     """Extract list-like component rows from common API envelope shapes."""
     for key in COMPONENT_SEQUENCE_KEYS:
         if key not in payload:
@@ -657,7 +657,7 @@ def extract_component_sequence(payload: Mapping[str, Any]) -> list[Any] | None:
     return None
 
 
-def looks_like_component_error_payload(payload: Mapping[str, Any]) -> bool:
+def looks_like_component_error_payload(payload: Mapping[str, object]) -> bool:
     """Return True when a component row payload matches an API error shape."""
     return looks_like_error_payload(payload, identity_keys=("id", "name"))
 
@@ -666,7 +666,7 @@ def _empty_dataframe_schema_is_error(frame: pd.DataFrame) -> bool:
     return _schema_indicates_error({str(column).strip().casefold() for column in frame.columns}, has_identity=False)
 
 
-def assess_component_payload(raw_payload: Any) -> PayloadAssessment:
+def assess_component_payload(raw_payload: object) -> PayloadAssessment:
     """Classify mixed component payload shapes into DATA/EMPTY/ERROR/INVALID."""
     raw_type = type(raw_payload).__name__
 
@@ -712,7 +712,7 @@ def assess_component_payload(raw_payload: Any) -> PayloadAssessment:
     return PayloadAssessment(PayloadKind.INVALID, [], "unsupported_payload_type", raw_type)
 
 
-def coerce_component_rows_or_none(raw_payload: Any) -> list[ComponentPayload] | None:
+def coerce_component_rows_or_none(raw_payload: object) -> list[ComponentPayload] | None:
     """Normalize component payloads into row dicts, or None when invalid/error."""
     assessment = assess_component_payload(raw_payload)
     if assessment.kind in {PayloadKind.DATA, PayloadKind.EMPTY}:
@@ -720,12 +720,12 @@ def coerce_component_rows_or_none(raw_payload: Any) -> list[ComponentPayload] | 
     return None
 
 
-def is_component_error_payload(raw_payload: Any) -> bool:
+def is_component_error_payload(raw_payload: object) -> bool:
     """Return True when a component payload is assessed as an API error."""
     return assess_component_payload(raw_payload).kind is PayloadKind.ERROR
 
 
-def count_component_items_or_na(raw_payload: Any) -> int | str:
+def count_component_items_or_na(raw_payload: object) -> int | str:
     """Return component count or 'N/A' when payload is unavailable/invalid."""
     assessment = assess_component_payload(raw_payload)
     if assessment.kind in {PayloadKind.ERROR, PayloadKind.INVALID}:

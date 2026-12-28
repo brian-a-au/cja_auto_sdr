@@ -313,6 +313,7 @@ When adding new CLI flags, update these docs:
 
 | Script | Purpose |
 |--------|---------|
+| `mypy_api_text.py` | mypy plugin, on in `[tool.mypy]`: reports a raw API text (can be null or NaN) in an f-string |
 | `check_version_sync.py` | Validates version consistency across 8 files against canonical source |
 | `update_test_counts.py` | Updates/validates test counts in README files (`--check` for CI) |
 | `orchestrator.py` | Subprocess orchestration for programmatic automation |
@@ -339,6 +340,9 @@ When adding new CLI flags, update these docs:
 ### mypy Configuration
 
 - `[tool.mypy]` in `pyproject.toml` checks all of `src/`. Every function has annotations. There is no baseline, so a new error is fixed, not recorded. An ignore needs its error code and a reason.
-- cjapy ships no types. `typings/cjapy/` describes the methods that `src/` uses. Add a method or a parameter there first. `tests/test_type_check_setup.py` compares it with the installed cjapy.
-- `core/api_types.py` holds the types of the raw API records. Every field can be null or NaN there, so mypy reports `dv["name"].lower()`. Keep these types up to the function that normalizes the value, and do not widen a raw record to `dict[str, Any]`. mypy does not report a null name that goes into an f-string, a DataFrame or a value of type `Any`.
+- cjapy ships no types. `typings/cjapy/` describes the methods that `src/` uses. Add a method or a parameter there first. A method marked `@deprecated` there needs the wrapper that its message names, e.g. `list_data_views()`. `tests/test_type_check_setup.py` compares it with the installed cjapy.
+- `core/api_types.py` holds the types of the raw API records. Every field can be null or NaN there, so mypy reports `dv["name"].lower()`. Keep these types up to the function that normalizes the value, and do not widen a raw record to `dict[str, Any]`. The mypy plugin `scripts/mypy_api_text.py` reports such a text in an f-string (code `api-text`). mypy does not report a null name that goes into a DataFrame or a value of type `Any`.
+- No parameter or return value in `src/` may be `Any` (ruff ANN401). Use `object`, `JsonValue`, a `TypeVar` or the real type. Read JSON with `load_json()` or `parse_json()` from `core/json_io.py` (ruff TID251 bans `json.load` and `json.loads`), so that mypy asks for a type test before a field is read.
+- Give a closed set of text values a `Literal` type, as `ExclusionReason` in `org/snapshot_utils.py`.
+- `tests/test_parameters_are_passed_on.py` fails when a function has a parameter and calls another function that takes the same optional parameter without it.
 - A lazy module puts its `__getattr__` in the `else:` of `if TYPE_CHECKING:` and names the real targets in the `if` part. Code that looks up `generator` late uses `LazyModule` from `core/lazy.py`. `tests/test_type_check_setup.py` checks both.

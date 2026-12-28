@@ -15,6 +15,7 @@ Two differences from the installed signatures are on purpose:
 from typing import Any, Literal, TypeAlias, overload
 
 import pandas as pd
+from typing_extensions import deprecated
 
 from cjapy.connector import AdobeRequest
 
@@ -42,15 +43,16 @@ class CJA:
     def getDataView(self, dataViewId: str, full: bool = True) -> JsonValue: ...
     def getConnection(self, connectionId: str, full: bool = False, expansion: str | None = None) -> JsonValue: ...
 
-    # A rejected request gives an EMPTY table here, the same as a data view with no components.
-    # Call ``api.fetch.fetch_component_payload`` instead, which tells the two apart.
     # cjapy reads ``inclType`` only when it is "hidden". The tool passes True for "no filter".
+    @deprecated("It gives an empty table for a rejected request. Call api.fetch.fetch_component_payload().")
     def getMetrics(self, dataviewId: str, full: bool = False, inclType: str | bool | None = None) -> pd.DataFrame: ...
+    @deprecated("It gives an empty table for a rejected request. Call api.fetch.fetch_component_payload().")
     def getDimensions(
         self, dataviewId: str, full: bool = False, inclType: str | bool | None = None
     ) -> pd.DataFrame: ...
 
     # A rejected request raises ``KeyError('content')`` in these three.
+    @deprecated("It stops after one page. Call api.dataview_listing.list_data_views(), which asks for all data views.")
     def getDataViews(self, limit: int = 100, full: bool = True) -> pd.DataFrame: ...
     def getSegments(self, limit: int = 1000, full: bool = False, *, dataIds: str | None = None) -> pd.DataFrame: ...
     def getCalculatedMetrics(

@@ -24,6 +24,7 @@ from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry
 
 if TYPE_CHECKING:
     import pandas as pd
+    from notion_client import Client
 
 __all__ = [
     "DATABASE_DEFAULT_TITLE",
@@ -99,7 +100,7 @@ class SchemaRepairResult:
     applied: bool
 
 
-def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = False) -> SchemaRepairResult:
+def repair_database_schema(client: Client, *, database_id: str, dry_run: bool = False) -> SchemaRepairResult:
     """Add canonical properties missing from an existing registry database.
 
     Add-only: never changes a property's type, never removes one, never adds a
@@ -310,7 +311,7 @@ def build_catalog_row_properties(
 
 
 def ensure_database(
-    client: Any,
+    client: Client,
     *,
     parent_page_id: str | None,
     database_id: str | None,
@@ -369,7 +370,7 @@ def ensure_database(
 
 
 def find_existing_row_id(
-    client: Any,
+    client: Client,
     *,
     data_source_id: str,
     data_view_id: str,
@@ -393,7 +394,7 @@ def find_existing_row_id(
 
 
 def upsert_database_row(
-    client: Any,
+    client: Client,
     *,
     data_source_id: str,
     existing_row_id: str | None,

@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 
+from cja_auto_sdr.core.api_types import api_text
+
 if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import ComponentPayload
     from cja_auto_sdr.core.logging import AnyLogger
@@ -32,7 +34,7 @@ __version__ = "1.0.0"
 # ==================== DATE FORMATTING ====================
 
 
-def format_iso_date(iso_date: Any) -> str:
+def format_iso_date(iso_date: object) -> str:
     """Format ISO date string to readable format (YYYY-MM-DD HH:MM).
 
     Args:
@@ -60,30 +62,31 @@ def format_iso_date(iso_date: Any) -> str:
 # ==================== OWNER/TAGS EXTRACTION ====================
 
 
-def extract_owner(owner_data: Any) -> tuple[str, str]:
+def extract_owner(owner_data: object) -> tuple[str | None, str]:
     """Extract owner name and ID from CJA API owner field.
 
     Args:
         owner_data: Owner field from API response (dict, str, or None)
 
     Returns:
-        Tuple of (owner_name, owner_id)
+        Tuple of (owner_name, owner_id). The name is None when the API sends a null name.
     """
     if isinstance(owner_data, dict):
-        owner_id: Any = ""
+        owner_id: Any = ""  # a number stays a number
         # Real CJA owner objects carry {imsUserId, ownerId, name, type}
         for key in ("id", "ownerId", "imsUserId", "login"):
             candidate = owner_data.get(key)
             if candidate is not None and candidate != "":
                 owner_id = candidate
                 break
-        return (owner_data.get("name", ""), owner_id)
+        name = owner_data.get("name", "")
+        return (None if name is None else api_text(name), owner_id)
     if owner_data:
         return (str(owner_data), "")
     return ("", "")
 
 
-def extract_tags(tags_data: Any) -> list[str]:
+def extract_tags(tags_data: object) -> list[str]:
     """Extract tag names from CJA API tags field.
 
     Args:
@@ -101,13 +104,13 @@ def extract_tags(tags_data: Any) -> list[str]:
 # ==================== API RESPONSE HANDLING ====================
 
 
-def _is_missing_cell(value: Any) -> bool:
+def _is_missing_cell(value: object) -> bool:
     """True for the values with which pandas marks a missing cell. None is a real API value and stays."""
     return value is pd.NA or value is pd.NaT or (isinstance(value, float) and math.isnan(value))
 
 
 def normalize_api_response(
-    response: Any,
+    response: object,
     response_type: str = "items",
     logger: AnyLogger | None = None,
 ) -> list[ComponentPayload] | None:
@@ -132,7 +135,7 @@ def normalize_api_response(
             log.info(f"No {response_type} found (empty DataFrame)")
             return None
         # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
-        rows: Any = [
+        rows: object = [
             {str(key): value for key, value in record.items() if not _is_missing_cell(value)}
             for record in response.to_dict("records")
         ]
@@ -151,7 +154,7 @@ def normalize_api_response(
 # ==================== REFERENCE NAME EXTRACTION ====================
 
 
-def extract_short_name(full_id: Any, separator: str = "/") -> str:
+def extract_short_name(full_id: object, separator: str = "/") -> str:
     """Extract short name from full path-like ID.
 
     Examples:
@@ -195,14 +198,14 @@ def extract_short_name(full_id: Any, separator: str = "/") -> str:
 # ==================== NORMALIZATION HELPERS ====================
 
 
-def normalize_func_name(value: Any) -> str:
+def normalize_func_name(value: object) -> str:
     """Normalize function names to comparable string keys."""
     if isinstance(value, str):
         return value.strip()
     return ""
 
 
-def coerce_scalar_text(value: Any) -> str:
+def coerce_scalar_text(value: object) -> str:
     """Convert scalar values to text while ignoring null/object payloads."""
     if value is None:
         return ""
@@ -232,7 +235,7 @@ def coerce_scalar_text(value: Any) -> str:
     return ""
 
 
-def coerce_display_text(value: Any, fallback: str = "") -> str:
+def coerce_display_text(value: object, fallback: str = "") -> str:
     """Normalize text values for summaries/dataclass fields."""
     normalized = coerce_scalar_text(value)
     return normalized or fallback
@@ -350,7 +353,7 @@ class BatchProcessingStats:
 
 
 def validate_required_id(
-    item_data: Mapping[str, Any],
+    item_data: Mapping[str, object],
     id_field: str = "id",
     name_field: str = "name",
     logger: AnyLogger | None = None,

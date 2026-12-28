@@ -22,10 +22,11 @@ import os
 import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 from cja_auto_sdr.core.constants import CREDENTIAL_FIELDS, ENV_VAR_MAPPING, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
+from cja_auto_sdr.core.json_io import parse_json
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
@@ -87,7 +88,7 @@ _GROUP_OR_OTHER_READ = 0o044
 _PRIVATE_DIR_MODE = 0o700
 
 
-def mask_client_id(client_id: Any) -> str:
+def mask_client_id(client_id: object) -> str:
     """Return the client ID as its first 4 characters, ``****``, and its last 4.
 
     A client ID of 8 characters or fewer is shown as ``****``. Every place that
@@ -142,18 +143,18 @@ def _json_log_lines() -> bool:
     return _command_line_asks_for_json_logs()
 
 
-class _CurrentStderrHandler(logging.StreamHandler[Any]):
+class _CurrentStderrHandler(logging.StreamHandler[TextIO]):
     """A handler that writes to whatever ``sys.stderr`` is when the record comes."""
 
     def __init__(self) -> None:
         logging.Handler.__init__(self)
 
     @property
-    def stream(self) -> Any:
+    def stream(self) -> TextIO:
         return sys.stderr
 
     @stream.setter
-    def stream(self, _value: Any) -> None:
+    def stream(self, _value: object) -> None:
         """Ignore the stream that ``StreamHandler`` wants to keep."""
 
 
@@ -277,7 +278,7 @@ def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> Non
 def lookup_flags() -> tuple[bool, bool] | None:
     """Return ``(profile_from_flag, config_file_given)``, or None when main() did not set them."""
     try:
-        flags = json.loads(os.environ.get(LOOKUP_FLAGS_VARIABLE, ""))
+        flags = parse_json(os.environ.get(LOOKUP_FLAGS_VARIABLE, ""))
     except ValueError:
         return None
     if not isinstance(flags, dict):

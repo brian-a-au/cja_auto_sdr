@@ -73,11 +73,11 @@ class ExcelFormatCache:
         header_fmt = cache.get_format({'bold': True, 'bg_color': '#366092'})
     """
 
-    def __init__(self, workbook: Any) -> None:
+    def __init__(self, workbook: Any) -> None:  # noqa: ANN401  # xlsxwriter ships no types
         self.workbook = workbook
         self._cache: dict[tuple[Any, ...], Any] = {}
 
-    def get_format(self, properties: dict[str, Any]) -> Any:
+    def get_format(self, properties: dict[str, Any]) -> object:
         """Get or create a format with the given properties.
 
         Args:
@@ -150,7 +150,7 @@ def _fit_component_ids(value: object) -> object:
 
 
 def apply_excel_formatting(
-    writer: Any,
+    writer: pd.ExcelWriter[Any],
     df: pd.DataFrame,
     sheet_name: str,
     logger: AnyLogger,
@@ -732,7 +732,7 @@ def build_json_payload(
     return json_data
 
 
-def to_native_json(value: Any) -> Any:
+def to_native_json(value: object) -> object:
     """Recursively convert a value into strict, native JSON-compatible Python data.
 
     * ``None``, ``pd.NA``, ``pd.NaT``, NaN, and infinite floats become ``None``.
@@ -810,7 +810,10 @@ def build_typed_json_payload(
                 json_data[section] = value
 
     _add_coverage_sections(json_data, coverage)
-    return {"schema_version": TYPED_SDR_SCHEMA_VERSION, **to_native_json(json_data)}
+    return {
+        "schema_version": TYPED_SDR_SCHEMA_VERSION,
+        **{key: to_native_json(value) for key, value in json_data.items()},
+    }
 
 
 def _log_json_write_error(logger: AnyLogger, error: Exception) -> None:
@@ -1180,7 +1183,7 @@ def write_html_output(
         raise
 
 
-def escape_markdown(value: Any) -> str:
+def escape_markdown(value: object) -> str:
     """Escape special markdown characters in table cells"""
     if value is None:
         return ""

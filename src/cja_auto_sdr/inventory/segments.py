@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     import cjapy
 
     from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.json_io import JsonObject, JsonValue
     from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
@@ -544,19 +545,19 @@ class SegmentsInventoryBuilder:
             definition_json=definition_json_str,
         )
 
-    def _normalize_func_name(self, value: Any) -> str:
+    def _normalize_func_name(self, value: object) -> str:
         """Normalize function names to comparable string keys."""
         return normalize_func_name(value)
 
-    def _coerce_scalar_text(self, value: Any) -> str:
+    def _coerce_scalar_text(self, value: object) -> str:
         """Convert scalar values to text while ignoring null/object payloads."""
         return coerce_scalar_text(value)
 
-    def _coerce_display_text(self, value: Any, fallback: str = "") -> str:
+    def _coerce_display_text(self, value: object, fallback: str = "") -> str:
         """Normalize text values for summaries/dataclass fields."""
         return coerce_display_text(value, fallback=fallback)
 
-    def _normalize_reference_value(self, value: Any) -> str:
+    def _normalize_reference_value(self, value: object) -> str:
         """Normalize variable API reference payloads (string/dict/etc.) into a short ID."""
         if value is None:
             return ""
@@ -578,7 +579,7 @@ class SegmentsInventoryBuilder:
             return ""
         return normalized
 
-    def _reference_from_node(self, node: Any, depth: int = 0) -> tuple[str, str] | None:
+    def _reference_from_node(self, node: object, depth: int = 0) -> tuple[str, str] | None:
         """Return ``(kind, short_name)`` for a CJA attribute/event reference node.
 
         CJA predicates wrap their operands: ``{"func": "attr", "name": "variables/x"}``
@@ -600,7 +601,7 @@ class SegmentsInventoryBuilder:
                 return ref
         return None
 
-    def _parse_definition(self, definition: dict[str, Any], depth: int = 0) -> dict[str, Any]:
+    def _parse_definition(self, definition: JsonObject, depth: int = 0) -> dict[str, Any]:
         """
         Recursively parse a segment definition and extract all relevant data.
 
@@ -623,7 +624,7 @@ class SegmentsInventoryBuilder:
         regex_count = 0
         container_type = ""
 
-        def traverse(node: Any, current_depth: int) -> None:
+        def traverse(node: object, current_depth: int) -> None:
             nonlocal total_predicates, total_logic_operators, max_nesting, total_containers, regex_count, container_type
 
             if not isinstance(node, dict):
@@ -818,7 +819,7 @@ class SegmentsInventoryBuilder:
 
     def _generate_definition_summary(
         self,
-        definition: dict[str, Any],
+        definition: JsonObject,
         parsed: dict[str, Any],
     ) -> str:
         """Generate a brief human-readable summary of what the segment defines."""
@@ -880,7 +881,7 @@ class SegmentsInventoryBuilder:
 
         return f"{context_word} segment"
 
-    def _describe_definition(self, node: dict[str, Any], max_depth: int = 3) -> str:
+    def _describe_definition(self, node: JsonValue, max_depth: int = 3) -> str:
         """Build a condition description string from the definition."""
         if not isinstance(node, dict) or max_depth <= 0:
             return ""

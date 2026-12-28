@@ -180,7 +180,7 @@ def _table_block(df: pd.DataFrame) -> dict[str, Any] | None:
     if not cols:
         return None
     rows = [_table_row_block(cols)]
-    for _, row in df.iterrows():
+    for _, row in df.iterrows():  # type: ignore[deprecated]  # itertuples would print whole numbers in another way
         values = [row[c] for c in cols]
         rows.append(_table_row_block(["" if _is_missing(value) else str(value) for value in values]))
     return {
@@ -230,7 +230,7 @@ def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict[str, Any]]:
         return []
     blocks = []
     columns = sorted(dq_df.columns, key=lambda col: col in _DQ_LONG_COLUMNS)
-    for _, row in dq_df.iterrows():
+    for _, row in dq_df.iterrows():  # type: ignore[deprecated]  # the column names are not valid tuple names
         severity = str(row.get("Severity", "INFO")).upper()
         emoji = _DQ_SEVERITY_ICONS.get(severity, "ℹ️")
         parts = [f"[{severity}]"]
@@ -407,7 +407,7 @@ def _friendly_notion_error_message(err: Exception) -> str:
     return f"Notion API call failed ({code or 'unknown error'}): {err}"
 
 
-def _call_with_rate_limit_retry(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+def _call_with_rate_limit_retry(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
     """Invoke a Notion SDK call, retrying with backoff on 429 rate-limit errors.
 
     Non-rate-limit API errors are re-raised immediately for the caller to map
@@ -433,7 +433,7 @@ def _call_with_rate_limit_retry(func: Callable[..., Any], *args: Any, **kwargs: 
     raise last_exc
 
 
-def _list_all_child_block_ids(client: Any, page_id: str) -> list[str]:
+def _list_all_child_block_ids(client: Client, page_id: str) -> list[str]:
     """Return every direct child block ID of ``page_id`` across all pages.
 
     Collect first, delete second: cursors returned by Notion are content-based,
@@ -459,7 +459,7 @@ def _list_all_child_block_ids(client: Any, page_id: str) -> list[str]:
     return block_ids
 
 
-def _clear_page_blocks(client: Any, page_id: str) -> None:
+def _clear_page_blocks(client: Client, page_id: str) -> None:
     """Delete all child blocks from a Notion page (no bulk-clear API exists).
 
     Listing and deletion are split into two phases so the pagination cursor
@@ -486,7 +486,7 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
 
 
 def _append_blocks(
-    client: Any,
+    client: Client,
     page_id: str,
     blocks: list[dict[str, Any]],
     batch_size: int = 100,
@@ -501,7 +501,7 @@ def _append_blocks(
 
 
 def create_or_update_page(
-    client: Any,
+    client: Client,
     parent_page_id: str,
     page_title: str,
     data_view_id: str,
@@ -662,7 +662,7 @@ def write_notion_output(
     return f"notion://pages/{page_id}"
 
 
-def _archive_page(client: Any, page_id: str) -> None:
+def _archive_page(client: Client, page_id: str) -> None:
     """Archive (trash) a Notion page. Reversible from Notion's trash."""
     _call_with_rate_limit_retry(client.pages.update, page_id=page_id, archived=True)
 

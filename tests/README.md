@@ -63,6 +63,7 @@ tests/
 ├── test_shared_cache.py             # Shared validation cache tests
 ├── test_tuning_edge_cases.py         # Tuning edge-case tests
 ├── test_type_check_setup.py         # mypy setup and cjapy stub tests
+├── test_parameters_are_passed_on.py # Each function passes its own parameters on
 ├── test_update_test_counts.py       # Test count validation tests
 ├── test_utils.py                    # Utility function tests
 ├── test_ux_features.py              # UX enhancement features tests
@@ -331,7 +332,8 @@ tests/
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
 | `test_update_test_counts.py` | 7 | Test count validation tests |
-| `test_type_check_setup.py` | 40 | mypy setup: cjapy stub against the installed cjapy, lazy modules, strict settings |
+| `test_type_check_setup.py` | 40 | mypy setup: stubs against the installed libraries, lazy modules, strict settings |
+| `test_parameters_are_passed_on.py` | 3 | A function passes each parameter on to the functions that take it too |
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |

@@ -18,6 +18,7 @@ from cja_auto_sdr.core.credential_notices import (
     note_file_keys,
     warn_if_readable_by_others,
 )
+from cja_auto_sdr.core.json_io import load_json
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
@@ -56,7 +57,7 @@ def _api_connection_hint(exc: Exception, *, context: str | None = None) -> str |
 
 
 def _print_api_connection_failure(
-    generator: Any,
+    generator: ModuleType,
     exc: Exception,
     *,
     unexpected: bool = False,
@@ -115,7 +116,7 @@ def _read_config_status_file(config_file: str, logger: AnyLogger) -> tuple[dict[
     """Read config JSON for --config-status and return a controlled error message on failure."""
     try:
         with open(config_file, encoding="utf-8") as f:
-            payload = json.load(f)
+            payload = load_json(f)
     except json.JSONDecodeError:
         return None, f"{config_file} is not valid JSON"
     except (UnicodeDecodeError, generator.ConfigurationError, OSError) as e:

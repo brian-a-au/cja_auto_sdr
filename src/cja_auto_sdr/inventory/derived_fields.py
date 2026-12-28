@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from cja_auto_sdr.core.frames import component_records
+from cja_auto_sdr.core.json_io import parse_json
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_display_text,
@@ -40,6 +41,7 @@ from cja_auto_sdr.inventory.utils import (
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.json_io import JsonObject, JsonValue
     from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
@@ -387,7 +389,7 @@ class DerivedFieldInventoryBuilder:
         # Parse JSON
         try:
             if isinstance(field_def_str, str):
-                functions = json.loads(field_def_str)
+                functions = parse_json(field_def_str)
             elif isinstance(field_def_str, list):
                 functions = field_def_str
             else:
@@ -455,7 +457,7 @@ class DerivedFieldInventoryBuilder:
             definition_json=definition_json_str,
         )
 
-    def _parse_definition(self, functions: list[dict[str, Any]]) -> dict[str, Any]:
+    def _parse_definition(self, functions: list[JsonValue]) -> dict[str, Any]:
         """Parse a field definition and extract all relevant data."""
         functions_internal: list[str] = []
         schema_fields: list[str] = []
@@ -526,7 +528,7 @@ class DerivedFieldInventoryBuilder:
             elif func_type == "regex-replace":
                 pattern = func_obj.get("regex") or func_obj.get("pattern", "")
                 if pattern:
-                    regex_patterns.append(pattern)
+                    regex_patterns.append(pattern if isinstance(pattern, str) else str(pattern))
 
             # Process match (Case When) branches
             elif func_type == "match":
@@ -581,11 +583,11 @@ class DerivedFieldInventoryBuilder:
             "inferred_output_type": inferred_output_type,
         }
 
-    def _normalize_func_name(self, value: Any) -> str:
+    def _normalize_func_name(self, value: object) -> str:
         """Normalize function names to strings suitable for comparisons/lookup keys."""
         return normalize_func_name(value)
 
-    def _normalize_source_type(self, value: Any) -> str:
+    def _normalize_source_type(self, value: object) -> str:
         """Normalize sourceFieldType values from scalar/list-like payloads."""
         if isinstance(value, str):
             return value.strip()
@@ -601,15 +603,15 @@ class DerivedFieldInventoryBuilder:
                 return ""
         return ""
 
-    def _coerce_scalar_text(self, value: Any) -> str:
+    def _coerce_scalar_text(self, value: object) -> str:
         """Convert scalar values to display text while ignoring null/object payloads."""
         return coerce_scalar_text(value)
 
-    def _coerce_display_text(self, value: Any, fallback: str = "") -> str:
+    def _coerce_display_text(self, value: object, fallback: str = "") -> str:
         """Normalize display text with a fallback for null/unsupported value shapes."""
         return coerce_display_text(value, fallback=fallback)
 
-    def _coerce_int_index(self, value: Any, default: int = 0) -> int:
+    def _coerce_int_index(self, value: object, default: int = 0) -> int:
         """Safely coerce split indexes to integers without raising on malformed values."""
         if isinstance(value, bool) or value is None:
             return default
@@ -633,13 +635,13 @@ class DerivedFieldInventoryBuilder:
 
         return default
 
-    def _iter_function_dicts(self, functions: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    def _iter_function_dicts(self, functions: list[JsonValue]) -> Iterator[JsonObject]:
         """Yield only dict function objects from mixed lists."""
         for func_obj in functions:
             if isinstance(func_obj, dict):
                 yield func_obj
 
-    def _count_predicate_operators(self, pred: dict[str, Any], depth: int = 0) -> tuple[int, int]:
+    def _count_predicate_operators(self, pred: JsonValue, depth: int = 0) -> tuple[int, int]:
         """Recursively count operators in a predicate structure."""
         if not isinstance(pred, dict):
             return 0, depth
@@ -721,7 +723,7 @@ class DerivedFieldInventoryBuilder:
 
         return round(weighted_score * 100, 1)
 
-    def _infer_output_type(self, functions: list[dict[str, Any]]) -> str:
+    def _infer_output_type(self, functions: list[JsonValue]) -> str:
         """Infer the output type of the derived field."""
         # The definition can hold entries that are not objects
         function_dicts = list(self._iter_function_dicts(functions))
@@ -765,7 +767,7 @@ class DerivedFieldInventoryBuilder:
 
     def _generate_logic_summary(
         self,
-        functions: list[dict[str, Any]],
+        functions: list[JsonValue],
         parsed: dict[str, Any],
         _component_name: str,
     ) -> str:
@@ -902,7 +904,7 @@ class DerivedFieldInventoryBuilder:
 
         return " ".join(parts) if parts else "Custom derived field logic"
 
-    def _get_field_short_name(self, field_id: str) -> str:
+    def _get_field_short_name(self, field_id: object) -> str:
         """Extract a short readable name from a field ID."""
         if not field_id:
             return "unknown"
@@ -910,7 +912,7 @@ class DerivedFieldInventoryBuilder:
         short_name = extract_short_name(field_id)
         return short_name or "unknown"
 
-    def _normalize_label_key(self, value: Any) -> str:
+    def _normalize_label_key(self, value: object) -> str:
         """Normalize dynamic label/reference values to hashable string keys."""
         if value is None:
             return ""
@@ -927,7 +929,7 @@ class DerivedFieldInventoryBuilder:
             return str(value)
         return str(value).strip()
 
-    def _build_label_map(self, functions: list[dict[str, Any]]) -> dict[str, str]:
+    def _build_label_map(self, functions: list[JsonValue]) -> dict[str, str]:
         """Build a mapping from labels to field names/descriptions."""
         label_map = {}
         for func_obj in self._iter_function_dicts(functions):
@@ -949,7 +951,9 @@ class DerivedFieldInventoryBuilder:
                         param = component.get("param", "")
                         label_map[label] = f"?{param}" if param else "query"
                     else:
-                        label_map[label] = comp_func
+                        label_map[label] = (
+                            comp_func if isinstance(comp_func, str) else self._normalize_label_key(comp_func)
+                        )
                 else:
                     label_map[label] = str(component)
             elif func_type in ("lowercase", "uppercase", "trim", "split"):
@@ -962,7 +966,7 @@ class DerivedFieldInventoryBuilder:
 
         return label_map
 
-    def _ordered_match_nodes(self, functions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _ordered_match_nodes(self, functions: list[JsonValue]) -> list[JsonObject]:
         """Return match nodes with concatenate-helper matches moved last.
 
         A concatenate rule creates a helper ``match`` (a single ``true`` branch) whose
@@ -974,7 +978,7 @@ class DerivedFieldInventoryBuilder:
         if len(matches) < 2:
             return [n for _, n in matches]
 
-        def is_helper(index: int, node: dict[str, Any]) -> bool:
+        def is_helper(index: int, node: JsonObject) -> bool:
             branches = node.get("branches")
             if not isinstance(branches, list) or len(branches) != 1:
                 return False
@@ -999,7 +1003,7 @@ class DerivedFieldInventoryBuilder:
         helpers = [n for i, n in matches if is_helper(i, n)]
         return primary + helpers
 
-    def _resolve_input_name(self, functions: list[dict[str, Any]], reference: Any) -> str:
+    def _resolve_input_name(self, functions: list[JsonValue], reference: object) -> str:
         """Return the readable name of the input that ``reference`` points to, or "" when it is not known."""
         key = self._normalize_label_key(reference)
         if not key:
@@ -1015,12 +1019,12 @@ class DerivedFieldInventoryBuilder:
                 return self._get_field_short_name(func_obj.get("id", ""))
         return ""
 
-    def _container_context(self, func_obj: dict[str, Any], key: str) -> str:
+    def _container_context(self, func_obj: JsonObject, key: str) -> str:
         """Return the context of a CJA container, e.g. ``{"context": "session"}``, or ""."""
         container = func_obj.get(key)
         return self._coerce_scalar_text(container.get("context")) if isinstance(container, dict) else ""
 
-    def _describe_match_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_match_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of match/Case When logic."""
         # Build label map for resolving field references
         label_map = self._build_label_map(functions)
@@ -1029,8 +1033,8 @@ class DerivedFieldInventoryBuilder:
             branches = func_obj.get("branches", [])
             if not isinstance(branches, list):
                 continue
-            branches = [branch for branch in branches if isinstance(branch, dict)]
-            if not branches:
+            match_branches = [branch for branch in branches if isinstance(branch, dict)]
+            if not match_branches:
                 continue
 
             # Get the match field for predicates that don't specify their own field
@@ -1042,7 +1046,7 @@ class DerivedFieldInventoryBuilder:
 
             # Get conditions and outputs
             examples = []
-            for branch in branches:
+            for branch in match_branches:
                 map_to = branch.get("map-to", "")
                 pred = branch.get("pred", {})
                 condition_desc = self._describe_predicate(pred, label_map=label_map, match_field=match_field_resolved)
@@ -1069,7 +1073,7 @@ class DerivedFieldInventoryBuilder:
                 if default_formatted:
                     default_str = f", else: {default_formatted}"
 
-            branch_count = len(branches)
+            branch_count = len(match_branches)
             if examples:
                 # Smart summary: show all unique outputs, summarize repetitive conditions
                 # Group by output to see if there are many conditions leading to same output
@@ -1101,7 +1105,7 @@ class DerivedFieldInventoryBuilder:
 
         return ""
 
-    def _format_map_to_value(self, map_to: Any, label_map: dict[str, str]) -> str:
+    def _format_map_to_value(self, map_to: object, label_map: dict[str, str]) -> str:
         """Format a map-to value for display, resolving field references where possible."""
         if map_to is None:
             return ""
@@ -1130,7 +1134,7 @@ class DerivedFieldInventoryBuilder:
 
     def _describe_predicate(
         self,
-        pred: dict[str, Any],
+        pred: JsonValue,
         max_depth: int = 2,
         label_map: dict[str, str] | None = None,
         match_field: str = "",
@@ -1160,7 +1164,7 @@ class DerivedFieldInventoryBuilder:
             return match_field
 
         # Helper to get value - handles multiple CJA formats
-        def get_value() -> Any:
+        def get_value() -> object:
             # Try arg2 structure first (nested object with val)
             arg2 = pred.get("arg2", {})
             if isinstance(arg2, dict) and "val" in arg2:
@@ -1261,7 +1265,7 @@ class DerivedFieldInventoryBuilder:
 
         return ""
 
-    def _get_field_from_arg(self, arg: dict[str, Any]) -> str:
+    def _get_field_from_arg(self, arg: JsonValue) -> str:
         """Extract field name from an argument node."""
         if not isinstance(arg, dict):
             return ""
@@ -1275,7 +1279,7 @@ class DerivedFieldInventoryBuilder:
             return self._get_field_short_name(arg.get("id", ""))
         return ""
 
-    def _describe_lookup_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_lookup_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of lookup/classify logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "classify":
@@ -1294,7 +1298,7 @@ class DerivedFieldInventoryBuilder:
 
         return ""
 
-    def _describe_url_parse_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_url_parse_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of URL parsing logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "url-parse":
@@ -1337,7 +1341,7 @@ class DerivedFieldInventoryBuilder:
 
         return "URL parsing"
 
-    def _describe_concat_logic(self, functions: list[dict[str, Any]], _parsed: dict[str, Any]) -> str:
+    def _describe_concat_logic(self, functions: list[JsonValue], _parsed: dict[str, Any]) -> str:
         """Generate detailed description of concatenation logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "concatenate":
@@ -1360,7 +1364,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Concatenates multiple fields"
 
-    def _describe_regex_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_regex_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of regex replacement logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "regex-replace":
@@ -1379,7 +1383,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Regex pattern replacement"
 
-    def _describe_sequential_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_sequential_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of next/previous value logic."""
         for func_obj in self._iter_function_dicts(functions):
             func = func_obj.get("func", "")
@@ -1419,7 +1423,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Sequential value lookup"
 
-    def _describe_dedup_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_dedup_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of deduplication logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "deduplicate":
@@ -1440,7 +1444,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Deduplicates values"
 
-    def _describe_merge_logic(self, _functions: list[dict[str, Any]], parsed: dict[str, Any]) -> str:
+    def _describe_merge_logic(self, _functions: list[JsonValue], parsed: dict[str, Any]) -> str:
         """Generate detailed description of merge fields logic."""
         schema_fields = parsed.get("schema_fields", [])
         if len(schema_fields) >= 2:
@@ -1450,7 +1454,7 @@ class DerivedFieldInventoryBuilder:
             return f"Merge: {', '.join(names)}"
         return "Merge multiple fields"
 
-    def _describe_split_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_split_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of split logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "split":
@@ -1472,7 +1476,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Split string"
 
-    def _describe_math_logic(self, functions: list[dict[str, Any]], parsed: dict[str, Any]) -> str:
+    def _describe_math_logic(self, functions: list[JsonValue], parsed: dict[str, Any]) -> str:
         """Generate detailed description of math operations."""
         operators = {"divide": "/", "multiply": "x", "add": "+", "subtract": "-"}
         schema_fields = parsed.get("schema_fields", [])
@@ -1496,21 +1500,21 @@ class DerivedFieldInventoryBuilder:
 
         return ""
 
-    def _math_operand_name(self, functions: list[dict[str, Any]], operand: Any) -> str:
+    def _math_operand_name(self, functions: list[JsonValue], operand: object) -> str:
         """Return the name of one entry of a math function's ``fields``: an input or a plain number."""
         name = self._resolve_input_name(functions, operand)
         if not name and isinstance(operand, (int, float)) and not isinstance(operand, bool):
             return str(operand)
         return name
 
-    def _input_field_name(self, func_obj: dict[str, Any]) -> Any:
+    def _input_field_name(self, func_obj: JsonObject) -> object:
         """Return a function's input field: the first arg's short name, else its ``field`` label."""
         args = func_obj.get("args", [])
         if isinstance(args, list) and args and isinstance(args[0], dict):
             return self._get_field_short_name(args[0].get("id", ""))
         return func_obj.get("field", "") or ""
 
-    def _describe_typecast_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_typecast_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of typecast logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "typecast":
@@ -1526,7 +1530,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Type conversion"
 
-    def _describe_datetime_bucket_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_datetime_bucket_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of datetime bucketing logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "datetime-bucket":
@@ -1542,7 +1546,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Date bucketing"
 
-    def _describe_datetime_slice_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_datetime_slice_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of datetime slicing logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "datetime-slice":
@@ -1558,7 +1562,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Date component extraction"
 
-    def _describe_timezone_shift_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_timezone_shift_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of timezone shift logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "timezone-shift":
@@ -1577,7 +1581,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Timezone shift"
 
-    def _describe_find_replace_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_find_replace_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of find and replace logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "find-replace":
@@ -1608,7 +1612,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Find and replace"
 
-    def _describe_depth_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_depth_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of depth counting logic."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "depth":
@@ -1636,7 +1640,7 @@ class DerivedFieldInventoryBuilder:
 
         return "Depth counting"
 
-    def _describe_profile_logic(self, functions: list[dict[str, Any]]) -> str:
+    def _describe_profile_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of profile attribute reference."""
         for func_obj in self._iter_function_dicts(functions):
             if func_obj.get("func") != "profile":

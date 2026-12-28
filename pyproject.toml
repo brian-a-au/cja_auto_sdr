@@ -161,6 +161,7 @@ select = [
     "Q",    # flake8-quotes
     "COM",  # flake8-commas (trailing commas)
     "TCH",  # flake8-type-checking
+    "ANN401", # no Any for a parameter or a return value, because mypy checks nothing on an Any
 ]
 ignore = [
     "E501",    # line too long (handled by formatter)
@@ -200,14 +201,22 @@ ignore = [
 "src/cja_auto_sdr/output/diff/grouped.py" = ["RUF001"]  # intentional Unicode arrow (→) in output
 "src/cja_auto_sdr/output/diff/pr_comment.py" = ["RUF001", "RUF003", "PERF401"]  # intentional Unicode emoji (➕➖✏️); PERF401: append-in-slice-loop pattern preserved from generator.py
 "src/cja_auto_sdr/output/sdr/__init__.py" = ["ERA001", "RUF001", "RUF003"]  # ERA001: section header comments; RUF001/3: intentional Unicode symbols
-"tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
+"tests/**" = ["ANN401", "TID251", "B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
 "tests/contract_site/**" = ["INP001"]  # a folder for PYTHONPATH that holds one sitecustomize module, not a package
 "tests/test_notion_writer.py" = ["RUF001", "RUF003"]  # intentional Unicode emoji (ℹ ⚠ 🔴) in severity-icon assertions
+"scripts/**" = ["ANN401", "TID251"]  # standalone scripts, not checked by mypy
 "scripts/orchestrator.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/create_sample_outputs.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/stress_test.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/smoke_test_production.py" = ["T201"]  # intentional CLI output in standalone script
-"examples/**" = ["INP001", "T201"]  # INP001: not a package; T201: example scripts use print
+"examples/**" = ["ANN401", "TID251", "INP001", "T201"]  # INP001: not a package; T201: example scripts use print
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true  # a wrapper passes *args and **kwargs on as they are
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"json.load".msg = "It returns Any, so mypy checks nothing on the result. Use cja_auto_sdr.core.json_io.load_json, which returns JsonValue, and test the type before you read a field."
+"json.loads".msg = "It returns Any, so mypy checks nothing on the result. Use cja_auto_sdr.core.json_io.parse_json, which returns JsonValue, and test the type before you read a field."
 
 [tool.ruff.lint.isort]
 known-first-party = ["cja_auto_sdr"]
@@ -217,11 +226,16 @@ known-first-party = ["cja_auto_sdr"]
 # file. Fix a new error with a real type or a real None check. When an ignore cannot be
 # avoided, give it its error code and a reason.
 files = ["src/cja_auto_sdr"]
-mypy_path = "typings"  # local types for cjapy, which ships none
+plugins = ["scripts/mypy_api_text.py"]  # reports a raw API text inside an f-string
+mypy_path = "typings"  # local types for cjapy and scipy, which ship none
 python_version = "3.11"
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+extra_checks = true
 check_untyped_defs = true
 strict_equality = true
 warn_redundant_casts = true
@@ -229,7 +243,10 @@ warn_unused_ignores = true
 warn_unused_configs = true
 warn_return_any = true
 enable_error_code = [
+    "deprecated",  # typings/cjapy marks the calls that need a wrapper
+    "exhaustive-match",
     "ignore-without-code",
+    "mutable-override",
     "possibly-undefined",
     "redundant-self",
     "truthy-bool",
@@ -240,7 +257,7 @@ enable_error_code = [
 # Libraries that ship no types. Name each one here. Never set ignore_missing_imports for all
 # modules, because a misspelled import would then pass.
 [[tool.mypy.overrides]]
-module = ["argcomplete.*", "scipy.*", "xlsxwriter.*"]
+module = ["argcomplete.*", "xlsxwriter.*"]
 ignore_missing_imports = true
 
 [tool.uv.sources]

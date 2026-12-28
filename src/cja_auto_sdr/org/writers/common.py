@@ -9,6 +9,7 @@ from typing import Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import FORMAT_ALIASES
+from cja_auto_sdr.core.json_io import parse_json
 
 
 def threshold_percent(fraction: float) -> str:
@@ -47,7 +48,7 @@ def _render_distribution_bar(count: int, total: int, width: int = 30) -> str:
     return f"{bar} {pct * 100:>3.0f}%"
 
 
-def _normalize_recommendation_severity(severity: Any) -> str:
+def _normalize_recommendation_severity(severity: object) -> str:
     """Normalize recommendation severity to supported output classes."""
     value = str(severity or "low").strip().lower()
     return value if value in {"high", "medium", "low"} else "low"
@@ -56,7 +57,7 @@ def _normalize_recommendation_severity(severity: Any) -> str:
 def _format_recommendation_context_entries(rec: dict[str, Any]) -> list[tuple[str, str]]:
     """Build human-readable recommendation context entries for output renderers."""
 
-    def _fmt_data_view(name: Any, dv_id: Any) -> str:
+    def _fmt_data_view(name: object, dv_id: object) -> str:
         name_text = str(name).strip() if name is not None else ""
         id_text = str(dv_id).strip() if dv_id is not None else ""
         if name_text and id_text:
@@ -102,7 +103,7 @@ def _format_recommendation_context_entries(rec: dict[str, Any]) -> list[tuple[st
     return context_entries
 
 
-def _normalize_recommendation_for_json(raw_rec: Any) -> dict[str, Any]:
+def _normalize_recommendation_for_json(raw_rec: object) -> dict[str, Any]:
     """Normalize recommendation payload for JSON serialization and output parity."""
     rec = dict(raw_rec) if isinstance(raw_rec, dict) else {"type": "unknown", "reason": str(raw_rec)}
     rec["severity"] = _normalize_recommendation_severity(rec.get("severity", "low"))
@@ -110,7 +111,7 @@ def _normalize_recommendation_for_json(raw_rec: Any) -> dict[str, Any]:
     if context_entries:
         rec["context"] = [{"label": label, "value": value} for label, value in context_entries]
     # Ensure output is JSON-serializable even if recommendations include odd values.
-    normalized = json.loads(json.dumps(rec, ensure_ascii=False, default=str))
+    normalized = parse_json(json.dumps(rec, ensure_ascii=False, default=str))
     return normalized if isinstance(normalized, dict) else {"type": "unknown", "reason": str(normalized)}
 
 

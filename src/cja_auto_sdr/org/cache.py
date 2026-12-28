@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import logging
 import math
 import os
@@ -20,7 +19,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
-from cja_auto_sdr.core.json_io import load_json_cached, write_json_atomic
+from cja_auto_sdr.core.json_io import load_json, load_json_cached, write_json_atomic
 from cja_auto_sdr.core.locks import backends as _lock_backends
 from cja_auto_sdr.core.locks.manager import LockManager, normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.org.models import DataViewSummary
@@ -42,6 +41,7 @@ from cja_auto_sdr.org.snapshot_utils import (
 )
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.json_io import JsonObject, JsonValue
     from cja_auto_sdr.core.logging import AnyLogger
 
 DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST = 25
@@ -181,7 +181,7 @@ class OrgReportCache:
         self.cache_dir = cache_dir
         self.cache_file = cache_dir / "org_report_cache.json"
         self.logger = logger or logging.getLogger(__name__)
-        self._cache: dict[str, dict[str, Any]] = {}
+        self._cache: dict[str, JsonValue] = {}
         # Pending changes since the last save; _save_cache merges only these into the disk file.
         self._dirty_ids: set[str] = set()
         self._removed_ids: set[str] = set()
@@ -193,7 +193,7 @@ class OrgReportCache:
         self._cache = self._read_disk_entries()
 
     @staticmethod
-    def _entry_validation_error(dv_id: str, entry: Any) -> str | None:
+    def _entry_validation_error(dv_id: str, entry: object) -> str | None:
         """Identify malformed consumed fields without coercing values or exposing contents.
 
         Absent legacy fields retain the defaults used by get(); unknown additive
@@ -265,15 +265,16 @@ class OrgReportCache:
             self._removed_ids.add(dv_id)
             self._dirty_ids.discard(dv_id)
             return None
+        assert isinstance(entry, dict)  # _entry_validation_error() accepts nothing else
         return entry
 
-    def _read_disk_entries(self) -> dict[str, dict[str, Any]]:
+    def _read_disk_entries(self) -> JsonObject:
         """Read the current cache file, returning {} when missing, unreadable, or malformed."""
         if not os.path.exists(self.cache_file):
             return {}
         try:
             with open(self.cache_file, encoding="utf-8") as f:
-                payload = json.load(f)
+                payload = load_json(f)
         except (OSError, ValueError) as e:
             self.logger.warning("Failed to load org report cache from %s: %s", self.cache_file, type(e).__name__)
             return {}

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -48,7 +48,7 @@ _render_trending_markdown = make_override_proxy(
 )
 
 
-def escape_markdown_table_cell(value: Any) -> str:
+def escape_markdown_table_cell(value: object) -> str:
     """Escape a Markdown cell (imported lazily to avoid re-entering the output package at load)."""
     from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _escape
 

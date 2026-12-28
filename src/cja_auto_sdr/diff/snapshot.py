@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import struct
@@ -10,13 +9,14 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cja_auto_sdr.api.fetch import classify_component_payload, fetch_component_payload, start_background_call
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.discovery_payloads import (
     TOLERATED_LEGACY_LOOKUP_REASONS,
     PayloadKind,
     assess_dataview_lookup_payload,
 )
 from cja_auto_sdr.core.exceptions import attach_api_connection_hint_context
-from cja_auto_sdr.core.json_io import load_json_cached, replace_non_finite, write_json_atomic
+from cja_auto_sdr.core.json_io import load_json, load_json_cached, replace_non_finite, write_json_atomic
 from cja_auto_sdr.diff.models import DataViewSnapshot
 
 if TYPE_CHECKING:
@@ -290,16 +290,15 @@ class SnapshotManager:
             raise FileNotFoundError(f"Snapshot file not found: {filepath}")
 
         with open(filepath, encoding="utf-8") as f:
-            data = json.load(f)
+            data = DataViewSnapshot.validate_payload(load_json(f))
 
-        DataViewSnapshot.validate_payload(data)
         if not data.get("created_at"):
             # Undated snapshot: date it from the file, not from "now" (DataViewSnapshot.__post_init__).
             data["created_at"] = datetime.fromtimestamp(os.path.getmtime(filepath), UTC).isoformat()
         self._parse_snapshot_created_at(data.get("created_at"))
 
         snapshot = DataViewSnapshot.from_dict(data)
-        self.logger.info(f"Loaded snapshot: {snapshot.data_view_name} ({snapshot.data_view_id})")
+        self.logger.info(f"Loaded snapshot: {api_text(snapshot.data_view_name, 'Unknown')} ({snapshot.data_view_id})")
         self.logger.info(f"  Created: {snapshot.created_at}")
         self.logger.info(f"  Metrics: {len(snapshot.metrics)}, Dimensions: {len(snapshot.dimensions)}")
 
@@ -317,13 +316,9 @@ class SnapshotManager:
             if filename.endswith(".json"):
                 filepath = os.path.join(directory, filename)
                 try:
-                    data = load_json_cached(filepath)
-                except (OSError, ValueError):
-                    continue
-                try:
-                    DataViewSnapshot.validate_payload(data)
+                    data = DataViewSnapshot.validate_payload(load_json_cached(filepath))
                     self._parse_snapshot_created_at(data.get("created_at"))
-                except ValueError:
+                except (OSError, ValueError):
                     continue
                 snapshots.append(
                     {

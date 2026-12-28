@@ -17,6 +17,7 @@ from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.constants import DEFAULT_VALIDATION_WORKERS, QUALITY_SEVERITY_ORDER, TQDM_BAR_FORMAT
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.api.cache import SharedValidationCache
     from cja_auto_sdr.core.logging import AnyLogger
 
 # Stable, versioned rule identities. A rule's meaning change bumps the ``.vN`` suffix.
@@ -64,7 +65,7 @@ def _invalid_id_mask(ids: pd.Series) -> pd.Series:
     return ids.isna() | blank
 
 
-def _ids_for_mask(df: pd.DataFrame, mask: Any) -> list[object]:
+def _ids_for_mask(df: pd.DataFrame, mask: pd.Series) -> list[object]:
     """Return raw id values for the masked rows (empty when there is no id column)."""
     if "id" not in df.columns:
         return []
@@ -86,7 +87,7 @@ class DataQualityChecker:
     def __init__(
         self,
         logger: AnyLogger,
-        validation_cache: ValidationCache | None = None,
+        validation_cache: ValidationCache | SharedValidationCache | None = None,
         quiet: bool = False,
         log_high_severity_issues: bool = True,
     ):

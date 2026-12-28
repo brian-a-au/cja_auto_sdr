@@ -32,6 +32,8 @@ from cja_auto_sdr.core.exceptions import CircuitBreakerOpen
 from cja_auto_sdr.core.perf import PerformanceTracker
 
 if TYPE_CHECKING:
+    from cjapy.connector import AdobeRequest
+
     from cja_auto_sdr.core.api_types import DataViewPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
@@ -69,7 +71,7 @@ class _ComponentPageError(Exception):
         self.failure = failure
 
 
-def _component_page_failure(page: Any, *, component: str, data_view_id: str) -> ComponentFetchFailure | None:
+def _component_page_failure(page: object, *, component: str, data_view_id: str) -> ComponentFetchFailure | None:
     """Return a failure payload when a raw component page is not a valid list response."""
     reason = ""
     detail = ""
@@ -134,19 +136,19 @@ def _component_page_failure(page: Any, *, component: str, data_view_id: str) -> 
 class _ValidatingConnector:
     """Connector proxy that validates every raw component page cjapy requests."""
 
-    def __init__(self, connector: Any, *, component: str, data_view_id: str):
+    def __init__(self, connector: AdobeRequest, *, component: str, data_view_id: str):
         self._connector = connector
         self._component = component
         self._data_view_id = data_view_id
 
-    def getData(self, *args: Any, **kwargs: Any) -> Any:
+    def getData(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # the same signature as cjapy
         page = self._connector.getData(*args, **kwargs)
         failure = _component_page_failure(page, component=self._component, data_view_id=self._data_view_id)
         if failure is not None:
             raise _ComponentPageError(failure)
         return page
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         return getattr(self._connector, name)
 
 
@@ -157,7 +159,7 @@ class _ValidatingClientView:
         self._cja = cja
         self.connector = connector
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         return getattr(self._cja, name)
 
 
@@ -201,7 +203,7 @@ def fetch_component_payload(
     component: str,
     data_view_id: str,
     *,
-    inclType: Any = True,
+    inclType: object = True,
     full: bool = True,
     expansion: str | None = None,
 ) -> pd.DataFrame | ComponentFetchFailure:
@@ -251,7 +253,7 @@ def _fetch_component_pages(
     component: str,
     data_view_id: str,
     *,
-    inclType: Any,
+    inclType: object,
     expansion: str,
 ) -> pd.DataFrame:
     """Page a component list with a caller-chosen expansion, mirroring cjapy's loop."""
@@ -281,7 +283,7 @@ class ComponentFetchOutcome:
     item_count: int | None
 
 
-def classify_component_payload(payload: Any) -> ComponentFetchOutcome:
+def classify_component_payload(payload: object) -> ComponentFetchOutcome:
     """Classify a cjapy component payload into a fetch outcome."""
     if isinstance(payload, ComponentFetchFailure):
         return ComponentFetchOutcome(
@@ -556,7 +558,7 @@ class ParallelAPIFetcher:
 
     def _normalize_component_payload(
         self,
-        payload: Any,
+        payload: object,
         *,
         endpoint: str,
         label: str,

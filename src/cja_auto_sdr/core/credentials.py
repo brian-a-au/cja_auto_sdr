@@ -35,12 +35,13 @@ from cja_auto_sdr.core.exceptions import (
     ProfileConfigError,
     ProfileNotFoundError,
 )
+from cja_auto_sdr.core.json_io import load_json
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
 
 
-def normalize_credential_value(value: Any) -> str:
+def normalize_credential_value(value: object) -> str:
     """Normalize a credential value consistently across all sources.
 
     Handles stripping whitespace and quotes from values.
@@ -63,7 +64,7 @@ def normalize_credential_value(value: Any) -> str:
 _SCOPES_TOKEN_SPLIT_RE = re.compile(r"[\s,]+")
 
 
-def _normalize_scope_tokens(value: Any) -> list[str]:
+def _normalize_scope_tokens(value: object) -> list[str]:
     """Return normalized scope tokens from string or iterable inputs."""
     if value is None:
         return []
@@ -82,14 +83,14 @@ def _normalize_scope_tokens(value: Any) -> list[str]:
     return [normalized] if normalized else []
 
 
-def normalize_scopes_value(value: Any, *, compact: bool = False) -> str:
+def normalize_scopes_value(value: object, *, compact: bool = False) -> str:
     """Normalize the scopes field while preserving legacy string formatting by default."""
     if isinstance(value, str) and not compact:
         return normalize_credential_value(value)
     return ",".join(_normalize_scope_tokens(value))
 
 
-def normalize_credential_field(name: str, value: Any) -> str:
+def normalize_credential_field(name: str, value: object) -> str:
     """Normalize a credential field according to its expected cjapy contract."""
     if name == "scopes":
         return normalize_scopes_value(value)
@@ -181,7 +182,7 @@ class JsonFileCredentialLoader(CredentialLoader):
 
         warn_if_readable_by_others(self.file_path)
         with open(self.file_path, encoding="utf-8") as f:
-            config = json.load(f)
+            config = load_json(f)
 
         if isinstance(config, dict):
             note_file_keys(config, self.file_path, logger)
@@ -263,7 +264,7 @@ def credential_file_problem(path: str | Path) -> str | None:
     """
     try:
         with open(path, encoding="utf-8") as f:
-            payload = json.load(f)
+            payload = load_json(f)
     except FileNotFoundError:
         return "does not exist"
     except IsADirectoryError:
@@ -287,7 +288,7 @@ def read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
     """Read the credential fields of a config file, with no log line and no warning."""
     try:
         with open(config_path, encoding="utf-8") as f:
-            payload = json.load(f)
+            payload = load_json(f)
     except (OSError, ValueError):
         return {}
     return filter_credentials(payload) if isinstance(payload, dict) else {}
@@ -536,7 +537,7 @@ class _LookupRun:
         """Read the credential fields of a JSON file that ``credential_file_problem`` found usable."""
         try:
             with open(path, encoding="utf-8") as f:
-                payload = json.load(f)
+                payload = load_json(f)
         except (OSError, ValueError) as e:
             self.logger.debug("Cannot read %s: %s", path, e)
             return {}
