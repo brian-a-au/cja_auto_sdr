@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import tempfile
@@ -11,12 +10,12 @@ from collections.abc import Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import pandas as pd
 
 from cja_auto_sdr.core.exceptions import OutputError
-from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 
 CSV_MANIFEST_NAME: Final = "_manifest.json"
 CSV_MANIFEST_VERSION: Final = "1.0"
@@ -29,8 +28,9 @@ def csv_bundle_size(folder: str | Path) -> int:
     """
     manifest_path = Path(folder) / CSV_MANIFEST_NAME
     manifest_data = manifest_path.read_bytes()
-    entries = json.loads(manifest_data)["files"]
-    return len(manifest_data) + sum(entry["bytes"] for entry in entries)
+    # publish_csv_bundle() wrote this file a moment ago, so its shape is known.
+    manifest: Any = parse_json(manifest_data)
+    return len(manifest_data) + sum(entry["bytes"] for entry in manifest["files"])
 
 
 def csv_member_name(sheet_name: str) -> str:

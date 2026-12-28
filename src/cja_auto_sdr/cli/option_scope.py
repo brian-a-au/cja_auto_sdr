@@ -16,7 +16,6 @@ This module stays light: it imports nothing from the package.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 __all__ = [
     "OPTION_COMMANDS",

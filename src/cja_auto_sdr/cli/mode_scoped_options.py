@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import argparse
 
 _ModeScopedValueErrorFactory = Callable[[Any], str | None]
 
@@ -23,7 +26,7 @@ class ModeScopedOptionSpec:
     mode_error: str | None = None
     value_errors: tuple[_ModeScopedValueErrorFactory, ...] = field(default_factory=tuple)
 
-    def is_configured(self, args: object, *, option_specified: Callable[[str], bool]) -> bool:
+    def is_configured(self, args: argparse.Namespace, *, option_specified: Callable[[str], bool]) -> bool:
         """Return True when the option is explicitly configured for the current argv."""
         if option_specified(self.option_name):
             return True
@@ -33,7 +36,7 @@ class ModeScopedOptionSpec:
             return bool(current_value) is not self.default
         return bool(current_value != self.default)
 
-    def resolve_value_errors(self, args: object) -> tuple[str | None, ...]:
+    def resolve_value_errors(self, args: argparse.Namespace) -> tuple[str | None, ...]:
         """Return any configured value-error messages for the current args."""
         current_value = getattr(args, self.dest, None)
         return tuple(factory(current_value) for factory in self.value_errors)
@@ -42,10 +45,10 @@ class ModeScopedOptionSpec:
 def _min_int_error(minimum: int, message: str) -> _ModeScopedValueErrorFactory:
     """Return a validator that enforces a minimum integer value when configured."""
 
-    def _validator(value: Any) -> str | None:
+    def _validator(value: object) -> str | None:
         if value is None:
             return None
-        return message if value < minimum else None
+        return message if isinstance(value, (int, float)) and value < minimum else None
 
     return _validator
 

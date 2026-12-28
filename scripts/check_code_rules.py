@@ -357,9 +357,9 @@ RETRY_WRAPPERS = {"make_api_call_with_retry", "_timed_api_call"}
 def raw_sdk_call(module: Module, _project: Project) -> Iterator[Hit]:
     """Call Adobe only through the shared wrappers.
 
-    A direct ``cja.getX()`` call has no project retry and no circuit breaker, and a direct
-    ``cja.getDataViews`` returns only the first page. Use ``make_api_call_with_retry(cja.getX, ...)``
-    and ``list_data_views(cja)``.
+    A direct ``cja.getX()`` call has no project retry and no circuit breaker. Use
+    ``make_api_call_with_retry(cja.getX, ...)``. mypy reports ``cja.getDataViews``, ``getMetrics`` and
+    ``getDimensions`` in every form, because ``typings/cjapy`` marks them as deprecated.
     """
     retried = {
         name_of(arg)
@@ -371,9 +371,7 @@ def raw_sdk_call(module: Module, _project: Project) -> Iterator[Hit]:
     for node in module.nodes(ast.Attribute):
         if not node.attr.startswith("get") or not SDK_OWNERS.search(last_name(node.value)):
             continue
-        if node.attr == "getDataViews":
-            yield node, "cja.getDataViews returns only the first page. Use list_data_views(cja)"
-        elif id(node) in called:
+        if node.attr != "getDataViews" and id(node) in called:
             function = module.function_of(node)
             if function is None or function.name not in retried:
                 yield node, f"direct {name_of(node)}() call. Use make_api_call_with_retry({name_of(node)}, ...)"

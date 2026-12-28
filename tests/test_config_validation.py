@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import pytest
+
 from cja_auto_sdr.core.config_validation import (
     ConfigValidator,
     validate_config_file,
@@ -379,6 +381,18 @@ class TestValidateConfigFile:
         result = validate_config_file(config_file, logger)
         assert result is False
 
+    @pytest.mark.parametrize("scopes", [None, "", "  "])
+    def test_empty_scopes_are_reported_as_not_set(self, tmp_path, scopes):
+        logger = MagicMock()
+        config_file = tmp_path / "scopes.json"
+        config_file.write_text(
+            json.dumps({"org_id": "A@AdobeOrg", "client_id": "a" * 32, "secret": "s" * 32, "scopes": scopes})
+        )
+
+        assert validate_config_file(config_file, logger) is True
+        assert "'scopes' field not set" in str(logger.warning.call_args_list)
+        logger.error.assert_not_called()
+
     def test_empty_required_field(self, tmp_path):
         """Line 288: required field with empty string."""
         logger = MagicMock()
@@ -425,21 +439,21 @@ class TestValidateConfigFile:
         warning_calls = [str(c) for c in logger.warning.call_args_list]
         assert any("optional field" in w.lower() or "Invalid type" in w for w in warning_calls)
 
-    def test_scopes_with_wrong_type_causes_exception(self, tmp_path):
-        """scopes as int triggers AttributeError at line 291 (.strip() on int), caught at line 359."""
+    @pytest.mark.parametrize("scopes", [12345, ["openid"]])
+    def test_scopes_with_wrong_type_are_an_error(self, tmp_path, scopes):
         logger = MagicMock()
         config_data = {
             "org_id": "ABC123@AdobeOrg",
             "client_id": "a" * 32,
             "secret": "s" * 32,
-            "scopes": 12345,  # int has no .strip() -> AttributeError
+            "scopes": scopes,
         }
         config_file = tmp_path / "scopeint.json"
         config_file.write_text(json.dumps(config_data))
         result = validate_config_file(config_file, logger)
         assert result is False
-        error_calls = [str(c) for c in logger.error.call_args_list]
-        assert any("Unexpected error" in e or "AttributeError" in e for e in error_calls)
+        assert "Invalid type for 'scopes'" in str(logger.error.call_args_list)
+        assert "Unexpected error" not in str(logger.error.call_args_list)
 
     def test_deprecated_jwt_fields_trigger_warning(self, tmp_path):
         """Lines 308, 310: deprecated JWT fields trigger deprecation warning."""

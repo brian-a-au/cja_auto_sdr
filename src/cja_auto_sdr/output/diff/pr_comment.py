@@ -13,6 +13,7 @@ from cja_auto_sdr.output.diff.common import (
     detect_breaking_changes,
 )
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _esc
+from cja_auto_sdr.output.markdown_escape import markdown_code
 
 
 def write_diff_pr_comment_output(
@@ -39,7 +40,7 @@ def write_diff_pr_comment_output(
     # Header
     lines.append("### 📊 Data View Comparison")
     lines.append("")
-    lines.append(f"**{diff_result.source_label}** → **{diff_result.target_label}**")
+    lines.append(f"**{_esc(diff_result.source_label)}** → **{_esc(diff_result.target_label)}**")
     lines.append("")
 
     # Summary table
@@ -94,7 +95,7 @@ def write_diff_pr_comment_output(
         lines.append("|-----------|-------|--------|-------|")
         for bc in breaking_field_changes[:10]:
             lines.append(
-                f"| `{_esc(bc['component_id'])}` | {_esc(bc['field'])} | `{_esc(_format_diff_value(bc['old_value'], truncate=False))}` | `{_esc(_format_diff_value(bc['new_value'], truncate=False))}` |",
+                f"| {markdown_code(bc['component_id'])} | {_esc(bc['field'])} | {markdown_code(_format_diff_value(bc['old_value'], truncate=False))} | {markdown_code(_format_diff_value(bc['new_value'], truncate=False))} |",
             )
         if len(breaking_field_changes) > 10:
             lines.append(f"| ... | | | +{len(breaking_field_changes) - 10} more |")
@@ -127,7 +128,7 @@ def write_diff_pr_comment_output(
                 diff.change_type,
                 "",
             )
-            lines.append(f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} |")
+            lines.append(f"| {symbol} | {markdown_code(diff.id)} | {_esc(_display_name(diff.name))} |")
         if len(inventory_changes) > 25:
             lines.append(f"| ... | | +{len(inventory_changes) - 25} more |")
         lines.append("")

@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
 - **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
 - **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
+- **Names in Markdown reports are escaped everywhere:** a name with a `<`, a link or a backtick could change the page, for example in the headings of a diff report, in the pull request comment and in the GitHub step summary. Such a name is now shown as it is.
+- **Data quality issues name each item:** items without a name were listed as `nan`. They are now listed with their ID.
+- **A large Notion page is sent in smaller requests,** because Notion refuses a request that is too large.
+- **Text that an Excel cell cannot hold is cut with a mark:** a cell holds 32,767 characters. A longer text, for example a long description, was cut without a sign. It now ends with `…` in every Excel report.
+- **A data view without an owner no longer gets the owner `None` in a snapshot.**
+- **The inventories show functions that this version does not know:** a new Adobe function inside a calculated metric, a segment or a derived field was left out, and the references inside it were lost. The function name is now listed, and its references are kept. `--ignore-fields` for references covers them too. A segment summary now says how many conditions it does not show.
+- **An unusual tag name or polarity no longer stops an inventory:** when the API sends a number or a list there, the value is shown as text.
+- **`--org-report --use-cache` gives the same report as a run without the cache:** with `--no-component-types` the cached report still counted the types of the components.
 - **`--profile-add` no longer shows the client secret while you type it** when Python cannot hide the text, e.g. when no terminal is available. It now stops and tells you to use `--profile-import`. This check existed before, but it never took effect.
 - **A JSON file that is not UTF-8 text, or that holds a very long number, now gives a clear error in every place that reads one.** Profile files, lock files, the config file check and `--push-to-notion` still ended in a traceback for some of these files.
 - **An error or Ctrl+C now leaves the old file as it was** for the `--output` file of the discovery commands and `--stats`, the quality report, the sample config, the CSV files of the org report and of a diff, and the files that `--git-commit` writes. Before, the old file could be left empty or half written.

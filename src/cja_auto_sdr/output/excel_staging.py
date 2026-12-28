@@ -11,8 +11,29 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pandas as pd
+from xlsxwriter.worksheet import Worksheet
 
 from cja_auto_sdr.core.exceptions import OutputError
+
+_EXCEL_MAX_CELL_UNITS = 32767
+"""The longest text that a cell can hold, in UTF-16 code units."""
+
+
+class _MarkingWorksheet(Worksheet):  # type: ignore[misc]  # xlsxwriter ships no types
+    """A worksheet that ends a text with "…" when the text is too long for a cell.
+
+    xlsxwriter cuts such a text without a sign, and a reader would take it as complete.
+    """
+
+    def _write_string(self, row: int, col: int, string: str, cell_format: object = None) -> int:
+        # A character has one or two units, so a text of at most half the limit always fits.
+        if len(string) > _EXCEL_MAX_CELL_UNITS // 2:
+            units = string.encode("utf-16-le", "surrogatepass")
+            if len(units) > 2 * _EXCEL_MAX_CELL_UNITS:
+                # "ignore" drops the first half of a pair when the cut goes through a character.
+                string = units[: 2 * (_EXCEL_MAX_CELL_UNITS - 1)].decode("utf-16-le", "ignore") + "…"
+        result: int = super()._write_string(row, col, string, cell_format)
+        return result
 
 
 def prepare_staged_destination(destination: str | Path, *, label: str = "Excel") -> tuple[Path, int | None]:
@@ -59,6 +80,7 @@ def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:  #
                 engine="xlsxwriter",
                 engine_kwargs={"options": {"strings_to_formulas": False, "strings_to_urls": False}},
             )
+            writer.book.worksheet_class = _MarkingWorksheet
             try:
                 yield writer
             except BaseException:

@@ -84,7 +84,7 @@ def parse_xml(payload):
 def artifact(path):
     path = Path(path)
     if path.suffix == ".json":
-        payload = normalized(json.loads(path.read_text()))
+        payload = normalized(json.loads(path.read_text()))  # noqa: TID251 - mypy does not check scripts
         payload["data_quality"] = sorted(payload["data_quality"], key=lambda issue: dumps_json(issue, sort_keys=True))
         return payload
     ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -324,7 +324,7 @@ def main():
             start = perf_counter()
             completed = subprocess.run([*command, *extra], cwd=ROOT, capture_output=True, text=True, check=True)
             wall = perf_counter() - start
-            return ({"digest": digest(completed.stdout)}, wall) if cli else (json.loads(completed.stdout), wall)
+            return ({"digest": digest(completed.stdout)}, wall) if cli else (json.loads(completed.stdout), wall)  # noqa: TID251 - mypy does not check scripts
 
         cold, warm, digests = [], [], set()
         for _ in range(args.samples):

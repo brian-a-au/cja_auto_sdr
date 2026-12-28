@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -437,7 +438,7 @@ class TestParseEnvCredentialsMissingEquals:
 
 class _DummyExcelWriter:
     def __init__(self) -> None:
-        self.book = object()
+        self.book = SimpleNamespace()
 
     def __enter__(self) -> _DummyExcelWriter:
         return self

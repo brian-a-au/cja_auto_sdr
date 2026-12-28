@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Final, Literal, NewType, TypeAlias, TypeGuard
 
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.org.identifiers import normalize_org_report_data_view_id
@@ -19,9 +20,22 @@ from cja_auto_sdr.org.models import OrgReportComparisonInput
 _EARLIEST_UTC = datetime.min.replace(tzinfo=UTC)
 ORG_REPORT_SNAPSHOT_ROOT_DIRNAME = "org_report_snapshots"
 _VOLATILE_ORG_REPORT_SNAPSHOT_KEYS = frozenset({"_snapshot_meta", "trending"})
-LEGACY_MISSING_FIDELITY_MARKERS_REASON = "legacy_missing_fidelity_markers"
-INVALID_ORG_REPORT_SNAPSHOT_PAYLOAD_REASON = "invalid_snapshot_payload"
-FILTERED_SCOPE_HISTORY_EXCLUSION_REASON = "filtered_scope"
+LEGACY_MISSING_FIDELITY_MARKERS_REASON: Final = "legacy_missing_fidelity_markers"
+INVALID_ORG_REPORT_SNAPSHOT_PAYLOAD_REASON: Final = "invalid_snapshot_payload"
+FILTERED_SCOPE_HISTORY_EXCLUSION_REASON: Final = "filtered_scope"
+
+# Every reason that this module decides itself. Add a new reason here first. mypy then names each
+# place that has to say something about it, e.g. the note under an org report.
+SimilarityExclusionReason: TypeAlias = Literal[
+    "org_stats_only", "skip_similarity", "similarity_incomplete", "history_ineligible"
+]
+ExclusionReason: TypeAlias = (
+    Literal["sampled", "filtered_scope", "incomplete_data_views", "invalid_snapshot_payload"]
+    | Literal["legacy_missing_fidelity_markers"]
+    | SimilarityExclusionReason
+)
+# A reason that was read from a report file. It can be any text.
+RecordedExclusionReason = NewType("RecordedExclusionReason", str)
 
 
 @dataclass(frozen=True)
@@ -62,7 +76,7 @@ class OrgReportSnapshotComparisonAssessment:
     """Normalized comparison-fidelity decision for one org-report payload."""
 
     eligible: bool
-    exclusion_reason: str | None
+    exclusion_reason: ExclusionReason | RecordedExclusionReason | None
     complete_high_similarity_pairs: bool
 
 
@@ -71,7 +85,7 @@ class OrgReportSnapshotHistoryAssessment:
     """Normalized history-fidelity decision for one org-report payload."""
 
     eligible: bool
-    exclusion_reason: str | None
+    exclusion_reason: ExclusionReason | RecordedExclusionReason | None
     fidelity_known: bool
 
 
@@ -94,11 +108,11 @@ class _OrgReportSnapshotState:
     summary: dict[str, Any]
     distribution: dict[str, Any]
     snapshot_meta: dict[str, Any]
-    raw_data_views: tuple[Any, ...]
+    raw_data_views: tuple[object, ...]
     successful_data_views: tuple[dict[str, Any], ...]
     data_view_inventory: OrgReportSnapshotDataViewInventory
-    raw_component_index: Any
-    raw_similarity_rows: Any
+    raw_component_index: object
+    raw_similarity_rows: object
     component_ids: frozenset[str] | None
     component_ids_loaded: bool
     high_similarity_pairs: frozenset[tuple[str, str]]
@@ -116,7 +130,7 @@ class SnapshotTimestampError(ValueError):
     """An ISO timestamp parsed successfully but cannot be normalized."""
 
 
-def parse_snapshot_timestamp(raw_timestamp: Any) -> datetime | None:
+def parse_snapshot_timestamp(raw_timestamp: object) -> datetime | None:
     """Normalize snapshot timestamps to UTC for stable ordering."""
     if raw_timestamp in (None, ""):
         return None
@@ -142,7 +156,7 @@ def parse_snapshot_timestamp(raw_timestamp: Any) -> datetime | None:
     return normalized
 
 
-def snapshot_epoch(raw_timestamp: Any) -> float | None:
+def snapshot_epoch(raw_timestamp: object) -> float | None:
     """Return a normalized UTC epoch for a persisted snapshot timestamp."""
     parsed = parse_snapshot_timestamp(raw_timestamp)
     if parsed is None:
@@ -151,7 +165,7 @@ def snapshot_epoch(raw_timestamp: Any) -> float | None:
 
 
 def chronological_snapshot_sort_fields(
-    raw_timestamp: Any,
+    raw_timestamp: object,
     *,
     tie_breaker: str = "",
 ) -> tuple[bool, datetime, str, str]:
@@ -166,7 +180,7 @@ def chronological_snapshot_sort_fields(
 
 
 def newest_first_snapshot_sort_fields(
-    raw_timestamp: Any,
+    raw_timestamp: object,
     *,
     tie_breaker: str = "",
 ) -> tuple[bool, float, str, str]:
@@ -187,7 +201,7 @@ def snapshot_path_text(path: str | Path | None) -> str:
     return str(Path(path).resolve(strict=False))
 
 
-def snapshot_slug(value: Any, *, fallback: str = "unknown") -> str:
+def snapshot_slug(value: object, *, fallback: str = "unknown") -> str:
     """Return a filesystem-safe slug for snapshot file and directory labels."""
     if value in (None, ""):
         return fallback
@@ -195,14 +209,14 @@ def snapshot_slug(value: Any, *, fallback: str = "unknown") -> str:
     return normalized or fallback
 
 
-def org_report_snapshot_dir_key(org_id: Any) -> str:
+def org_report_snapshot_dir_key(org_id: object) -> str:
     """Return a collision-resistant directory key for one org-report history."""
     normalized_org_id = str(org_id or "unknown")
     digest = hashlib.sha256(normalized_org_id.encode("utf-8")).hexdigest()[:16]
     return f"{snapshot_slug(normalized_org_id)}__{digest}"
 
 
-def org_report_snapshot_dir_candidates(org_id: Any) -> tuple[str, ...]:
+def org_report_snapshot_dir_candidates(org_id: object) -> tuple[str, ...]:
     """Return directory keys to scan for an org, newest scheme first."""
     preferred = org_report_snapshot_dir_key(org_id)
     legacy = snapshot_slug(org_id)
@@ -211,7 +225,7 @@ def org_report_snapshot_dir_candidates(org_id: Any) -> tuple[str, ...]:
     return (preferred, legacy)
 
 
-def sorted_snapshot_strings(values: Iterable[Any], *, limit: int | None = None) -> list[str]:
+def sorted_snapshot_strings(values: Iterable[object], *, limit: int | None = None) -> list[str]:
     """Return normalized string values in deterministic lexical order."""
     normalized = sorted(str(value) for value in values if value not in (None, ""))
     if limit is not None:
@@ -232,7 +246,7 @@ def _dedupe_paths(paths: Iterable[Path]) -> tuple[Path, ...]:
     return tuple(deduped)
 
 
-def org_report_snapshot_dir_paths(snapshot_root: str | Path, org_id: Any = None) -> tuple[Path, ...]:
+def org_report_snapshot_dir_paths(snapshot_root: str | Path, org_id: object = None) -> tuple[Path, ...]:
     """Return per-org snapshot directories beneath the persistent snapshot root."""
     root = Path(snapshot_root)
     if org_id is not None:
@@ -250,10 +264,10 @@ def is_org_report_snapshot_root_dir(path: str | Path) -> bool:
 
 def org_report_snapshot_dedupe_key(
     *,
-    org_id: Any = None,
-    content_hash: Any = None,
-    snapshot_id: Any = None,
-    generated_at: Any = None,
+    org_id: object = None,
+    content_hash: object = None,
+    snapshot_id: object = None,
+    generated_at: object = None,
     source_path: str | Path | None = None,
 ) -> tuple[str, ...]:
     """Return a stable key for de-duplicating equivalent org-report snapshots."""
@@ -265,7 +279,7 @@ def org_report_snapshot_dedupe_key(
     return ("fallback", normalized_org_id, str(generated_at or ""), snapshot_path_text(source_path))
 
 
-def org_report_snapshot_source_rank(source_path: str | Path | None, org_id: Any = None) -> int:
+def org_report_snapshot_source_rank(source_path: str | Path | None, org_id: object = None) -> int:
     """Return how strongly a snapshot path matches the preferred per-org layout."""
     normalized_path = snapshot_path_text(source_path)
     if not normalized_path:
@@ -281,9 +295,9 @@ def org_report_snapshot_source_rank(source_path: str | Path | None, org_id: Any 
 
 def org_report_snapshot_preference_key(
     *,
-    org_id: Any = None,
+    org_id: object = None,
     source_path: str | Path | None = None,
-    snapshot_id: Any = None,
+    snapshot_id: object = None,
 ) -> tuple[int, int]:
     """Return a deterministic preference key for equivalent snapshot copies."""
     return (
@@ -292,7 +306,7 @@ def org_report_snapshot_preference_key(
     )
 
 
-def org_report_snapshot_search_dirs(cache_dir: str | Path, org_id: Any = None) -> tuple[Path, ...]:
+def org_report_snapshot_search_dirs(cache_dir: str | Path, org_id: object = None) -> tuple[Path, ...]:
     """Return directories that may contain org-report snapshots for one discovery request.
 
     Supports callers passing either:
@@ -314,7 +328,7 @@ def org_report_snapshot_search_dirs(cache_dir: str | Path, org_id: Any = None) -
     return (cache_path,)
 
 
-def iter_org_report_snapshot_files(cache_dir: str | Path, org_id: Any = None) -> tuple[Path, ...]:
+def iter_org_report_snapshot_files(cache_dir: str | Path, org_id: object = None) -> tuple[Path, ...]:
     """Return JSON snapshot files for a discovery request, de-duplicated by path."""
     snapshot_files: list[Path] = []
     seen_paths: set[str] = set()
@@ -334,10 +348,10 @@ def iter_org_report_snapshot_files(cache_dir: str | Path, org_id: Any = None) ->
 
 def snapshot_identity_tokens(
     *,
-    snapshot_id: Any = None,
-    content_hash: Any = None,
+    snapshot_id: object = None,
+    content_hash: object = None,
     source_path: str | Path | None = None,
-    fallback_parts: Iterable[Any] = (),
+    fallback_parts: Iterable[object] = (),
 ) -> tuple[tuple[str, ...], ...]:
     """Return all stable identity aliases available for one snapshot."""
     identities: list[tuple[str, ...]] = []
@@ -356,7 +370,7 @@ def snapshot_identity_tokens(
     return (("fallback", *normalized_fallback),)
 
 
-def coerce_snapshot_bool(value: Any) -> bool | None:
+def coerce_snapshot_bool(value: object) -> bool | None:
     """Best-effort boolean coercion for serialized org-report flags."""
     if isinstance(value, bool):
         return value
@@ -371,7 +385,9 @@ def coerce_snapshot_bool(value: Any) -> bool | None:
     return None
 
 
-def org_report_snapshot_history_exclusion_reason(data: Any) -> str | None:
+def org_report_snapshot_history_exclusion_reason(
+    data: object,
+) -> ExclusionReason | RecordedExclusionReason | None:
     """Return the reason an org-report payload should stay out of trending history."""
     return org_report_snapshot_history_assessment(data).exclusion_reason
 
@@ -395,7 +411,7 @@ def _invalid_org_report_snapshot_comparison_assessment() -> OrgReportSnapshotCom
 
 
 def _persisted_org_report_snapshot_history_assessment(
-    snapshot_meta: Mapping[str, Any],
+    snapshot_meta: Mapping[str, object],
 ) -> OrgReportSnapshotHistoryAssessment | None:
     """Return any persisted history-fidelity decision stored in snapshot metadata."""
     explicit_history_eligible = coerce_snapshot_bool(snapshot_meta.get("history_eligible"))
@@ -403,7 +419,7 @@ def _persisted_org_report_snapshot_history_assessment(
         return None
     if explicit_history_eligible:
         return OrgReportSnapshotHistoryAssessment(eligible=True, exclusion_reason=None, fidelity_known=True)
-    explicit_reason = str(snapshot_meta.get("history_exclusion_reason") or "").strip()
+    explicit_reason = RecordedExclusionReason(str(snapshot_meta.get("history_exclusion_reason") or "").strip())
     return OrgReportSnapshotHistoryAssessment(
         eligible=False,
         exclusion_reason=explicit_reason or "history_ineligible",
@@ -411,7 +427,7 @@ def _persisted_org_report_snapshot_history_assessment(
     )
 
 
-def _org_report_snapshot_has_filtered_scope(data: Mapping[str, Any]) -> bool:
+def _org_report_snapshot_has_filtered_scope(data: Mapping[str, object]) -> bool:
     """Return True when the report ran over a filtered, excluded, or limited subset of data views.
 
     A ``limit`` only narrows scope when it actually cut data views: when the summary shows
@@ -436,9 +452,9 @@ def _org_report_snapshot_has_filtered_scope(data: Mapping[str, Any]) -> bool:
 
 
 def _derived_org_report_snapshot_history_assessment(
-    data: Mapping[str, Any],
+    data: Mapping[str, object],
     *,
-    summary: Mapping[str, Any] | None = None,
+    summary: Mapping[str, object] | None = None,
     data_view_assessment: OrgReportSnapshotDataViewAssessment | None = None,
 ) -> OrgReportSnapshotHistoryAssessment:
     """Derive history eligibility from the snapshot payload itself.
@@ -464,9 +480,9 @@ def _derived_org_report_snapshot_history_assessment(
 
 
 def _derived_org_report_snapshot_fidelity_assessment(
-    data: Mapping[str, Any],
+    data: Mapping[str, object],
     *,
-    summary: Mapping[str, Any] | None = None,
+    summary: Mapping[str, object] | None = None,
     data_view_assessment: OrgReportSnapshotDataViewAssessment | None = None,
 ) -> OrgReportSnapshotHistoryAssessment:
     """Derive history fidelity from the snapshot payload itself."""
@@ -490,7 +506,7 @@ def _derived_org_report_snapshot_fidelity_assessment(
         )
 
     similarity_analysis_complete = coerce_snapshot_bool(summary.get("similarity_analysis_complete"))
-    similarity_analysis_mode = str(summary.get("similarity_analysis_mode") or "").strip()
+    similarity_analysis_mode = RecordedExclusionReason(str(summary.get("similarity_analysis_mode") or "").strip())
     if similarity_analysis_complete is False:
         return OrgReportSnapshotHistoryAssessment(
             eligible=False,
@@ -559,20 +575,20 @@ def _merged_org_report_snapshot_history_assessment(
     return derived
 
 
-def org_report_snapshot_history_assessment(data: Any) -> OrgReportSnapshotHistoryAssessment:
+def org_report_snapshot_history_assessment(data: object) -> OrgReportSnapshotHistoryAssessment:
     """Return the normalized history-fidelity assessment for one snapshot payload."""
     return _org_report_snapshot_state(data).history_assessment
 
 
-def org_report_snapshot_history_eligible(data: Any) -> bool:
+def org_report_snapshot_history_eligible(data: object) -> bool:
     """Return True when an org-report payload should participate in trending history."""
     return org_report_snapshot_history_assessment(data).eligible
 
 
 def _derived_org_report_snapshot_comparison_assessment(
-    data: Mapping[str, Any],
+    data: Mapping[str, object],
     *,
-    summary: Mapping[str, Any] | None = None,
+    summary: Mapping[str, object] | None = None,
     data_view_assessment: OrgReportSnapshotDataViewAssessment | None = None,
     derived_history: OrgReportSnapshotHistoryAssessment | None = None,
 ) -> OrgReportSnapshotComparisonAssessment:
@@ -602,7 +618,11 @@ def _derived_org_report_snapshot_comparison_assessment(
         )
 
     derived_history = (
-        derived_history if derived_history is not None else _derived_org_report_snapshot_history_assessment(data)
+        derived_history
+        if derived_history is not None
+        else _derived_org_report_snapshot_history_assessment(
+            data, summary=summary, data_view_assessment=data_view_assessment
+        )
     )
     if derived_history.exclusion_reason == LEGACY_MISSING_FIDELITY_MARKERS_REASON:
         return OrgReportSnapshotComparisonAssessment(
@@ -624,7 +644,7 @@ def _derived_org_report_snapshot_comparison_assessment(
 
 def _persisted_org_report_snapshot_comparison_assessment(
     *,
-    snapshot_meta: Mapping[str, Any],
+    snapshot_meta: Mapping[str, object],
     derived_history: OrgReportSnapshotHistoryAssessment,
     persisted_history: OrgReportSnapshotHistoryAssessment | None = None,
 ) -> OrgReportSnapshotComparisonAssessment | None:
@@ -668,24 +688,25 @@ def _merged_org_report_snapshot_comparison_assessment(
     return derived
 
 
-def org_report_snapshot_comparison_assessment(data: Any) -> OrgReportSnapshotComparisonAssessment:
+def org_report_snapshot_comparison_assessment(data: object) -> OrgReportSnapshotComparisonAssessment:
     """Return the normalized comparison-fidelity assessment for one snapshot payload."""
     return _org_report_snapshot_state(data).comparison_assessment
 
 
-def org_report_snapshot_comparison_eligible(data: Any) -> bool:
+def org_report_snapshot_comparison_eligible(data: object) -> bool:
     """Return True when an org-report payload supports point-in-time comparison."""
     return org_report_snapshot_comparison_assessment(data).eligible
 
 
-def coerce_snapshot_int(value: Any) -> int | None:
+def coerce_snapshot_int(value: object) -> int | None:
     """Best-effort integer coercion for serialized org-report counts."""
     if isinstance(value, bool):
         return int(value)
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        return int(value)
+        # int() raises for NaN and infinity, which Python writes to JSON as they are.
+        return int(value) if math.isfinite(value) else None
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
@@ -697,12 +718,15 @@ def coerce_snapshot_int(value: Any) -> int | None:
     return None
 
 
-def coerce_snapshot_float(value: Any) -> float | None:
+def coerce_snapshot_float(value: object) -> float | None:
     """Best-effort float coercion for serialized org-report metrics."""
     if isinstance(value, bool):
         return float(value)
     if isinstance(value, int | float):
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError:
+            return None
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
@@ -714,7 +738,7 @@ def coerce_snapshot_float(value: Any) -> float | None:
     return None
 
 
-def snapshot_mapping_int(mapping: Mapping[str, Any], *keys: str) -> int | None:
+def snapshot_mapping_int(mapping: Mapping[str, object], *keys: str) -> int | None:
     """Return the first integer-like value found in a mapping."""
     for key in keys:
         if key not in mapping:
@@ -725,21 +749,21 @@ def snapshot_mapping_int(mapping: Mapping[str, Any], *keys: str) -> int | None:
     return None
 
 
-def snapshot_mapping_dict(value: Any) -> dict[str, Any]:
+def snapshot_mapping_dict(value: object) -> dict[str, Any]:
     """Return a dict-like value or a safe empty mapping."""
     if isinstance(value, Mapping):
         return dict(value)
     return {}
 
 
-def snapshot_mapping_list(value: Any) -> list[Any]:
+def snapshot_mapping_list(value: object) -> list[Any]:
     """Return a list value or a safe empty list."""
     if isinstance(value, list):
         return value
     return []
 
 
-def _non_negative_snapshot_mapping_int(mapping: Mapping[str, Any], *keys: str) -> int | None:
+def _non_negative_snapshot_mapping_int(mapping: Mapping[str, object], *keys: str) -> int | None:
     """Return the first integer-like mapping value, clamped to zero or higher."""
     value = snapshot_mapping_int(mapping, *keys)
     if value is None:
@@ -747,7 +771,7 @@ def _non_negative_snapshot_mapping_int(mapping: Mapping[str, Any], *keys: str) -
     return max(0, value)
 
 
-def org_report_snapshot_timestamp(data: Any) -> str | None:
+def org_report_snapshot_timestamp(data: object) -> str | None:
     """Return the normalized timestamp string for one org-report payload."""
     payload = snapshot_mapping_dict(data)
     raw_timestamp = payload.get("generated_at") or payload.get("timestamp")
@@ -757,7 +781,7 @@ def org_report_snapshot_timestamp(data: Any) -> str | None:
     return timestamp_text or None
 
 
-def is_org_report_snapshot_payload(data: Any) -> bool:
+def is_org_report_snapshot_payload(data: object) -> TypeGuard[Mapping[str, object]]:
     """Return True when parsed JSON looks like an org-report snapshot payload."""
     if not isinstance(data, Mapping):
         return False
@@ -779,12 +803,12 @@ def is_org_report_snapshot_payload(data: Any) -> bool:
 _SNAPSHOT_SORT_KEY_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
 
 
-def _canonical_snapshot_sort_key(value: Any) -> str:
+def _canonical_snapshot_sort_key(value: object) -> str:
     """Return a stable sort key for order-insensitive snapshot collections."""
     return _SNAPSHOT_SORT_KEY_ENCODER.encode(value)
 
 
-def _canonicalize_snapshot_value(value: Any) -> Any:
+def _canonicalize_snapshot_value(value: object) -> object:
     """Recursively normalize snapshot values for deterministic content hashing.
 
     Org-report snapshot hashing treats collection order as non-semantic so
@@ -802,7 +826,7 @@ def _canonicalize_snapshot_value(value: Any) -> Any:
     return value
 
 
-def canonical_org_report_snapshot_payload(report_data: Mapping[str, Any]) -> dict[str, Any]:
+def canonical_org_report_snapshot_payload(report_data: Mapping[str, object]) -> dict[str, Any]:
     """Return the stable payload used for org-report snapshot hashing."""
     return {
         key: _canonicalize_snapshot_value(value)
@@ -811,7 +835,7 @@ def canonical_org_report_snapshot_payload(report_data: Mapping[str, Any]) -> dic
     }
 
 
-def org_report_snapshot_content_hash(report_data: Mapping[str, Any]) -> str:
+def org_report_snapshot_content_hash(report_data: Mapping[str, object]) -> str:
     """Return a deterministic content hash for an org-report snapshot payload."""
     serialized = dumps_json(
         canonical_org_report_snapshot_payload(report_data),
@@ -853,7 +877,7 @@ def _resolve_snapshot_id_alias(*candidates: tuple[bool, Any]) -> _SnapshotIdAlia
     return _SnapshotIdAliasResolution(raw=None, normalized="")
 
 
-def org_report_data_view_row_id(data_view: Mapping[str, Any]) -> str:
+def org_report_data_view_row_id(data_view: Mapping[str, object]) -> str:
     """Extract one normalized data-view identifier from a serialized row."""
     return _resolve_snapshot_id_alias(
         ("data_view_id" in data_view, data_view.get("data_view_id")),
@@ -861,7 +885,7 @@ def org_report_data_view_row_id(data_view: Mapping[str, Any]) -> str:
     ).normalized
 
 
-def org_report_data_view_row_raw_id(data_view: Mapping[str, Any]) -> str | None:
+def org_report_data_view_row_raw_id(data_view: Mapping[str, object]) -> str | None:
     """Extract the analyzer-facing raw DV ID token from a serialized row.
 
     Returns None only when the row has no DV ID field at all. Blank aliases
@@ -875,7 +899,7 @@ def org_report_data_view_row_raw_id(data_view: Mapping[str, Any]) -> str | None:
     ).raw
 
 
-def org_report_data_view_row_has_error(data_view: Any) -> bool:
+def org_report_data_view_row_has_error(data_view: object) -> bool:
     """Return True when a serialized data-view row represents a failed fetch."""
     if not isinstance(data_view, dict):
         return True
@@ -884,7 +908,7 @@ def org_report_data_view_row_has_error(data_view: Any) -> bool:
     return data_view.get("error") is not None
 
 
-def _successful_snapshot_data_view_rows(raw_data_views: Iterable[Any]) -> list[dict[str, Any]]:
+def _successful_snapshot_data_view_rows(raw_data_views: Iterable[object]) -> list[dict[str, Any]]:
     """Return successful DV rows from already-normalized raw snapshot rows."""
     return [
         data_view
@@ -893,14 +917,14 @@ def _successful_snapshot_data_view_rows(raw_data_views: Iterable[Any]) -> list[d
     ]
 
 
-def successful_org_report_data_view_rows(data: Any) -> list[dict[str, Any]]:
+def successful_org_report_data_view_rows(data: object) -> list[dict[str, Any]]:
     """Return only successfully analyzed data-view rows from an org-report payload."""
     payload = snapshot_mapping_dict(data)
     data_views = snapshot_mapping_list(payload.get("data_views", []))
     return _successful_snapshot_data_view_rows(data_views)
 
 
-def _collect_snapshot_data_view_inventory(raw_data_views: Iterable[Any]) -> OrgReportSnapshotDataViewInventory:
+def _collect_snapshot_data_view_inventory(raw_data_views: Iterable[object]) -> OrgReportSnapshotDataViewInventory:
     """Collect normalized DV identifiers and names from serialized snapshot rows."""
     data_view_ids: set[str] = set()
     data_view_names: dict[str, str] = {}
@@ -930,8 +954,8 @@ def _collect_snapshot_data_view_inventory(raw_data_views: Iterable[Any]) -> OrgR
 def _build_org_report_snapshot_data_view_assessment(
     *,
     payload_is_mapping: bool,
-    summary: Mapping[str, Any],
-    raw_data_views: tuple[Any, ...],
+    summary: Mapping[str, object],
+    raw_data_views: tuple[object, ...],
     successful_data_views: tuple[dict[str, Any], ...],
     data_view_inventory: OrgReportSnapshotDataViewInventory,
 ) -> OrgReportSnapshotDataViewAssessment:
@@ -1018,7 +1042,7 @@ def _build_org_report_snapshot_data_view_assessment(
     )
 
 
-def org_report_snapshot_data_view_assessment(data: Any) -> OrgReportSnapshotDataViewAssessment:
+def org_report_snapshot_data_view_assessment(data: object) -> OrgReportSnapshotDataViewAssessment:
     """Return normalized DV counts plus consistency checks for one snapshot payload."""
     payload_is_mapping = isinstance(data, Mapping)
     payload = snapshot_mapping_dict(data)
@@ -1036,22 +1060,22 @@ def org_report_snapshot_data_view_assessment(data: Any) -> OrgReportSnapshotData
     )
 
 
-def org_report_snapshot_data_view_stats(data: Mapping[str, Any]) -> OrgReportSnapshotDataViewStats:
+def org_report_snapshot_data_view_stats(data: Mapping[str, object]) -> OrgReportSnapshotDataViewStats:
     """Return normalized reported/analyzed/failed counts for one snapshot payload."""
     return org_report_snapshot_data_view_assessment(data).stats
 
 
-def org_report_snapshot_has_complete_data_view_coverage(data: Mapping[str, Any]) -> bool:
+def org_report_snapshot_has_complete_data_view_coverage(data: Mapping[str, object]) -> bool:
     """Return True when DV rows and summary counts agree on full snapshot coverage."""
     return org_report_snapshot_data_view_assessment(data).coverage_complete
 
 
-def org_report_snapshot_has_complete_data_view_ids(data: Mapping[str, Any]) -> bool:
+def org_report_snapshot_has_complete_data_view_ids(data: Mapping[str, object]) -> bool:
     """Return True when every reported data view has a unique, normalized stable ID."""
     return org_report_snapshot_data_view_assessment(data).ids_complete
 
 
-def normalized_similarity_pair_ids(pair: Mapping[str, Any]) -> tuple[str, str] | None:
+def normalized_similarity_pair_ids(pair: Mapping[str, object]) -> tuple[str, str] | None:
     """Extract a stable high-similarity pair identity from serialized report data."""
     data_view_1 = snapshot_mapping_dict(pair.get("data_view_1", {}))
     data_view_2 = snapshot_mapping_dict(pair.get("data_view_2", {}))
@@ -1069,7 +1093,7 @@ def normalized_similarity_pair_ids(pair: Mapping[str, Any]) -> tuple[str, str] |
 
 
 def _org_report_high_similarity_pairs_from_rows(
-    similarity_rows: Iterable[Any],
+    similarity_rows: Iterable[object],
     *,
     threshold: float = 0.9,
 ) -> set[tuple[str, str]]:
@@ -1086,12 +1110,12 @@ def _org_report_high_similarity_pairs_from_rows(
     return similarity_pairs
 
 
-def effective_org_report_data_view_count(data: Mapping[str, Any]) -> int:
+def effective_org_report_data_view_count(data: Mapping[str, object]) -> int:
     """Return the snapshot headline data-view count."""
     return org_report_snapshot_data_view_stats(data).reported_total
 
 
-def reported_org_report_data_view_count(data: Any) -> int | None:
+def reported_org_report_data_view_count(data: object) -> int | None:
     """Return the raw total-data-view count reported by the snapshot, if any."""
     payload = snapshot_mapping_dict(data)
     summary = snapshot_mapping_dict(payload.get("summary", {}))
@@ -1100,8 +1124,8 @@ def reported_org_report_data_view_count(data: Any) -> int | None:
 
 
 def _reported_org_report_data_view_count(
-    summary: Mapping[str, Any],
-    raw_data_views: tuple[Any, ...],
+    summary: Mapping[str, object],
+    raw_data_views: tuple[object, ...],
 ) -> int | None:
     """Return the raw total-data-view count from normalized snapshot state."""
     data_view_count = snapshot_mapping_int(summary, "data_views_total", "total_data_views")
@@ -1113,24 +1137,24 @@ def _reported_org_report_data_view_count(
     return None
 
 
-def org_report_component_count(data: Any) -> int:
+def org_report_component_count(data: object) -> int:
     """Return the total unique component count recorded in an org-report snapshot."""
     payload = snapshot_mapping_dict(data)
     return _org_report_component_count(snapshot_mapping_dict(payload.get("summary", {})))
 
 
-def _org_report_component_count(summary: Mapping[str, Any]) -> int:
+def _org_report_component_count(summary: Mapping[str, object]) -> int:
     """Return the total unique component count from normalized snapshot summary."""
     return snapshot_mapping_int(summary, "total_unique_components") or 0
 
 
-def org_report_core_count(data: Any) -> int:
+def org_report_core_count(data: object) -> int:
     """Return the normalized core-component count recorded in an org-report snapshot."""
     payload = snapshot_mapping_dict(data)
     return _org_report_core_count(snapshot_mapping_dict(payload.get("distribution", {})))
 
 
-def _org_report_core_count(distribution: Mapping[str, Any]) -> int:
+def _org_report_core_count(distribution: Mapping[str, object]) -> int:
     """Return the normalized core-component count from normalized distribution data."""
     core_section = snapshot_mapping_dict(distribution.get("core", {}))
     core_count = snapshot_mapping_int(core_section, "total")
@@ -1141,13 +1165,13 @@ def _org_report_core_count(distribution: Mapping[str, Any]) -> int:
     return core_count
 
 
-def org_report_isolated_count(data: Any) -> int:
+def org_report_isolated_count(data: object) -> int:
     """Return the normalized isolated-component count recorded in an org-report snapshot."""
     payload = snapshot_mapping_dict(data)
     return _org_report_isolated_count(snapshot_mapping_dict(payload.get("distribution", {})))
 
 
-def _org_report_isolated_count(distribution: Mapping[str, Any]) -> int:
+def _org_report_isolated_count(distribution: Mapping[str, object]) -> int:
     """Return the normalized isolated-component count from normalized distribution data."""
     isolated_section = snapshot_mapping_dict(distribution.get("isolated", {}))
     isolated_count = snapshot_mapping_int(isolated_section, "total")
@@ -1159,7 +1183,7 @@ def _org_report_isolated_count(distribution: Mapping[str, Any]) -> int:
 
 
 def org_report_high_similarity_pairs(
-    data: Any,
+    data: object,
     *,
     threshold: float = 0.9,
 ) -> set[tuple[str, str]]:
@@ -1171,7 +1195,7 @@ def org_report_high_similarity_pairs(
     )
 
 
-def _snapshot_component_ids(raw_component_index: Any) -> frozenset[str] | None:
+def _snapshot_component_ids(raw_component_index: object) -> frozenset[str] | None:
     """Return normalized component IDs from a serialized component index."""
     if not isinstance(raw_component_index, dict):
         return None
@@ -1202,7 +1226,7 @@ def _state_high_similarity_pairs(
 
 
 def _org_report_snapshot_state(
-    data: Any,
+    data: object,
     *,
     include_component_ids: bool = False,
     include_high_similarity_pairs: bool = False,
@@ -1284,7 +1308,7 @@ def _org_report_snapshot_state(
 
 
 def org_report_snapshot_comparison_input(
-    data: Any,
+    data: object,
     *,
     require_history_eligible: bool = True,
     require_comparison_eligible: bool = False,
@@ -1338,7 +1362,7 @@ def org_report_snapshot_comparison_input(
 
 
 def _org_report_snapshot_metadata_from_state(
-    data: Any,
+    data: object,
     *,
     state: _OrgReportSnapshotState,
     source_path: str | Path | None = None,
@@ -1386,7 +1410,7 @@ def _org_report_snapshot_metadata_from_state(
 
 
 def _resolve_org_report_snapshot_state(
-    data: Any,
+    data: object,
     *,
     state: _OrgReportSnapshotState | None = None,
 ) -> _OrgReportSnapshotState:
@@ -1397,7 +1421,7 @@ def _resolve_org_report_snapshot_state(
 
 
 def org_report_snapshot_metadata(
-    data: Any,
+    data: object,
     *,
     state: _OrgReportSnapshotState | None = None,
     source_path: str | Path | None = None,

@@ -47,6 +47,7 @@ from cja_auto_sdr.core.credentials import (
     credential_file_problem,
     file_unreadable_message,
     filter_credentials,
+    missing_standard_fields,
     normalize_credential_field,
     read_config_credentials_quietly,
 )
@@ -57,7 +58,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_error_summary,
     api_connection_hint,
 )
-from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic
+from cja_auto_sdr.core.json_io import dumps_json, load_json, write_json_atomic
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.core.version import __version__
@@ -208,7 +209,7 @@ def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
     warn_if_readable_by_others(config_file)
     try:
         with open(config_file, encoding="utf-8") as f:
-            config = json.load(f)
+            config = load_json(f)
         if isinstance(config, dict):
             note_file_keys(config, config_file, logging.getLogger(__name__))
             return filter_credentials(config)
@@ -483,7 +484,7 @@ def _read_profile_org_id(profile_path: Path) -> str | None:
         return None
     try:
         with open(config_file, encoding="utf-8") as f:
-            data = json.load(f)
+            data = load_json(f)
     except (OSError, ValueError):
         # json.JSONDecodeError is a ValueError. A config.json that cannot be read gives no org_id.
         return None
@@ -760,11 +761,12 @@ def load_profile_import_source(source_file: str | Path) -> dict[str, str]:
 
         if os.path.exists(config_json_path):
             with open(config_json_path, encoding="utf-8-sig") as f:
-                config_payload = json.load(f)
+                config_payload = load_json(f)
             if not isinstance(config_payload, dict):
                 raise ValueError(f"Invalid profile config in {config_json_path}: expected JSON object")
-            if isinstance(config_payload.get("credentials"), dict):
-                config_payload = config_payload["credentials"]
+            nested_payload = config_payload.get("credentials")
+            if isinstance(nested_payload, dict):
+                config_payload = nested_payload
             merged_credentials.update(_normalize_import_credentials(config_payload))
 
         if os.path.exists(dotenv_path):
@@ -776,11 +778,12 @@ def load_profile_import_source(source_file: str | Path) -> dict[str, str]:
 
     if source_path.suffix.lower() == ".json":
         with open(source_path, encoding="utf-8-sig") as f:
-            payload = json.load(f)
+            payload = load_json(f)
         if not isinstance(payload, dict):
             raise ValueError("Profile import JSON must be an object")
-        if isinstance(payload.get("credentials"), dict):
-            payload = payload["credentials"]
+        nested = payload.get("credentials")
+        if isinstance(nested, dict):
+            payload = nested
         credentials = _normalize_import_credentials(payload)
     else:
         credentials = _parse_env_credentials_content(source_path.read_text(encoding="utf-8-sig"))
@@ -824,6 +827,10 @@ def import_profile_non_interactive(profile_name: str, source_file: str | Path, o
         strict=True,
         source=f"profile import ({source_file})",
     )
+    if "scopes" in missing_standard_fields(credentials):
+        # validate_credentials() only warns about it, but no command can use a profile without scopes.
+        is_usable = False
+        issues = [*issues, "Missing required field: 'scopes'"]
     if not is_usable:
         generator._print_error_list_to_stderr("Error: Imported credentials failed validation:", issues)
         return False
@@ -953,7 +960,7 @@ def _watch_product_answers(cja: cjapy.CJA) -> _ProductAnswer:
     if not isinstance(hooks, dict):
         return answer
 
-    def _record(response: Any, *_args: Any, **_kwargs: Any) -> None:
+    def _record(response: object, *_args: Any, **_kwargs: Any) -> None:
         answer.status = getattr(response, "status_code", None)
 
     hooks.setdefault("response", []).append(_record)
@@ -984,7 +991,7 @@ _CJAPY_MISSING_FIELDS_TEXT = "OAuth response missing required fields. Response: 
 _SIGN_IN_AGAIN_FAILED = "Sign-in worked, but the tool could not sign in again for the data views call"
 
 
-def _answer_holds_a_token(response: Any) -> bool:
+def _answer_holds_a_token(response: requests.Response) -> bool:
     """Return True when *response* is JSON with a token. The token itself is not kept."""
     try:
         body = response.json()
@@ -999,10 +1006,10 @@ def _answer_holds_a_token(response: Any) -> bool:
 class _RequestsWithRecordedPost:
     """The ``requests`` module as cjapy's connector sees it, with a ``post`` that records the answer."""
 
-    def __init__(self, post: Any) -> None:
+    def __init__(self, post: object) -> None:
         self.post = post
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         return getattr(requests, name)
 
 
@@ -1027,7 +1034,7 @@ def _record_sign_in_again_status(answer: _ProductAnswer) -> Iterator[None]:
     own_thread = threading.get_ident()
     original = cjapy_connector.requests
 
-    def _post(*args: Any, **kwargs: Any) -> Any:
+    def _post(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # the same signature as requests
         response = original.post(*args, **kwargs)
         if threading.get_ident() == own_thread:
             answer.status = getattr(response, "status_code", None)

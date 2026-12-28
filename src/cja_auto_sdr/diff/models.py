@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from cja_auto_sdr.core.version import __version__
 
@@ -433,8 +433,10 @@ class DataViewSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         """Convert snapshot to dictionary for JSON serialization."""
+        # A loaded file can hold any value here, and the comparison accepts such a file.
+        stored: object = self.metadata
         metadata: dict[str, Any] = {
-            "tool_version": self.metadata.get("tool_version", __version__),
+            "tool_version": stored.get("tool_version", __version__) if isinstance(stored, Mapping) else __version__,
             "metrics_count": len(self.metrics),
             "dimensions_count": len(self.dimensions),
         }
@@ -458,8 +460,12 @@ class DataViewSnapshot:
         return result
 
     @staticmethod
-    def validate_payload(data: Any, *, require_version: bool = True) -> None:
-        """Validate only persisted structure consumed by snapshot comparison."""
+    def validate_payload(data: object, *, require_version: bool = True) -> dict[str, Any]:
+        """Validate only persisted structure consumed by snapshot comparison, and return *data* itself.
+
+        Parsed JSON has the type JsonValue, which has no keys. Work with the value that this
+        method returns, so that no code can read a snapshot file that was not checked.
+        """
         if not isinstance(data, Mapping):
             raise ValueError("Invalid snapshot: expected JSON object")
         if require_version and "snapshot_version" not in data:
@@ -487,6 +493,7 @@ class DataViewSnapshot:
                     continue
                 if not isinstance(item_id, str):
                     raise ValueError(f"Invalid snapshot: {field}[{index}].{id_field} must be a string")
+        return cast("dict[str, Any]", data)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DataViewSnapshot:

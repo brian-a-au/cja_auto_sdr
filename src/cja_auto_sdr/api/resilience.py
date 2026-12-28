@@ -44,7 +44,7 @@ _STATUS_KEY_CANDIDATES: tuple[str, ...] = (
 _NESTED_STATUS_KEYS: tuple[str, ...] = ("error", "response")
 
 
-def _extract_http_status_code_from_result(result: Any) -> int | None:
+def _extract_http_status_code_from_result(result: object) -> int | None:
     """Best-effort extraction of an HTTP status code from an API result.
 
     Supports:
@@ -82,7 +82,7 @@ def _extract_http_status_code_from_result(result: Any) -> int | None:
     return None
 
 
-def _is_upstream_failure_payload(result: Any) -> bool:
+def _is_upstream_failure_payload(result: object) -> bool:
     """True when a returned payload carries a status in ``UPSTREAM_ADAPTER_STATUS_CODES``.
 
     Used by both ``make_api_call_with_retry`` and ``retry_with_backoff`` to
@@ -94,7 +94,7 @@ def _is_upstream_failure_payload(result: Any) -> bool:
     return status_code is not None and status_code in UPSTREAM_ADAPTER_STATUS_CODES
 
 
-def _parse_env_numeric(value: str | None, cast: Callable[[str], Any]) -> Any | None:
+def _parse_env_numeric(value: str | None, cast: Callable[[str], _NumberT]) -> _NumberT | None:
     """Parse an environment value, returning None when invalid."""
     if value is None:
         return None
@@ -154,6 +154,7 @@ def _effective_retry_config() -> dict[str, Any]:
 
 
 T = TypeVar("T")
+_NumberT = TypeVar("_NumberT", int, float)
 P = ParamSpec("P")
 
 

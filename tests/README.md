@@ -63,6 +63,7 @@ tests/
 ├── test_shared_cache.py             # Shared validation cache tests
 ├── test_tuning_edge_cases.py         # Tuning edge-case tests
 ├── test_type_check_setup.py         # mypy setup and cjapy stub tests
+├── test_parameters_are_passed_on.py # Each function passes its own parameters on
 ├── test_update_test_counts.py       # Test count validation tests
 ├── test_utils.py                    # Utility function tests
 ├── test_ux_features.py              # UX enhancement features tests
@@ -162,6 +163,19 @@ tests/
 ├── test_contract_option_names.py   # The code reads only options that the parser has
 ├── test_contract_option_scope.py   # The table of commands and options is complete, and two commands never run as one
 ├── test_contract_option_values.py  # No value of an option or a variable makes a traceback or is ignored in silence
+├── state_harness.py                 # Failing file calls, damaged files and thread interleaving for the tests below
+├── test_contract_locks.py           # Org lock promises for every backend, leftover file and failing OS call
+├── test_contract_persisted_files.py # Every stored JSON file when it is damaged, cut, or written by two runs
+├── test_contract_cache_keys.py      # Every cache gives the same result as a run with no cache
+├── test_contract_credentials.py     # Every command finds the same credential in every source
+├── test_contract_secrets.py         # No output, log or temporary file holds the secret or the token
+├── test_contract_signals.py         # --watch stops at every line, and signal handlers share no lock
+├── contract_oracles.py              # Reads every output format and judges it (used by test_contract_*.py)
+├── contract_notion.py               # A small Notion workspace with the limits of the real API
+├── test_contract_outputs.py         # Every mode and format with complete, hostile and empty organizations
+├── test_contract_parity.py          # All formats of a report show the same values, whole
+├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
+├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -349,7 +363,8 @@ tests/
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
 | `test_update_test_counts.py` | 7 | Test count validation tests |
-| `test_type_check_setup.py` | 40 | mypy setup: cjapy stub against the installed cjapy, lazy modules, strict settings |
+| `test_type_check_setup.py` | 40 | mypy setup: stubs against the installed libraries, lazy modules, strict settings |
+| `test_parameters_are_passed_on.py` | 3 | A function passes each parameter on to the functions that take it too |
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
@@ -365,6 +380,16 @@ tests/
 | `test_contract_option_names.py` | 0 | The code reads only options that the parser has |
 | `test_contract_option_scope.py` | 0 | The table of commands and options is complete, and two commands never run as one |
 | `test_contract_option_values.py` | 0 | No value of an option or a variable makes a traceback or is ignored in silence |
+| `test_contract_locks.py` | 0 | Org lock promises for every backend, leftover file and failing OS call |
+| `test_contract_persisted_files.py` | 0 | Every stored JSON file when it is damaged, cut, or written by two runs |
+| `test_contract_cache_keys.py` | 0 | Every cache gives the same result as a run with no cache |
+| `test_contract_credentials.py` | 0 | Every command finds the same credential in every source |
+| `test_contract_secrets.py` | 0 | No output, log or temporary file holds the secret or the token |
+| `test_contract_signals.py` | 0 | --watch stops at every line, and signal handlers share no lock |
+| `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
+| `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
+| `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
+| `test_contract_metamorphic.py` | 19 | Hash seed, row order, caches, filters and reversed diffs |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

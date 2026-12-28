@@ -2540,6 +2540,20 @@ class TestBreakingChangeDetection:
         assert len(breaking) == 1
         assert breaking[0]["change_type"] == "removed"
 
+    @pytest.mark.parametrize("name", [None, float("nan")])
+    def test_removal_of_a_component_with_no_name_does_not_show_a_null(self, logger, name):
+        from cja_auto_sdr.generator import DataViewComparator, DataViewSnapshot, detect_breaking_changes
+
+        source = DataViewSnapshot(
+            data_view_id="dv_1", data_view_name=name, metrics=[{"id": "m1", "name": name}], dimensions=[]
+        )
+        target = DataViewSnapshot(data_view_id="dv_2", data_view_name=name, metrics=[], dimensions=[])
+
+        (breaking,) = detect_breaking_changes(DataViewComparator(logger).compare(source, target))
+
+        assert "None" not in breaking["description"]
+        assert "nan" not in breaking["description"]
+
     def test_no_breaking_changes(self, logger):
         """Test no breaking changes when only non-breaking changes"""
         from cja_auto_sdr.generator import DataViewComparator, DataViewSnapshot, detect_breaking_changes

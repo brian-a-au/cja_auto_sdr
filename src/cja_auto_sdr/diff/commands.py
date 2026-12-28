@@ -19,6 +19,7 @@ from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import OutputError
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.diff.models import DataViewSnapshot
 from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
 from cja_auto_sdr.output.diff.common import _display_name
@@ -272,7 +273,10 @@ def handle_snapshot_command(
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
             if _emit_requested_inventory_failure(e):
                 return False
-            print(generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {e!s}"), file=sys.stderr)
+            print(
+                generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"),
+                file=sys.stderr,
+            )
             _emit_api_failure_hint(e)
             return False
         saved_path = snapshot_manager.save_snapshot(snapshot, snapshot_file)
@@ -297,7 +301,9 @@ def handle_snapshot_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        print(generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {e!s}"), file=sys.stderr)
+        print(
+            generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"), file=sys.stderr
+        )
         _emit_api_failure_hint(e)
         return False
 
@@ -443,7 +449,10 @@ def handle_diff_command(
                 print("Fetching target data view...")
             target_snapshot = snapshot_manager.create_snapshot(cja, target_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            print(generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {e!s}"), file=sys.stderr)
+            print(
+                generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
+                file=sys.stderr,
+            )
             _emit_api_failure_hint(e)
             logger.debug("Diff comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -543,7 +552,10 @@ def handle_diff_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        print(generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {e!s}"), file=sys.stderr)
+        print(
+            generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
+            file=sys.stderr,
+        )
         _emit_api_failure_hint(e)
         logger.debug("Diff comparison failed", exc_info=True)
         return False, False, None
@@ -756,7 +768,10 @@ def handle_diff_snapshot_command(
                 print("Fetching current data view state...")
             target_snapshot = snapshot_manager.create_snapshot(cja, data_view_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            print(generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {e!s}"), file=sys.stderr)
+            print(
+                generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
+                file=sys.stderr,
+            )
             _emit_api_failure_hint(e)
             logger.debug("Diff-snapshot comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -899,7 +914,10 @@ def handle_diff_snapshot_command(
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
             return False, False, None
-        print(generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {e!s}"), file=sys.stderr)
+        print(
+            generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
+            file=sys.stderr,
+        )
         _emit_api_failure_hint(e)
         logger.debug("Diff-snapshot comparison failed", exc_info=True)
         return False, False, None

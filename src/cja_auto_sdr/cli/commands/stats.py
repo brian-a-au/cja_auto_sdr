@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import sys
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, overload
+from typing import TYPE_CHECKING, Literal, TypedDict, overload
 
 import cjapy
 
@@ -15,6 +15,7 @@ from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.logging import redact_text
 
 __all__ = [
     "_build_inspection_name_resolution_logger",
@@ -38,6 +39,7 @@ def _generator_module() -> ModuleType:
 
 if TYPE_CHECKING:
     from cja_auto_sdr import generator
+    from cja_auto_sdr.cli.commands.discovery import _ComponentFetchSpec
     from cja_auto_sdr.core.logging import AnyLogger
 else:
     generator = LazyModule(__name__, "_generator_module")
@@ -359,7 +361,7 @@ def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
         "metrics": 0,
         "dimensions": 0,
         "total_components": 0,
-        "description": f"Error: {error!s}",
+        "description": f"Error: {redact_text(str(error))}",
     }
 
 
@@ -367,7 +369,7 @@ def _require_numeric_component_count_for_stats(
     cja: cjapy.CJA,
     data_view_id: str,
     *,
-    fetch_spec: Any,
+    fetch_spec: _ComponentFetchSpec,
     component_label: str,
 ) -> int:
     """Return a strict numeric component count for stats rows or raise for invalid payloads."""

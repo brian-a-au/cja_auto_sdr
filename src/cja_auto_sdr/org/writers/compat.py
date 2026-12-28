@@ -48,7 +48,7 @@ class _ProjectedSourceOverride:
         self.source_module_name = source_module_name
         self.source_attr_name = source_attr_name
 
-    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
         source_mask: AbstractContextManager[None] = nullcontext()
         if self.source_module_name is not None and self.source_attr_name is not None:
             source_mask = _mask_module_attrs(self.source_module_name, (self.source_attr_name,))
@@ -66,11 +66,11 @@ class _MaskedModuleAttrProxy:
         self.attr_name = attr_name
         self.value = value
 
-    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
         with _mask_module_attrs(self.module_name, (self.attr_name,)):
             return self.value(*args, **kwargs)
 
-    def __getattr__(self, attr_name: str) -> Any:
+    def __getattr__(self, attr_name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         return getattr(self.value, attr_name)
 
 
@@ -214,7 +214,7 @@ def _record_module_attr_binding(module_name: str, attr_name: str, value: object)
 def _build_masking_module_type(base_cls: type[ModuleType]) -> type[ModuleType]:
     # mypy cannot check a base class that is chosen at run time.
     class _CompatMaskingModule(base_cls):  # type: ignore[valid-type, misc]
-        def __getattribute__(self, attr_name: str) -> Any:
+        def __getattribute__(self, attr_name: str) -> Any:  # noqa: ANN401  # any attribute of any object
             module_name = base_cls.__getattribute__(self, "__name__")
             masked = _peek_masked_module_attr(module_name, attr_name)
             if masked is not _MISSING:
@@ -353,7 +353,7 @@ def _normalize_module_overrides(
     return {_compat_key(target_module_name, attr_name): override for attr_name, override in overrides.items()}
 
 
-def resolve_override(target_module_name: str, attr_name: str, default: object) -> Any:
+def resolve_override(target_module_name: str, attr_name: str, default: object) -> Any:  # noqa: ANN401  # any attribute of any module
     """Resolve a compatibility override for a target module attribute."""
     return _peek_override(_current_overrides(), _compat_key(target_module_name, attr_name), default)
 

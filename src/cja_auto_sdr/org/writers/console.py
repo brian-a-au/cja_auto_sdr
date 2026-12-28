@@ -82,7 +82,7 @@ def write_org_report_console(
     print("-" * 110)
 
     for dv in sorted(result.data_view_summaries, key=lambda x: x.data_view_name):
-        name = dv.data_view_name[:48] + ".." if len(dv.data_view_name) > 50 else dv.data_view_name
+        name = cut_text(dv.data_view_name, 50, "..")
         if dv.error is not None:
             print(f"{name:<50} {dv.data_view_id:<30} {'ERROR':>8} {'':>10} {dv.status:<8}")
         else:
@@ -184,7 +184,7 @@ def write_org_report_console(
                 if info:
                     if info.name:
                         display = f"{info.name} ({comp_id})"
-                        display = display[:55] + ".." if len(display) > 57 else display
+                        display = cut_text(display, 57, "..")
                         print(f"  {display:<57} {info.presence_count}/{total_dvs} DVs")
                     else:
                         print(f"  {comp_id:<57} {info.presence_count}/{total_dvs} DVs")
@@ -198,7 +198,7 @@ def write_org_report_console(
                 if info:
                     if info.name:
                         display = f"{info.name} ({comp_id})"
-                        display = display[:55] + ".." if len(display) > 57 else display
+                        display = cut_text(display, 57, "..")
                         print(f"  {display:<57} {info.presence_count}/{total_dvs} DVs")
                     else:
                         print(f"  {comp_id:<57} {info.presence_count}/{total_dvs} DVs")
@@ -222,8 +222,8 @@ def write_org_report_console(
         print()
 
         for pair in result.similarity_pairs[:10]:  # Limit to top 10
-            name1 = pair.dv1_name[:25] + ".." if len(pair.dv1_name) > 27 else pair.dv1_name
-            name2 = pair.dv2_name[:25] + ".." if len(pair.dv2_name) > 27 else pair.dv2_name
+            name1 = cut_text(pair.dv1_name, 27, "..")
+            name2 = cut_text(pair.dv2_name, 27, "..")
             print(f"  {name1:<27} <-> {name2:<27} {pair.jaccard_similarity * 100:>5.1f}%")
             print(f"  {'':27}     {'':27} ({pair.shared_count} shared)")
 
