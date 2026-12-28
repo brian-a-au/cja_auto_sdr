@@ -70,9 +70,12 @@ BAD = {
             start = time.perf_counter()
             run()
             return time.perf_counter() - start
+        def _best(run):
+            return min(_duration(run) for _ in range(3))
         def test_x(a, b):
-            fast = _duration(a)
-            assert fast < _duration(b)
+            fast = []
+            fast.append(_best(a))
+            assert min(fast) < 0.2
         """,
     "deadline": """
         def test_x(process):

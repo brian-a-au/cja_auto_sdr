@@ -165,12 +165,17 @@ def _durations(module: _Module, function: ast.AST, helpers: frozenset[str]) -> s
     def from_clock(node: ast.AST) -> bool:
         return any(n in module.clock_calls or (isinstance(n, ast.Name) and n.id in clocks) for n in module.walk(node))
 
-    assignments = [n for n in module.walk(function) if isinstance(n, ast.Assign | ast.AnnAssign) and n.value]
+    assignments: list[tuple[list[ast.expr], ast.expr]] = []
+    for node in module.walk(function):
+        if isinstance(node, ast.Assign):
+            assignments.append((node.targets, node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value:
+            assignments.append(([node.target], node.value))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append":
+            assignments.append(([node.func.value], node.args[0]))
     for _ in range(3):  # a name can depend on one that is assigned further down, e.g., in a loop
-        for node in assignments:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for targets, value in assignments:
             names = {n.id for target in targets for n in module.walk(target) if isinstance(n, ast.Name)}
-            value = node.value
             measured = any(
                 (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and from_clock(n.left) and from_clock(n.right))
                 or (isinstance(n, ast.Name) and n.id in durations)
@@ -184,11 +189,12 @@ def _durations(module: _Module, function: ast.AST, helpers: frozenset[str]) -> s
     return durations
 
 
-def _returns_duration(module: _Module, function: ast.AST) -> bool:
-    durations = _durations(module, function, frozenset())
+def _returns_duration(module: _Module, function: ast.AST, helpers: frozenset[str]) -> bool:
+    durations = _durations(module, function, helpers)
     returned = [n.value for n in module.walk(function) if isinstance(n, ast.Return) and n.value]
     return any(
         (isinstance(n, ast.Name) and n.id in durations)
+        or (isinstance(n, ast.Call) and _dotted(n.func).rpartition(".")[2] in helpers)
         or (
             isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and not module.clock_calls.isdisjoint(module.walk(n))
         )
@@ -200,7 +206,9 @@ def _returns_duration(module: _Module, function: ast.AST) -> bool:
 def _clock_assertions(module: _Module) -> Iterator[Finding]:
     if not module.clock_calls:
         return
-    helpers = frozenset(function.name for function in module.functions if _returns_duration(module, function))
+    helpers: frozenset[str] = frozenset()
+    while new := {f.name for f in module.functions if _returns_duration(module, f, helpers)} - helpers:
+        helpers |= new
     for function in module.functions:
         if not function.name.startswith("test") or module.is_slow(function):
             continue
