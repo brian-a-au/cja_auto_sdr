@@ -3,7 +3,7 @@
 import logging
 import os
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -11,6 +11,7 @@ import pytest
 # Import the functions we're testing
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cja_auto_sdr.generator import NameResolutionDiagnostics, _data_view_cache, is_data_view_id, resolve_data_view_names
+from tests.cja_mock import make_cja_mock
 
 
 class TestDataViewIDDetection:
@@ -72,7 +73,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_single_id(self, mock_cjapy):
         """Test resolving a single data view ID (should pass through)"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -85,7 +86,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_single_name(self, mock_cjapy):
         """Test resolving a single data view name"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -98,7 +99,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_duplicate_name(self, mock_cjapy):
         """Test resolving a name that matches multiple data views"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -113,7 +114,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_mixed_ids_and_names(self, mock_cjapy):
         """Test resolving a mix of IDs and names"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -133,7 +134,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_nonexistent_name(self, mock_cjapy):
         """Test resolving a name that doesn't exist"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -183,7 +184,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_nonexistent_id(self, mock_cjapy):
         """Test resolving an ID that doesn't exist (should still pass through with warning)"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -197,7 +198,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_with_dataframe_response(self, mock_cjapy):
         """Test resolving when API returns a DataFrame"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_df = pd.DataFrame(self.mock_dataviews)
         mock_cja_instance.getDataViews.return_value = mock_df
         mock_cjapy.CJA.return_value = mock_cja_instance
@@ -211,10 +212,10 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_cache_isolated_by_credential_context(self, mock_cjapy):
         """Cache should not leak data views across different credential contexts."""
-        mock_cja_profile_a = MagicMock()
+        mock_cja_profile_a = make_cja_mock(magic=True)
         mock_cja_profile_a.getDataViews.return_value = [{"id": "dv_alpha", "name": "Alpha View"}]
 
-        mock_cja_profile_b = MagicMock()
+        mock_cja_profile_b = make_cja_mock(magic=True)
         mock_cja_profile_b.getDataViews.return_value = [{"id": "dv_beta", "name": "Beta View"}]
 
         mock_cjapy.CJA.side_effect = [mock_cja_profile_a, mock_cja_profile_b]
@@ -254,7 +255,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_with_empty_response(self, mock_cjapy):
         """Test resolving when no data views are available"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = []
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -267,7 +268,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_with_none_response(self, mock_cjapy):
         """Test resolving when API returns None"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = None
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -295,7 +296,7 @@ class TestDataViewNameResolution:
         """Test resolving when API call fails"""
         from cja_auto_sdr.core.exceptions import APIError
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.side_effect = APIError("API error")
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -308,7 +309,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_with_unexpected_exception(self, mock_cjapy):
         """RuntimeError from cjapy bootstrap should return controlled failure."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.side_effect = RuntimeError("unexpected auth failure")
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -332,7 +333,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_case_sensitive(self, mock_cjapy):
         """Test that name resolution is case-sensitive"""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -352,7 +353,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_case_insensitive_mode(self, mock_cjapy):
         """Test case-insensitive mode resolves mismatched case names."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -370,7 +371,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_fuzzy_mode(self, mock_cjapy):
         """Test fuzzy mode resolves near matches."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -411,7 +412,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_include_diagnostics_exposes_canonical_name_map(self, mock_cjapy):
         """Diagnostics should expose canonical names keyed by resolved data view ID."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -434,7 +435,7 @@ class TestDataViewNameResolution:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_resolve_include_diagnostics_returns_empty_name_map_for_unknown_id(self, mock_cjapy):
         """IDs not present in accessible views should not produce canonical-name mappings."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = self.mock_dataviews
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -465,7 +466,7 @@ class TestDataViewNameResolution:
             {"id": "dv_b1", "name": "View B"},
             {"id": "dv_b2", "name": "View B"},
         ]
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = mock_dataviews_multi
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cjapy.importConfigFile.return_value = None
@@ -644,7 +645,7 @@ class TestUnresolvedNamesThroughMain:
             patch("cja_auto_sdr.generator.CredentialResolver") as mock_resolver,
         ):
             mock_resolver.return_value.resolve.return_value = ({}, "environment")
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             ok = generator.run_dry_run([], "config.json", logging.getLogger("t"), unresolved_names=["Bogus"])
 
         out = capsys.readouterr().out

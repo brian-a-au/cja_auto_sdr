@@ -240,13 +240,14 @@ Canonical source: `src/cja_auto_sdr/core/version.py`
 All of these files must be updated (validated by `scripts/check_version_sync.py` in CI):
 
 1. `src/cja_auto_sdr/core/version.py` — `__version__` string
-2. `tests/test_ux_features.py` — `test_version_is_X_Y_Z` assertion
+2. `tests/test_ux_features.py` — `test_version_is_the_release` assertion
 3. `tests/test_output_content_validation.py` — version references in test fixtures
 4. `CLAUDE.md` — "Current version" above
 5. `docs/QUICK_REFERENCE.md` — version string in header
 6. `docs/QUICKSTART_GUIDE.md` — version string in output example
 7. `docs/CONFIGURATION.md` — startup diagnostics version example
 8. `CHANGELOG.md` — new version entry (first `## [x.y.z]` heading)
+9. `known-differences.json` — `tool_version`
 
 ### Release Process
 

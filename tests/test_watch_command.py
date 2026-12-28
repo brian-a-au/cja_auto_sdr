@@ -393,24 +393,20 @@ def test_sleep_with_stop_returns_when_deadline_already_passed():
     from cja_auto_sdr.cli.commands.watch import _sleep_with_stop
 
     _stop_requested.clear()
-    _sleep_with_stop(0)  # returns immediately, no hang
+    with patch("cja_auto_sdr.cli.commands.watch.time.sleep") as sleep:
+        _sleep_with_stop(0)
+    sleep.assert_not_called()
 
 
-def test_sleep_with_stop_wakes_immediately_when_stop_event_is_set():
-    """A positive interval enters the wait branch and unblocks as soon as the
-    stop event fires, rather than sleeping the full duration."""
-    import threading
-
-    from cja_auto_sdr.cli.commands.watch import _sleep_with_stop
+def test_sleep_with_stop_wakes_soon_after_the_stop_flag_is_set():
+    """The loop looks at the flag after each short pause, and does not sleep the full interval at once."""
+    from cja_auto_sdr.cli.commands.watch import _STOP_POLL_SECONDS, _sleep_with_stop
 
     _stop_requested.clear()
-    timer = threading.Timer(0.02, _stop_requested.set)
-    timer.start()
-    try:
-        _sleep_with_stop(2)  # would block ~2s if the wake-on-stop path were broken
-    finally:
-        timer.cancel()
-        _stop_requested.clear()
+    with patch("cja_auto_sdr.cli.commands.watch.time.sleep", side_effect=lambda _s: _stop_requested.set()) as sleep:
+        _sleep_with_stop(3600)
+    _stop_requested.clear()
+    sleep.assert_called_once_with(_STOP_POLL_SECONDS)
 
 
 def test_null_cja_getdataview_raises_connection_error():

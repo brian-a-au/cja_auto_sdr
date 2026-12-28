@@ -34,6 +34,7 @@ from cja_auto_sdr.generator import (
     parse_arguments,
     process_inventory_summary,
 )
+from tests.cja_mock import make_cja_mock
 
 
 def _mock_cli_option_specified(option_name, argv=None):
@@ -114,7 +115,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = APIError("API Error 404")
         mock_init.return_value = mock_cja
 
@@ -132,7 +133,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = ConnectionError("network timeout")
         mock_init.return_value = mock_cja
 
@@ -150,7 +151,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = RuntimeError("unexpected client crash")
         mock_init.return_value = mock_cja
 
@@ -175,7 +176,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = RuntimeError("HTTP 403 Forbidden")
         mock_init.return_value = mock_cja
 
@@ -203,7 +204,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = Exception("HTTP 403 Forbidden")
         mock_init.return_value = mock_cja
 
@@ -224,7 +225,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "My DV"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"total": 0}
@@ -243,7 +244,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Quiet DV"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"status": "ok"}
@@ -261,7 +262,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_cja.getMetrics.return_value = [{"id": "m1"}]
         mock_cja.getDimensions.return_value = [{"id": "d1"}]
@@ -291,7 +292,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logger
         mock_ctx.return_value = logger
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_cja.getMetrics.side_effect = APIError("metrics API error")
         mock_init.return_value = mock_cja
@@ -311,7 +312,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"ok": True}
@@ -334,7 +335,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"ok": True}
@@ -364,7 +365,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"ok": True}
@@ -387,7 +388,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_init.return_value = mock_cja
         mock_display.return_value = {"ok": True}
@@ -446,7 +447,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV1"}
         mock_cja.getMetrics.return_value = [{"id": "m1"}]
         mock_cja.getDimensions.return_value = [{"id": "d1"}]
@@ -475,7 +476,7 @@ class TestProcessInventorySummary:
         mock_setup.return_value = logging.getLogger("test")
         mock_ctx.return_value = logging.getLogger("test")
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = "not_a_dict"
         mock_init.return_value = mock_cja
         mock_display.return_value = {}
@@ -505,7 +506,7 @@ class TestHandleDiffCommand:
     ):
         """Basic diff with no changes returns (True, False, None)."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -540,7 +541,7 @@ class TestHandleDiffCommand:
     ):
         """Diff that finds changes returns has_changes=True."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -595,7 +596,7 @@ class TestHandleDiffCommand:
     ):
         """When warn_threshold is exceeded, exit_code_override should be 3."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -630,7 +631,7 @@ class TestHandleDiffCommand:
     ):
         """Reverse diff should swap source and target."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         source_snap = _make_mock_snapshot("dv_source", "Source")
         target_snap = _make_mock_snapshot("dv_target", "Target")
@@ -668,7 +669,7 @@ class TestHandleDiffCommand:
     ):
         """quiet_diff=True should skip write_diff_output."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -700,7 +701,7 @@ class TestHandleDiffCommand:
     ):
         """--diff-output should write content to specified file."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -737,7 +738,7 @@ class TestHandleDiffCommand:
     ):
         """--format json --diff-output writes the report to the requested path, not an auto-named file."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
         mock_sm_cls.return_value = mock_sm
@@ -788,7 +789,7 @@ class TestHandleDiffCommand:
     ):
         """auto_snapshot=True should save snapshots to snapshot_dir."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -875,7 +876,7 @@ class TestHandleDiffCommand:
     def test_diff_lookup_403_shows_data_view_access_hint(self, mock_conf, mock_cjapy, capsys):
         """Lookup 403s during diff should keep the narrower data-view guidance."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.side_effect = RuntimeError("HTTP 403 Forbidden")
 
@@ -897,7 +898,7 @@ class TestHandleDiffCommand:
     def test_diff_component_403_shows_generic_auth_hint(self, mock_conf, mock_cjapy, capsys):
         """Component-fetch 403s during diff should avoid lookup-specific remediation."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.side_effect = RuntimeError("HTTP 403 Forbidden")
@@ -922,7 +923,7 @@ class TestHandleDiffCommand:
     def test_diff_snapshot_value_error_returns_false(self, mock_conf, mock_cjapy, mock_sm_cls, capsys):
         """ValueError during snapshot fetch should be handled as a diff failure."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.side_effect = ValueError("data view not found")
@@ -972,7 +973,7 @@ class TestHandleDiffCommand:
     ):
         """format_pr_comment=True should set effective format to 'pr-comment'."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -1007,7 +1008,7 @@ class TestHandleDiffCommand:
     ):
         """Custom labels are passed through to comparator."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -1042,7 +1043,7 @@ class TestHandleDiffCommand:
     ):
         """Non-console output format should print success message when not quiet."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         mock_sm = MagicMock()
         mock_sm.create_snapshot.return_value = _make_mock_snapshot()
@@ -1083,7 +1084,7 @@ class TestHandleDiffSnapshotCommand:
     ):
         """Basic diff against snapshot succeeds."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         source_snap = _make_mock_snapshot()
         target_snap = _make_mock_snapshot("dv_live", "Live")
@@ -1201,7 +1202,7 @@ class TestHandleDiffSnapshotCommand:
     ):
         """Warn threshold exceeded returns exit_code=3."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         source_snap = _make_mock_snapshot()
         target_snap = _make_mock_snapshot("dv_live", "Live")
@@ -1261,7 +1262,7 @@ class TestHandleDiffSnapshotCommand:
     ):
         """reverse_diff=True should swap source and target snapshots."""
         mock_conf.return_value = (True, "config_path", {})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         source_snap = _make_mock_snapshot("dv_snap", "Snap")
         target_snap = _make_mock_snapshot("dv_live", "Live")
@@ -3247,7 +3248,7 @@ class TestCollectStatsRowInvalidDataview:
     def test_raises_on_failed_dataview_lookup(self) -> None:
         from cja_auto_sdr.cli.commands.stats import _collect_stats_row
 
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         with patch("cja_auto_sdr.cli.commands.stats._generator_module") as mock_gen:
             gen = mock_gen.return_value
             gen._fetch_dataview_lookup_payload.return_value = {}

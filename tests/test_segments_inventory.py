@@ -17,7 +17,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -27,6 +27,7 @@ from cja_auto_sdr.inventory.segments import (
     SegmentsInventoryBuilder,
     SegmentSummary,
 )
+from tests.cja_mock import make_cja_mock
 
 # ==================== FIXTURES ====================
 
@@ -183,7 +184,7 @@ def sample_regex_segment():
 @pytest.fixture
 def mock_cja_instance(sample_simple_segment, sample_complex_segment):
     """Create a mock CJA instance with segments"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getSegments.return_value = pd.DataFrame([sample_simple_segment, sample_complex_segment])
     return mock_cja
 
@@ -191,7 +192,7 @@ def mock_cja_instance(sample_simple_segment, sample_complex_segment):
 @pytest.fixture
 def mock_cja_instance_list_response(sample_simple_segment, sample_complex_segment):
     """Create a mock CJA instance that returns a list (not DataFrame)"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getSegments.return_value = [sample_simple_segment, sample_complex_segment]
     return mock_cja
 
@@ -199,7 +200,7 @@ def mock_cja_instance_list_response(sample_simple_segment, sample_complex_segmen
 @pytest.fixture
 def mock_cja_instance_empty():
     """Create a mock CJA instance with no segments"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getSegments.return_value = pd.DataFrame()
     return mock_cja
 
@@ -251,7 +252,7 @@ class TestSegmentsInventoryBuilder:
 
     def test_dimension_references_extracted(self, sample_simple_segment):
         """Test that dimension references are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -263,7 +264,7 @@ class TestSegmentsInventoryBuilder:
 
     def test_metric_references_extracted(self, sample_complex_segment):
         """Test that metric references are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_complex_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -276,7 +277,7 @@ class TestSegmentsInventoryBuilder:
 
     def test_functions_extracted(self, sample_simple_segment):
         """Test that functions are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -287,7 +288,7 @@ class TestSegmentsInventoryBuilder:
 
     def test_owner_extracted(self, sample_simple_segment):
         """Test that owner is extracted from nested structure"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -298,7 +299,7 @@ class TestSegmentsInventoryBuilder:
 
     def test_container_type_extracted(self, sample_simple_segment):
         """Test that container type (context) is extracted"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -315,7 +316,7 @@ class TestSegmentsInventoryBuilder:
             "description": "",
             "owner": {"name": "Test"},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment_no_def]
 
         builder = SegmentsInventoryBuilder()
@@ -332,7 +333,7 @@ class TestSegmentsInventoryBuilder:
             "owner": {"name": "Test"},
             "definition": {"func": "segment", "container": {}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment_nan_id]
 
         builder = SegmentsInventoryBuilder()
@@ -417,7 +418,7 @@ class TestComplexityScore:
 
     def test_simple_segment_low_complexity(self, sample_simple_segment):
         """Test that simple segments have low complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -428,7 +429,7 @@ class TestComplexityScore:
 
     def test_nested_segment_higher_complexity(self, sample_nested_segment):
         """Test that nested segments have higher complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_nested_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -439,7 +440,7 @@ class TestComplexityScore:
 
     def test_sequence_segment_adds_complexity(self, sample_sequence_segment):
         """Test that sequential segments add complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_sequence_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -451,7 +452,7 @@ class TestComplexityScore:
 
     def test_regex_segment_adds_complexity(self, sample_regex_segment):
         """Test that regex patterns add complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_regex_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -463,7 +464,7 @@ class TestComplexityScore:
 
     def test_logic_operators_counted(self, sample_complex_segment):
         """Test that logic operators are counted"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_complex_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -481,7 +482,7 @@ class TestDefinitionSummary:
 
     def test_contains_summary(self, sample_simple_segment):
         """Test definition summary for contains condition"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_simple_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -497,7 +498,7 @@ class TestDefinitionSummary:
 
     def test_visitor_context_summary(self, sample_complex_segment):
         """Test definition summary for visitor-level segment"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_complex_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -513,7 +514,7 @@ class TestDefinitionSummary:
 
     def test_sequence_summary(self, sample_sequence_segment):
         """Test definition summary for sequential segment"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_sequence_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -529,7 +530,7 @@ class TestDefinitionSummary:
 
     def test_exclude_summary(self, sample_exclude_segment):
         """Test definition summary for exclusion segment"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [sample_exclude_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -537,11 +538,7 @@ class TestDefinitionSummary:
 
         segment = inventory.segments[0]
         # Should mention exclusion or contain relevant keywords
-        assert (
-            "exclud" in segment.definition_summary.lower()
-            or "exist" in segment.definition_summary.lower()
-            or len(segment.definition_summary) > 0
-        )
+        assert "exclud" in segment.definition_summary.lower() or "exist" in segment.definition_summary.lower()
 
 
 # ==================== EDGE CASE TESTS ====================
@@ -562,7 +559,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -584,7 +581,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -595,7 +592,7 @@ class TestEdgeCases:
     def test_empty_definition(self):
         """Test handling of empty definition"""
         segment = {"id": "s_test", "name": "Test", "description": "", "definition": {}}
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -606,7 +603,7 @@ class TestEdgeCases:
 
     def test_api_error_handling(self):
         """Test handling of API errors"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.side_effect = Exception("API Error")
 
         builder = SegmentsInventoryBuilder()
@@ -618,7 +615,7 @@ class TestEdgeCases:
 
     def test_none_response(self):
         """Test handling of None API response"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = None
 
         builder = SegmentsInventoryBuilder()
@@ -628,7 +625,7 @@ class TestEdgeCases:
 
     def test_unexpected_response_type(self):
         """Test handling of unexpected response type"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = "unexpected"
 
         builder = SegmentsInventoryBuilder()
@@ -654,7 +651,7 @@ class TestEdgeCases:
                 },
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -676,7 +673,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -695,7 +692,7 @@ class TestEdgeCases:
                 "preds": "not_a_list",
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -715,7 +712,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = ["bad_payload", valid_segment]
 
         builder = SegmentsInventoryBuilder()
@@ -736,7 +733,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()
@@ -758,7 +755,7 @@ class TestEdgeCases:
                 "pred": {"func": "exists", "dimension": "variables/pageurl"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getSegments.return_value = [segment]
 
         builder = SegmentsInventoryBuilder()

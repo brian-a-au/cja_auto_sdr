@@ -929,7 +929,7 @@ def test_legacy_json_patch_context_does_not_leak_to_canonical_submodule(
         current_thread_id = threading.get_ident()
         if current_thread_id == legacy_thread_id.get("value"):
             legacy_thread_ready.set()
-            assert release_legacy_thread.wait(timeout=5)
+            assert release_legacy_thread.wait(timeout=30)
             return {"severity": "low", "reason": patched_reason}
 
         leaked_call_thread_ids.append(current_thread_id)
@@ -943,10 +943,10 @@ def test_legacy_json_patch_context_does_not_leak_to_canonical_submodule(
         worker = threading.Thread(target=run_legacy_call)
         worker.start()
 
-        assert legacy_thread_ready.wait(timeout=5)
+        assert legacy_thread_ready.wait(timeout=30)
         canonical_data = canonical_mod.build_org_report_json_data(rich_org_report_result)
         release_legacy_thread.set()
-        worker.join(timeout=5)
+        worker.join(timeout=30)
         assert not worker.is_alive()
 
     assert leaked_call_thread_ids == []
@@ -981,7 +981,7 @@ def test_legacy_json_helper_patch_remains_visible_to_concurrent_legacy_calls(
         patched_call_thread_ids.append(current_thread_id)
         if current_thread_id == legacy_thread_id.get("value"):
             legacy_thread_ready.set()
-            assert release_legacy_thread.wait(timeout=5)
+            assert release_legacy_thread.wait(timeout=30)
         return {"severity": "low", "reason": patched_reason}
 
     def run_legacy_call(slot: str):
@@ -993,10 +993,10 @@ def test_legacy_json_helper_patch_remains_visible_to_concurrent_legacy_calls(
         worker = threading.Thread(target=run_legacy_call, args=("thread",))
         worker.start()
 
-        assert legacy_thread_ready.wait(timeout=5)
+        assert legacy_thread_ready.wait(timeout=30)
         run_legacy_call("main")
         release_legacy_thread.set()
-        worker.join(timeout=5)
+        worker.join(timeout=30)
         assert not worker.is_alive()
 
     assert len(patched_call_thread_ids) == len(rich_org_report_result.recommendations) * 2
@@ -1034,7 +1034,7 @@ def test_legacy_json_writer_builder_patch_remains_visible_to_concurrent_legacy_c
         patched_calls.append(current_thread_id)
         if current_thread_id == legacy_thread_id.get("value"):
             legacy_thread_ready.set()
-            assert release_legacy_thread.wait(timeout=5)
+            assert release_legacy_thread.wait(timeout=30)
 
         payload = dict(legacy_mod.build_org_report_json_data(result, trending=trending))
         payload["report_type"] = f"patched:{payload['report_type']}"
@@ -1056,10 +1056,10 @@ def test_legacy_json_writer_builder_patch_remains_visible_to_concurrent_legacy_c
         worker = threading.Thread(target=run_writer, args=("thread",))
         worker.start()
 
-        assert legacy_thread_ready.wait(timeout=5)
+        assert legacy_thread_ready.wait(timeout=30)
         run_writer("main")
         release_legacy_thread.set()
-        worker.join(timeout=5)
+        worker.join(timeout=30)
         assert not worker.is_alive()
 
     assert len(patched_calls) == 2

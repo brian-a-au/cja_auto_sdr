@@ -185,7 +185,7 @@ def test_signal_at_any_line_of_the_sleep_does_not_hang():
             watch_mod._stop_requested.clear()
             sleeper = threading.Thread(target=sleep_with_signal_at, args=(line_number,), daemon=True)
             sleeper.start()
-            sleeper.join(timeout=5)
+            sleeper.join(timeout=30)
             assert not sleeper.is_alive(), f"the loop hangs when the signal arrives at line {line_number}"
             assert watch_mod._stop_requested.is_set()
 
@@ -222,7 +222,7 @@ def _wait_for_watch_ready(proc: subprocess.Popen, deadline_s: float = 15.0) -> N
     deadline = time.monotonic() + deadline_s
     while time.monotonic() < deadline:
         try:
-            raw = lines.get(timeout=0.2)
+            raw = lines.get(timeout=30)
         except queue.Empty:
             continue
         if raw is None:

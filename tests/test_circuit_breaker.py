@@ -14,7 +14,6 @@ Validates that circuit breaker:
 import os
 import sys
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -94,7 +93,7 @@ class TestCircuitBreakerBasics:
 class TestCircuitBreakerRecovery:
     """Test circuit breaker recovery mechanisms"""
 
-    def test_transitions_to_half_open_after_timeout(self):
+    def test_transitions_to_half_open_after_timeout(self, pass_time):
         """Circuit should transition OPEN -> HALF_OPEN after timeout"""
         config = CircuitBreakerConfig(failure_threshold=1, timeout_seconds=0.1)
         breaker = CircuitBreaker(config=config)
@@ -102,21 +101,21 @@ class TestCircuitBreakerRecovery:
         breaker.record_failure(Exception("Failure"))
         assert breaker.state == CircuitState.OPEN
 
-        # Wait for timeout
-        time.sleep(0.15)
+        # The timeout passes
+        pass_time(0.15)
 
         # Next allow_request should transition to HALF_OPEN
         assert breaker.allow_request() is True
         assert breaker.state == CircuitState.HALF_OPEN
 
-    def test_closes_after_success_threshold_in_half_open(self):
+    def test_closes_after_success_threshold_in_half_open(self, pass_time):
         """Circuit should close after success threshold in HALF_OPEN"""
         config = CircuitBreakerConfig(failure_threshold=1, success_threshold=2, timeout_seconds=0.1)
         breaker = CircuitBreaker(config=config)
 
         # Open the circuit
         breaker.record_failure(Exception("Failure"))
-        time.sleep(0.15)
+        pass_time(0.15)
         breaker.allow_request()  # Transition to HALF_OPEN
         assert breaker.state == CircuitState.HALF_OPEN
 
@@ -127,14 +126,14 @@ class TestCircuitBreakerRecovery:
         breaker.record_success()
         assert breaker.state == CircuitState.CLOSED
 
-    def test_reopens_on_failure_in_half_open(self):
+    def test_reopens_on_failure_in_half_open(self, pass_time):
         """Circuit should immediately reopen on failure in HALF_OPEN"""
         config = CircuitBreakerConfig(failure_threshold=1, success_threshold=3, timeout_seconds=0.1)
         breaker = CircuitBreaker(config=config)
 
         # Open the circuit
         breaker.record_failure(Exception("Failure"))
-        time.sleep(0.15)
+        pass_time(0.15)
         breaker.allow_request()  # Transition to HALF_OPEN
         assert breaker.state == CircuitState.HALF_OPEN
 
@@ -183,7 +182,7 @@ class TestCircuitBreakerStatistics:
         stats = breaker.get_statistics()
         assert stats["total_rejections"] == 3
 
-    def test_tracks_trip_count(self):
+    def test_tracks_trip_count(self, pass_time):
         """Should track how many times circuit has opened"""
         config = CircuitBreakerConfig(failure_threshold=1, success_threshold=1, timeout_seconds=0.1)
         breaker = CircuitBreaker(config=config)
@@ -192,7 +191,7 @@ class TestCircuitBreakerStatistics:
         breaker.record_failure(Exception("Failure 1"))
         assert breaker.state == CircuitState.OPEN
 
-        time.sleep(0.15)
+        pass_time(0.15)
         breaker.allow_request()
         breaker.record_success()
         assert breaker.state == CircuitState.CLOSED
@@ -302,7 +301,6 @@ class TestCircuitBreakerThreadSafety:
                     breaker.allow_request()
                     if breaker.state in (CircuitState.CLOSED, CircuitState.HALF_OPEN):
                         breaker.record_failure(Exception("Failure"))
-                    time.sleep(0.01)
                     breaker.allow_request()
                     if breaker.state == CircuitState.HALF_OPEN:
                         breaker.record_success()

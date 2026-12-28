@@ -459,7 +459,7 @@ class TestFallbackSummaries:
         # A definition with no func, no predicates, no refs
         definition = {"func": "container", "context": "hits"}
         summary = _summary_for(definition)
-        assert "segment" in summary.lower() or len(summary) > 0
+        assert "segment" in summary.lower()
 
 
 # ==================== GROUP 5: Predicate Counting in traverse() ====================
@@ -1014,7 +1014,7 @@ class TestSegmentSummaryPredicateConditionsFallback:
             },
         }
         summary = _summary_for(definition)
-        assert "condition" in summary.lower() or len(summary) > 0
+        assert "condition" in summary.lower()
 
 
 class TestSegmentDescribeDefinitionContainerKey:

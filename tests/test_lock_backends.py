@@ -70,19 +70,26 @@ def live_foreign_pid():
         proc.wait()
 
 
-def _flock_holder_worker(lock_path: str, ready_path: str, hold_seconds: float) -> None:
+def _flock_holder_worker(lock_path: str, ready_path: str) -> None:
+    """Hold the lock until the test writes the release file, or for 60 seconds when the test is gone."""
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
         if backends_module.fcntl is None:
             return
         backends_module.fcntl.flock(fd, backends_module.fcntl.LOCK_EX)
         Path(ready_path).write_text("1", encoding="utf-8")
-        time.sleep(hold_seconds)
+        deadline = time.monotonic() + 60
+        while not _release_path(ready_path).exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
     finally:
         os.close(fd)
 
 
-def _wait_for_ready(path: Path, timeout_seconds: float = 3.0) -> None:
+def _release_path(ready_path: str | Path) -> Path:
+    return Path(f"{ready_path}.release")
+
+
+def _wait_for_ready(path: Path, timeout_seconds: float = 30.0) -> None:
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:
         if path.exists() and path.read_text(encoding="utf-8").strip() == "1":
@@ -109,7 +116,9 @@ def test_lease_backend_acquire_writes_bootstrap_metadata() -> None:
         assert not lock_path.exists()
 
 
-def test_lease_backend_waits_for_transient_unreadable_lock_file(live_foreign_pid: int) -> None:
+def test_lease_backend_waits_for_transient_unreadable_lock_file(
+    live_foreign_pid: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         lock_path = Path(tmpdir) / "lease.lock"
         lock_path.write_text("marker\n", encoding="utf-8")
@@ -119,16 +128,11 @@ def test_lease_backend_waits_for_transient_unreadable_lock_file(live_foreign_pid
 
         lock_id = "delayed-lock-id"
 
-        def _delayed_write() -> None:
-            time.sleep(backend.unreadable_retry_sleep_seconds * 2)
+        def _write_during_the_first_wait(_seconds: float) -> None:
             _write_lock_info(lock_path, lock_id, pid=live_foreign_pid)
 
-        writer = threading.Thread(target=_delayed_write, daemon=True)
-        writer.start()
-        try:
-            handle = backend.acquire(lock_path, stale_threshold_seconds=3600)
-        finally:
-            writer.join(timeout=2)
+        monkeypatch.setattr(backends_module.time, "sleep", _write_during_the_first_wait)
+        handle = backend.acquire(lock_path, stale_threshold_seconds=3600)
 
         # Acquisition should fail because metadata became readable and fresh.
         assert handle is None
@@ -137,19 +141,19 @@ def test_lease_backend_waits_for_transient_unreadable_lock_file(live_foreign_pid
         assert info.lock_id == lock_id
 
 
-def test_lease_backend_reclaims_persistently_unreadable_lock_file() -> None:
+def test_lease_backend_reclaims_persistently_unreadable_lock_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(backends_module.time, "sleep", waits.append)
     with tempfile.TemporaryDirectory() as tmpdir:
         lock_path = Path(tmpdir) / "lease.lock"
         lock_path.write_text("{bad json", encoding="utf-8")
         backend = LeaseFileLockBackend()
 
-        start = time.monotonic()
         handle = backend.acquire(lock_path, stale_threshold_seconds=3600)
-        elapsed = time.monotonic() - start
 
         assert handle is not None
         # Recovery should be bounded by retry window, not stale threshold.
-        assert elapsed < 2.0
+        assert sum(waits) < 2.0
         backend.release(handle)
 
 
@@ -169,7 +173,7 @@ def test_lock_manager_heartbeat_updates_lease_metadata() -> None:
         first_updated_at = first_info["updated_at"]
 
         refreshed = False
-        deadline = time.time() + 3
+        deadline = time.time() + 30
         while time.time() < deadline:
             current_info = manager.read_info()
             if current_info is not None and current_info["updated_at"] != first_updated_at:
@@ -208,7 +212,7 @@ def test_lock_manager_fails_closed_when_lease_heartbeat_write_fails(monkeypatch:
 
         # The heartbeat thread marks the lock lost first and calls release after it
         # logs the failure, so wait for both before checking either.
-        deadline = time.time() + 4
+        deadline = time.time() + 30
         while time.time() < deadline and not (manager.lock_lost and release_calls["count"] >= 1):
             time.sleep(0.05)
 
@@ -826,7 +830,7 @@ def test_lease_backend_blocks_takeover_of_active_remote_fcntl_holder() -> None:
         ready_path = Path(tmpdir) / "ready.txt"
         proc = multiprocessing.Process(
             target=_flock_holder_worker,
-            args=(str(lock_path), str(ready_path), 1.5),
+            args=(str(lock_path), str(ready_path)),
         )
         proc.start()
         try:
@@ -834,7 +838,8 @@ def test_lease_backend_blocks_takeover_of_active_remote_fcntl_holder() -> None:
             backend = LeaseFileLockBackend()
             assert backend.acquire(lock_path, stale_threshold_seconds=1) is None
         finally:
-            proc.join(timeout=3)
+            _release_path(ready_path).touch()
+            proc.join(timeout=30)
             assert not proc.is_alive()
 
 

@@ -191,9 +191,10 @@ class TestSharedValidationCacheAPICompatibility:
         _, shared_key = shared.get(sample_metrics_df, "Metrics", ["id"], ["name"])
         _, regular_key = regular.get(sample_metrics_df, "Metrics", ["id"], ["name"])
 
-        # Should not raise
         shared.put(sample_metrics_df, "Metrics", ["id"], ["name"], issues, shared_key)
         regular.put(sample_metrics_df, "Metrics", ["id"], ["name"], issues, regular_key)
+        assert shared.get(sample_metrics_df, "Metrics", ["id"], ["name"])[0] == issues
+        assert regular.get(sample_metrics_df, "Metrics", ["id"], ["name"])[0] == issues
 
         shared.shutdown()
 
@@ -559,6 +560,7 @@ class TestSharedValidationCacheShutdown:
 
         # Second shutdown should be safe
         cache.shutdown()
+        assert cache._manager is None
 
     def test_cache_unusable_after_shutdown(self):
         """Cache operations should fail after shutdown"""
@@ -567,11 +569,12 @@ class TestSharedValidationCacheShutdown:
 
         df = pd.DataFrame({"id": ["test"]})
 
-        # Operations may raise or return None/empty - just verify no crash
+        # Operations may raise or return a miss, but never a hit.
         try:
-            cache.get(df, "Metrics", ["id"], ["id"])
+            found, _ = cache.get(df, "Metrics", ["id"], ["id"])
         except Exception:
-            pass  # Expected after shutdown
+            found = None
+        assert found is None
 
 
 class TestSharedValidationCacheSerialization:

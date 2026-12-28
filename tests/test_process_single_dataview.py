@@ -21,6 +21,7 @@ from cja_auto_sdr.generator import (
     process_single_dataview,
     process_single_dataview_worker,
 )
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.fixture
@@ -124,7 +125,7 @@ class TestProcessSingleDataviewSuccess:
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         # Setup fetcher
@@ -181,7 +182,7 @@ class TestProcessSingleDataviewSuccess:
         mock_logger = Mock()
         mock_logger.handlers = []  # Make handlers iterable
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -245,7 +246,7 @@ class TestProcessSingleDataviewFailures:
         """Test handling of data view validation failure (empty lookup_data)"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -275,7 +276,7 @@ class TestProcessSingleDataviewFailures:
         """Test handling of data view validation failure (None lookup_data)"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -305,7 +306,7 @@ class TestProcessSingleDataviewFailures:
         """Unknown placeholder + diagnostic keys must fail validation even without explicit failure markers."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -343,7 +344,7 @@ class TestProcessSingleDataviewFailures:
         """Error placeholders from dataview lookup must fail validation."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -385,7 +386,7 @@ class TestProcessSingleDataviewFailures:
         """Metrics transport failures should fail the run instead of generating a partial SDR."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_partial")
@@ -428,7 +429,7 @@ class TestProcessSingleDataviewFailures:
         """Dimensions transport failures should fail the run instead of generating a partial SDR."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_partial")
@@ -475,7 +476,7 @@ class TestProcessSingleDataviewFailures:
         """--allow-partial should permit exploratory SDR output after required component fetch failures."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_partial")
@@ -537,7 +538,7 @@ class TestProcessSingleDataviewFailures:
         """Partial exploratory Excel outputs should identify themselves in metadata."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_partial")
@@ -604,7 +605,7 @@ class TestProcessSingleDataviewFailures:
         """Late output failures should retain the earlier partial-run context."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_partial")
@@ -665,7 +666,7 @@ class TestProcessSingleDataviewFailures:
         """The permission message names the JSON path, not the default Excel file name."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, sample_dataview_info)
         mock_fetcher.get_fetch_statuses.return_value = {}
@@ -714,7 +715,7 @@ class TestProcessSingleDataviewFailures:
         """Inventory-only CSV should not fail on metrics/dimensions fetch or validation paths it does not emit."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_inventory")
@@ -795,7 +796,7 @@ class TestProcessSingleDataviewFailures:
         """Inventory-only JSON should not fail-closed on metrics/dimensions transport failures."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_inventory")
@@ -880,7 +881,7 @@ class TestProcessSingleDataviewFailures:
         """Derived inventory depends on component payloads and must remain fail-closed."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_inventory")
@@ -931,7 +932,7 @@ class TestProcessSingleDataviewFailures:
         mock_logger = Mock()
         mock_logger.handlers = []
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_metrics_only")
@@ -976,7 +977,7 @@ class TestProcessSingleDataviewFailures:
         """Embedded metadata must report skipped validation explicitly when --skip-validation is used."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         lookup_data = dict(sample_dataview_info, id="dv_skip_validation")
@@ -1020,7 +1021,7 @@ class TestProcessSingleDataviewFailures:
         """Legacy Unknown/id-only placeholders must fail validation."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1054,7 +1055,7 @@ class TestProcessSingleDataviewFailures:
         """Circuit-breaker placeholders from dataview lookup must fail validation."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1097,7 +1098,7 @@ class TestProcessSingleDataviewFailures:
         mock_logger = Mock()
         mock_logger.handlers = []  # Make handlers iterable
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1135,7 +1136,7 @@ class TestProcessSingleDataviewFailures:
         mock_logger = Mock()
         mock_logger.handlers = []  # Make handlers iterable
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1194,7 +1195,7 @@ class TestProcessSingleDataviewFailures:
         mock_logger = Mock()
         mock_logger.handlers = []
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, sample_dataview_info)
@@ -1246,7 +1247,7 @@ class TestProcessSingleDataviewOutputFormats:
         """Test CSV output format"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1295,7 +1296,7 @@ class TestProcessSingleDataviewOutputFormats:
         """Test JSON output format"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1344,7 +1345,7 @@ class TestProcessSingleDataviewOutputFormats:
         """Test HTML output format"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1393,7 +1394,7 @@ class TestProcessSingleDataviewOutputFormats:
         """Test Markdown output format"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1452,7 +1453,7 @@ class TestProcessSingleDataviewOutputFormats:
         """Test multi-format runs keep primary and full artifact lists aligned."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1524,7 +1525,7 @@ class TestProcessSingleDataviewCaching:
         """Test that cache is created when enabled"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1591,7 +1592,7 @@ class TestProcessSingleDataviewCaching:
         """Test that cache is cleared when clear_cache=True"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1713,7 +1714,7 @@ class TestProcessSingleDataviewFilenaming:
         """Test that special characters are removed from filenames"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         # Data view with special characters in name
@@ -1777,7 +1778,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Test that max_issues parameter is passed to get_issues_dataframe"""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1824,7 +1825,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Quality report mode should keep only the max_issues-limited set in ProcessingResult."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1898,7 +1899,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Unexpected validation runtime errors should fail the SDR run."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1954,7 +1955,7 @@ class TestProcessSingleDataviewMaxIssues:
         """--allow-partial should continue SDR generation when validation runtime fails."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, sample_dataview_info)
@@ -2005,7 +2006,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Non-DataFrame issue payloads should fail closed in SDR mode."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -2051,7 +2052,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Issue dataframe extraction failures should fail closed in SDR mode."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -2095,7 +2096,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Quality report mode should fail on unexpected validation runtime errors."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -2140,7 +2141,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Quality-report mode must remain fail-closed even if --allow-partial is enabled."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, sample_dataview_info)
@@ -2184,7 +2185,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Quality report mode should fail when validation itself raises an exception."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -2231,7 +2232,7 @@ class TestProcessSingleDataviewMaxIssues:
         """Quality-report mode should fail if issue dataframe extraction raises."""
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -2409,7 +2410,7 @@ class TestSingleModeOutputTarget:
         dataview_info,
     ):
         mock_setup_logging.return_value = Mock()
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (metrics_df, dimensions_df, dataview_info)
         mock_fetcher_class.return_value = mock_fetcher

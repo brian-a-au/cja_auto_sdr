@@ -469,6 +469,7 @@ class TestMainWrapper:
             with patch("cja_auto_sdr.generator._cli_option_value", return_value=None):
                 # Should not raise — main() returns normally when _main_impl succeeds
                 main()
+            mock_impl.assert_called_once()
 
     def test_main_captures_keyboard_interrupt(self):
         with patch("cja_auto_sdr.generator._main_impl") as mock_impl:

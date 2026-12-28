@@ -26,7 +26,7 @@ class TestValidateCacheParams:
 
     def test_minimum_valid_params(self):
         """max_size=1, ttl_seconds=1 — minimum valid."""
-        _validate_cache_params(1, 1)  # Should not raise
+        assert _validate_cache_params(1, 1) is None  # Should not raise
 
     def test_max_size_zero_raises(self):
         with pytest.raises(ValueError, match="max_size must be >= 1"):

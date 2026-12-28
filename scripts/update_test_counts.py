@@ -113,7 +113,7 @@ def summarize_test_categories(counts: dict[str, int]) -> dict[str, dict[str, Cat
                 files=current.files + 1,
             )
 
-        if "smoke" in markers:
+        if {"smoke", "contract"} & markers:
             current = ci_slice_counts["smoke-test"]
             ci_slice_counts["smoke-test"] = CategoryStats(
                 tests=current.tests + test_count,
@@ -198,6 +198,11 @@ def render_category_summary_markdown(
                 f"{summary['markers']['slow'].tests:,} | {summary['markers']['slow'].files} | "
                 "Overlay marker; these tests are also counted in a primary category |"
             ),
+            (
+                "| `contract` | "
+                f"{summary['markers']['contract'].tests:,} | {summary['markers']['contract'].files} | "
+                "Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |"
+            ),
             f"| **Primary Total** | **{total:,}** | **{sum(stats.files for stats in summary['primary'].values())}** | **unit + integration + e2e + smoke** |",
             "",
             "| CI Slice | Tests | Files | Selector |",
@@ -215,7 +220,7 @@ def render_category_summary_markdown(
             (
                 "| `smoke-test` | "
                 f"{summary['ci_slices']['smoke-test'].tests:,} | {summary['ci_slices']['smoke-test'].files} | "
-                "`-m smoke` |"
+                '`-m "smoke or contract"` |'
             ),
             "",
             "> Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.",

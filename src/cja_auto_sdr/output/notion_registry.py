@@ -66,7 +66,7 @@ def _exclusive_registry_lock(registry_path: Path):
     """
     lock_path = _lock_path_for(registry_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fd = lock_path.open("a+")
+    fd = lock_path.open("a+", encoding="utf-8")
     try:
         try:
             import fcntl  # POSIX

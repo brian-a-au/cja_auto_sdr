@@ -281,6 +281,9 @@ jobs:
             exit 1
           fi
 
+      - name: Compare the contents of the packages with the tracked files
+        run: uv run --no-project python scripts/check_dist.py contents dist/packages/*.whl dist/packages/*.tar.gz
+
       - name: Smoke installed wheel
         # A new environment with only the wheel and its dependencies, run from
         # outside the checkout so nothing is imported from the source tree.
@@ -298,6 +301,9 @@ jobs:
             exit 1
           fi
           "$smoke/bin/python" -m cja_auto_sdr --help > /dev/null
+
+      - name: Run the installed tool from an empty folder
+        run: uv run --no-project python scripts/check_dist.py smoke "$RUNNER_TEMP/wheel-smoke/bin/python"
 
 
   publish:

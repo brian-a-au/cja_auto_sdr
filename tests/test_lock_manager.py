@@ -8,7 +8,6 @@ import logging
 import os
 import sys
 import threading
-import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -459,7 +458,7 @@ class TestLockManagerHeartbeat:
         mock_backend.requires_heartbeat = False
         del mock_backend.write_failure_tombstone
         mgr = self._make_manager(tmp_path, mock_backend)
-        mgr._write_failure_tombstone_best_effort(_mock_handle(), _mock_lock_info())
+        assert mgr._write_failure_tombstone_best_effort(_mock_handle(), _mock_lock_info()) is None
 
     def test_write_failure_tombstone_swallows_exception(self, tmp_path):
         mock_backend = MagicMock()
@@ -468,6 +467,7 @@ class TestLockManagerHeartbeat:
         mock_backend.write_failure_tombstone.side_effect = RuntimeError("boom")
         mgr = self._make_manager(tmp_path, mock_backend)
         mgr._write_failure_tombstone_best_effort(_mock_handle(), _mock_lock_info())
+        mock_backend.write_failure_tombstone.assert_called_once()
 
 
 # ---------------------------------------------------------------------------
@@ -854,8 +854,9 @@ class TestLockManagerHeartbeatEdgeCases:
             stale_threshold_seconds=30,
             backend_name="lease",
         )
-        manager._heartbeat_thread = threading.Thread(target=lambda: time.sleep(10), daemon=True)
-        manager._heartbeat_thread.start()
+        running = threading.Thread(target=manager._heartbeat_stop.wait, daemon=True)
+        manager._heartbeat_thread = running
+        running.start()
 
         mock_handle = MagicMock()
         mock_info = MagicMock()
@@ -863,9 +864,10 @@ class TestLockManagerHeartbeatEdgeCases:
         manager._lock_info = mock_info
 
         manager._start_heartbeat_if_needed()
+        assert manager._heartbeat_thread is running
 
         manager._heartbeat_stop.set()
-        manager._heartbeat_thread.join(timeout=1)
+        manager._heartbeat_thread.join(timeout=30)
 
     def test_heartbeat_loop_handle_none(self, tmp_path):
         """Line 202: _heartbeat_loop returns when handle becomes None."""
@@ -888,7 +890,7 @@ class TestLockManagerHeartbeatEdgeCases:
 
         t = threading.Thread(target=run_loop, daemon=True)
         t.start()
-        assert done.wait(timeout=2), "Heartbeat loop did not exit"
+        assert done.wait(timeout=30), "Heartbeat loop did not exit"
 
     def test_heartbeat_loop_oserror_after_stop(self, tmp_path):
         """Line 210: OSError during heartbeat but _heartbeat_stop is already set."""
@@ -928,7 +930,6 @@ class TestLockManagerHeartbeatEdgeCases:
             def mock_wait(timeout):
                 call_count["n"] += 1
                 if call_count["n"] == 1:
-                    time.sleep(0.01)
                     return False
                 return True
 
@@ -940,4 +941,4 @@ class TestLockManagerHeartbeatEdgeCases:
 
         t = threading.Thread(target=run_loop, daemon=True)
         t.start()
-        assert done.wait(timeout=5), "Heartbeat loop did not exit"
+        assert done.wait(timeout=30), "Heartbeat loop did not exit"

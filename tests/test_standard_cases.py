@@ -35,6 +35,7 @@ from cja_auto_sdr.core import profiles
 from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.credential_notices import mask_client_id
 from cja_auto_sdr.pipeline.models import WorkerArgs
+from tests.cja_mock import make_cja_mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CASES_DIR = Path(__file__).resolve().parent / "standard_cases"
@@ -476,7 +477,7 @@ def stub_cjapy_client(status: int | None, body: bytes = b"") -> Any:
 
 def _stub_product(answer: str | None) -> Any:
     if answer is None:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.side_effect = AssertionError("the product call must not run when sign-in failed")
         return cja
     if answer == "connection_error":

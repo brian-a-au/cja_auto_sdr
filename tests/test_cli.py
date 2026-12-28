@@ -1601,7 +1601,8 @@ class TestQualityGateAndReport:
             "argv",
             ["cja_auto_sdr", "dv_test", "--quality-policy", str(policy_path), "--fail-on-quality", "CRITICAL"],
         ):
-            main()
+            main()  # the HIGH issue is below CRITICAL, so there is no SystemExit(2)
+        mock_process.assert_called_once()
 
     @patch("cja_auto_sdr.generator.process_single_dataview")
     @patch("cja_auto_sdr.generator.resolve_data_view_names")
