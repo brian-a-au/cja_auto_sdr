@@ -8,6 +8,7 @@ import importlib.metadata
 import io
 import json
 import logging
+import math
 import os
 import platform
 import shlex
@@ -1990,11 +1991,39 @@ def _warn_ineffective_options(args: argparse.Namespace, inferred_mode: RunMode) 
         flags=_option_flags(),
         tolerated=tolerated,
     ):
-        if _stderr_errors_as_json(args):
-            # stderr holds only JSON in the machine-readable modes.
-            print(dumps_json({"warning": sentence, "warning_type": "ineffective_option"}), file=sys.stderr)
-        else:
-            print(ConsoleColors.warning(f"Warning: {sentence}."), file=sys.stderr)
+        _print_setting_warning(args, sentence, warning_type="ineffective_option")
+
+
+def _print_setting_warning(args: argparse.Namespace, sentence: str, *, warning_type: str) -> None:
+    """Print a warning about an option or a variable on stderr, as JSON in the machine-readable modes."""
+    if _stderr_errors_as_json(args):
+        print(dumps_json({"warning": sentence, "warning_type": warning_type}), file=sys.stderr)
+    else:
+        print(ConsoleColors.warning(f"Warning: {sentence}."), file=sys.stderr)
+
+
+_RETRY_VARIABLES: tuple[tuple[str, str, str, type[int] | type[float]], ...] = (
+    ("--max-retries", "max_retries", "MAX_RETRIES", int),
+    ("--retry-base-delay", "retry_base_delay", "RETRY_BASE_DELAY", float),
+    ("--retry-max-delay", "retry_max_delay", "RETRY_MAX_DELAY", float),
+)
+"""Option, its dest, the variable that sets its default, and the type of the number."""
+
+
+def _warn_invalid_retry_variables(args: argparse.Namespace) -> None:
+    """Name each retry variable that is not a number. The parser uses the normal default instead of it."""
+    for option, _dest, variable, cast in _RETRY_VARIABLES:
+        value = os.environ.get(variable, "")
+        if (
+            value.strip()
+            and not _cli_option_specified(option)
+            and math.isnan(_safe_env_number(variable, math.nan, cast))
+        ):
+            _print_setting_warning(
+                args,
+                f"The environment variable {variable}={value} is not a valid number, so the default is used",
+                warning_type="invalid_environment_variable",
+            )
 
 
 def _dispatch_prevalidation_mode(
@@ -7930,12 +7959,8 @@ def _retry_values_from_environment(args: argparse.Namespace) -> str:
     """
     found = [
         f"{variable}={os.environ[variable]}"
-        for option, variable, value in (
-            ("--max-retries", "MAX_RETRIES", args.max_retries),
-            ("--retry-base-delay", "RETRY_BASE_DELAY", args.retry_base_delay),
-            ("--retry-max-delay", "RETRY_MAX_DELAY", args.retry_max_delay),
-        )
-        if _safe_env_number(variable, float("nan"), float) == value and not _cli_option_specified(option)
+        for option, dest, variable, cast in _RETRY_VARIABLES
+        if _safe_env_number(variable, math.nan, cast) == getattr(args, dest) and not _cli_option_specified(option)
     ]
     return f" From the environment: {', '.join(found)}" if found else ""
 
@@ -8035,6 +8060,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
 
     _validate_org_report_mode_scoped_cli_args(args, inferred_mode=inferred_mode)
 
+    _warn_invalid_retry_variables(args)
     # Propagate retry config via env vars so both the current process
     # (read by _effective_retry_config in resilience.py) and child
     # processes (ProcessPoolExecutor workers) pick up CLI overrides.

@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--org-report-keep-since` with a negative period**, such as `-1d`, deleted every org report snapshot that the retention rules can delete. It is now an error (exit 1).
 - **`--org-verbose` never changed the org report.** The help now says so, and the option gives a warning.
 - **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
+- **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
+- **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
 - **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
 - **`--profile-add` no longer shows the client secret while you type it** when Python cannot hide the text, e.g. when no terminal is available. It now stops and tells you to use `--profile-import`. This check existed before, but it never took effect.
 - **A JSON file that is not UTF-8 text, or that holds a very long number, now gives a clear error in every place that reads one.** Profile files, lock files, the config file check and `--push-to-notion` still ended in a traceback for some of these files.

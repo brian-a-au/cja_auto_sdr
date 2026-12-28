@@ -404,14 +404,15 @@ _SETS_VARIABLE = re.compile(
 )
 _VARIABLES_OF_OTHERS = {
     "GH_TOKEN": "the gh command",
+    "PYTHONHASHSEED": "Python",
     "PYTHONPATH": "Python",
     "UV_CACHE_DIR": "uv",
+    "VAR": "a placeholder in the table of shell syntax",
 }
 _INTERNAL_VARIABLES = {
     "CJA_AUTO_SDR_WATCH_TEST_MODE": "a switch for the tests",
     "PAGER": "a standard variable of the terminal",
     "TERM": "a standard variable of the terminal",
-    "TZ": "a standard variable of the system",
 }
 """Variables that the code reads and that the docs do not explain -> why."""
 

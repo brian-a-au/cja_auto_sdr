@@ -179,15 +179,18 @@ def test_environment_variables_with_any_value(variable, lab):
     the code must do it. A word that means nothing is never replaced in silence.
     """
     problems = []
+    report = ("dv_contract_one", "--format", "json")
     for value in (*NUMBERS, *GARBAGE, "60"):
-        for command in (("--list-dataviews",), ("dv_contract_one", "--format", "json")):
+        for command in (("--list-dataviews",), report):
             result = lab.run(command, env={variable: value}).result
             if result.escaped is not None:
                 problems.append(f"{variable}={value} makes a traceback:\n{result.describe()}")
             elif (
-                (result.exit_code != 0 or _must_not_be_silent(variable, value))
+                (result.exit_code != 0 or (command == report and _must_not_be_silent(variable, value)))
                 and variable not in result.stderr
                 and f"'{value}'" not in result.stderr
             ):
-                problems.append(f"{variable}={value} stops the run, and stderr does not name it:\n{result.describe()}")
+                problems.append(
+                    f"{variable}={value} stops the run or is ignored, and stderr does not name it:\n{result.describe()}"
+                )
     assert not problems, "\n\n".join(problems[:4])

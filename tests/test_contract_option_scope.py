@@ -72,6 +72,7 @@ def test_every_command_flag_is_known_as_a_command():
     """``active_command()`` and the check of two commands work only for flags in ``_COMMAND_FLAGS``."""
     modifiers = {
         "profile_overwrite": "it changes --profile-import and is rejected without it",
+        "inventory_only": "it changes what the SDR holds, and it has a command name of its own",
         "org_stats_only": "it changes --org-report and is rejected without it",
     }
     missing = set(COMMAND_DESTS) - option_scope._COMMAND_FLAGS - set(modifiers)

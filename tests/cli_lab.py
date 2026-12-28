@@ -503,7 +503,11 @@ class Lab:
         changed = self.changes(argv, self.run(other))
         for _ in range(2):
             if changed:
-                changed &= self.changes(argv, self.run(other))
+                # A difference that also comes back between two runs of the same command is chance.
+                again = self.changes(argv, self.run(argv))
+                if any(fact[0] == "order of stdout" for fact in again):
+                    changed = frozenset(fact for fact in changed if fact[0] != "order of stdout")
+                changed = (changed - again) & self.changes(argv, self.run(other))
         return changed
 
     def effect(self, argv: tuple[str, ...], extra: Iterable[str]) -> tuple[Outcome, frozenset]:
