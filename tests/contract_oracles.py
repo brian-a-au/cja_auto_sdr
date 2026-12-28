@@ -36,6 +36,7 @@ LEAKED_VALUE = re.compile(
 ANSI_CODE = re.compile(r"\x1b\[")
 TRACEBACK = "Traceback (most recent call last)"
 CUT_MARKS = ("..", "\u2026")
+EXCEL_CELL_LIMIT = 32767
 _LEAKED_CELL = {"nan", "NaN", "None", "none", "NaT", "nat", "<NA>", "<na>", "null", "undefined"}
 _VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
 _WINDOWS_NAMES = re.compile(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)")
@@ -216,6 +217,9 @@ def read_excel(path: Path) -> Document:
                     document.problems.append(f"{sheet.title}!{cell.coordinate} is a link made of data: {cell.value!r}")
                 if isinstance(cell.value, str):
                     document.cells.append(cell.value)
+                    if len(cell.value) == EXCEL_CELL_LIMIT and not any(mark in cell.value[-20:] for mark in CUT_MARKS):
+                        place = f"{sheet.title}!{cell.coordinate}"
+                        document.problems.append(f"{place} is cut at the limit of Excel without a sign of the cut")
             rows.append([cell.value for cell in row])
         document.data[sheet.title] = rows
         document.problems.extend(_percent_columns(sheet))

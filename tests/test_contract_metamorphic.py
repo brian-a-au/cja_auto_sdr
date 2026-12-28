@@ -32,6 +32,7 @@ from tests.contract_harness import (
     run_cli,
     subprocess_environment,
 )
+from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_oracles import MARKER, Markers, is_log, read_document, read_text, single_formats
 from tests.test_contract_outputs import _without_times
 
@@ -198,6 +199,33 @@ def test_a_quality_check_from_the_cache_equals_a_fresh_one(tmp_path):
         assert report.exists(), result.describe()
         issues.append(_without_times(report.read_text(encoding="utf-8")))
     assert issues[0] == issues[1] == issues[2], "The validation cache gives another result than a fresh check."
+
+
+# ---------------------------------------------------------------------------
+# Two ways to the same Notion page
+# ---------------------------------------------------------------------------
+
+
+def test_a_notion_page_from_a_json_file_equals_a_direct_one(tmp_path):
+    """``--push-to-notion`` builds the page from the JSON output, so each part of the page must be read from there.
+
+    The run has no inventories: their tables have the columns of the JSON output in a pushed page.
+    """
+    workspace = Workspace.create(tmp_path)
+    org = healthy_org()
+    pages = []
+    run_cli((DV_ID, "--format", "json", "--output", "sdr.json"), workspace, org=org)
+    for argv in ((DV_ID, "--format", "notion"), ("--push-to-notion", "sdr.json")):
+        notion = FakeNotion()
+        folder = f"out_{len(pages)}"
+        result = run_cli((*argv, "--output-dir", folder), workspace, org=org, env=NOTION_ENV, patches=[notion.patcher])
+        assert result.exit_code == 0, result.describe()
+        pages.append(Counter(line for cell in notion.cells() for line in _clean(cell)))
+    direct, pushed = pages
+    assert direct == pushed, (
+        "The page from the JSON file differs from the page of a direct run. Read the missing part in "
+        f"_push_to_notion_from_json.\nOnly direct: {direct - pushed}\nOnly from JSON: {pushed - direct}"
+    )
 
 
 # ---------------------------------------------------------------------------

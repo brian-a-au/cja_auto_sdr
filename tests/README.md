@@ -343,9 +343,9 @@ tests/
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
 | `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
-| `test_contract_parity.py` | 18 | All formats of a report show the same values, whole |
+| `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
 | `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
-| `test_contract_metamorphic.py` | 18 | Hash seed, row order, caches, filters and reversed diffs |
+| `test_contract_metamorphic.py` | 19 | Hash seed, row order, caches, filters and reversed diffs |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

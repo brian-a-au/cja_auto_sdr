@@ -75,6 +75,9 @@ class FakeNotion:
                 content = node.get("content")
                 if isinstance(content, str) and len(content) > MAX_TEXT:
                     yield f"{path}.content.length should be at most {MAX_TEXT}, it is {len(content)}"
+                if isinstance(content, str) and len(content) == MAX_TEXT and not content.endswith("\u2026"):
+                    # The real API accepts this. A text of exactly this length was cut, and nothing says so.
+                    yield f"{path}.content is cut at {MAX_TEXT} characters without a sign of the cut"
                 if node.get("type") == "table":
                     table = node["table"]
                     width = table["table_width"]
