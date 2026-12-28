@@ -141,14 +141,14 @@ def traceback_problems(result: CliResult) -> list[str]:
     """No exception may leave ``main()``, and none may be printed.
 
     The record of a logger can hold a traceback on purpose (``logger.exception``), so a
-    traceback right after a log record is allowed.
+    traceback after a log record of the level ERROR is allowed.
     """
     if result.escaped is not None:
         return [f"{type(result.escaped).__name__} left main(): {result.escaped}"]
     for text in (result.stdout, result.stderr):
         before, found, _ = text.partition(TRACEBACK)
-        previous = before.rstrip("\n").rpartition("\n")[2]
-        if found and not (TEXT_LOG_RECORD.match(previous) or previous.startswith('{"timestamp"')):
+        records = [line for line in before.splitlines()[-40:] if TEXT_LOG_RECORD.match(line)]
+        if found and not (records and re.search(r"(ERROR|CRITICAL) - ", records[-1])):
             return ["a Python traceback is on the terminal"]
     return []
 

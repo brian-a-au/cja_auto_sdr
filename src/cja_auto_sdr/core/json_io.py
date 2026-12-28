@@ -219,20 +219,21 @@ def _write_direct_text_compatible(
 ) -> None:
     """Write directly to preserve inode-backed overwrite semantics.
 
-    ``open(path, "w")`` empties the file first. When the write then fails, e.g. on a full
-    disk, the previous content is put back, so that the user keeps the old file.
+    ``open(path, "w")`` empties the file first, so a full disk would destroy the old content.
+    A trial copy next to the file fails before the old content is touched.
     """
-    previous = path.read_bytes() if os.path.isfile(path) else None
-    try:
-        with open(path, "w", encoding=encoding, newline=newline) as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-    except OSError:
-        if previous is not None:
-            with contextlib.suppress(OSError):
-                path.write_bytes(previous)
-        raise
+    folder = path.resolve().parent
+    if os.path.isfile(path) and _directory_supports_atomic_replace(folder):
+        trial_path = _compatible_tmp_path(folder)
+        try:
+            _stage_text_write(trial_path, content, encoding=encoding, newline=newline)
+        finally:
+            _cleanup_tmp_path(trial_path)
+
+    with open(path, "w", encoding=encoding, newline=newline) as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
 
     if file_mode is not None:
         os.chmod(path, file_mode)

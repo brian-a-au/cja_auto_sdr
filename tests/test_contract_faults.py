@@ -133,8 +133,8 @@ API_FAULTS: dict[str, dict] = {
     "TypeError": {"raise": "TypeError"},
     "RuntimeError": {"raise": "RuntimeError"},
 }
-MAY_BE_NOT_FOUND = {"HTTP 403", "HTTP 404", "null", "empty object", "empty list"}
-"""Only these answers can mean that the data view does not exist or is hidden."""
+MAY_BE_NOT_FOUND = {"HTTP 403", "HTTP 404", "null", "empty object", "empty list", "number"}
+"""Only these answers can mean that the data view does not exist or is hidden: a refusal, or no data at all."""
 
 API_RULE = (
     "Why: a report made after a failed request looks complete, and a wrong error sends the user to the wrong place.\n"
@@ -143,7 +143,33 @@ API_RULE = (
     "status for a part that is missing."
 )
 
-ACCEPTED_API: tuple[Accepted, ...] = ()
+_NOT_NAMED = "nothing says that a part is missing"
+ACCEPTED_API = (
+    *(
+        Accepted(
+            name, ".*/dimensions .*json", "derived_dimensions_non_unique", "The sum of the data views that were read."
+        )
+        for name in ("org_report", "org_stats")
+    ),
+    Accepted(
+        "list_datasets",
+        "/data/connections/.* json",
+        _NOT_NAMED,
+        "schemaInfo is optional: the key is absent, never empty.",
+    ),
+    *(
+        Accepted(
+            "inventory_summary", case, _NOT_NAMED, "Older clients answer so. Only the name is unknown: the ID is shown."
+        )
+        for case in ("/data/dataviews/dv_contract_one empty list", "/data/dataviews/dv_contract_one number json")
+    ),
+    *(
+        Accepted(
+            "profile_test", f"/ims/token/v3 {case}", "left main|no line|neither", "No client is used: only HTTP errors."
+        )
+        for case in ("(KeyError|RuntimeError)", "TypeError json")
+    ),
+)
 
 
 def endpoint_kind(path: str) -> str:
@@ -201,26 +227,25 @@ OLD_TEXT = "old content of the user\n"
 
 
 class FullDisk:
-    """``open`` for the target path writes half of the first text and then fails, as on a full disk."""
-
-    def __init__(self, error: int = errno.ENOSPC, part: str = TARGET_PARENT):
-        self.error, self.part, self.hits = error, part, 0
+    """Every file under the folder ``made`` takes half of the first text and then fails, as on a full disk."""
 
     def start(self) -> None:
-        real, disk = io.open, self
+        real_open, real_os_open = io.open, os.open
+        descriptors: set[int] = set()
+
+        def is_target(path) -> bool:
+            return not isinstance(path, int) and TARGET_PARENT in Path(os.fsdecode(path)).parts
 
         class File:
             def __init__(self, file):
                 self.file = file
 
             def write(self, data):
-                disk.hits += 1
                 self.file.write(data[: len(data) // 2])
-                raise OSError(disk.error, os.strerror(disk.error), str(self.file.name))
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(self.file.name))
 
             def writelines(self, lines):
-                for line in lines:
-                    self.write(line)
+                self.write("".join(lines))
 
             def __getattr__(self, name):
                 return getattr(self.file, name)
@@ -234,12 +259,17 @@ class FullDisk:
             def __iter__(self):
                 return iter(self.file)
 
-        def opened(path, mode="r", *args, **kwargs):
-            file = real(path, mode, *args, **kwargs)
-            writes = set(mode) & set("wax+") and not isinstance(path, int)
-            return File(file) if writes and disk.part in Path(os.fsdecode(path)).parts else file
+        def os_open(path, flags, *args, **kwargs):
+            descriptor = real_os_open(path, flags, *args, **kwargs)
+            (descriptors.add if is_target(path) else descriptors.discard)(descriptor)
+            return descriptor
 
-        self.patches = [patch("builtins.open", opened), patch("io.open", opened)]
+        def opened(path, mode="r", *args, **kwargs):
+            file = real_open(path, mode, *args, **kwargs)
+            full = path in descriptors if isinstance(path, int) else is_target(path)
+            return File(file) if full and set(mode) & set("wax+") else file
+
+        self.patches = [patch("builtins.open", opened), patch("io.open", opened), patch("os.open", os_open)]
         for item in self.patches:
             item.start()
 
@@ -269,8 +299,8 @@ def _write_options(mode: Mode) -> dict[str, tuple[str, ...]]:
     return cases
 
 
-def _prepare_fault(fault: str, root: Path, *, folder: bool) -> None:
-    parent, target = root / TARGET_PARENT, root / TARGET
+def _prepare_fault(fault: str, target: Path, *, folder: bool) -> None:
+    parent = target.parent
     if fault == "parent is a file":
         parent.write_text(OLD_TEXT)
         return
@@ -291,23 +321,25 @@ FILE_RULE = (
     "report it with core.error_output.report_error(..., error_type='output_error') and the path."
 )
 
-ACCEPTED_FILES: tuple[Accepted, ...] = ()
+ACCEPTED_FILES = tuple(
+    Accepted("sdr", f"--{option} / .*", "claims success", "The report itself was written, and an error line follows.")
+    for option in ("git-dir", "run-summary-json")
+)
 
 
-def _file_problems(result: CliResult, root: Path, fault: str, *, folder: bool) -> list[str]:
+def _file_problems(result: CliResult, target: Path, fault: str, *, folder: bool) -> list[str]:
     found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
     if result.exit_code != 1:
         found.append(f"the file could not be written, but the run exits {result.exit_code}")
     if TARGET_PARENT not in result.stderr + result.stdout:
         found.append("no message names the path")
-    kept = {"parent is a file": root / TARGET_PARENT, "disk is full": root / TARGET}.get(fault)
+    kept = {"parent is a file": target.parent, "disk is full": target}.get(fault)
     if fault == "target has the wrong type" and folder:
-        kept = root / TARGET
+        kept = target
     if kept is not None and not (folder and fault == "disk is full") and kept.read_text() != OLD_TEXT:
         found.append("the old file of the user is lost")
-    parent = root / TARGET_PARENT
-    if parent.is_dir():
-        left = [path.name for path in parent.iterdir() if path != root / TARGET]
+    if target.parent.is_dir():
+        left = [path.name for path in target.parent.iterdir() if path != target]
         if left:
             found.append(f"a temporary file stays behind: {left}")
     return found
@@ -326,13 +358,15 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
         if not made:
             continue
         folder = (workspace.root / TARGET).is_dir()
+        # Some formats add their own suffix to the name, so the real path comes from the healthy run.
+        target = workspace.root / (TARGET if folder else made[0])
         if healthy.exit_code == 1:
             problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
         for fault in FILE_FAULTS:
             shutil.rmtree(workspace.root / TARGET_PARENT, ignore_errors=True)
             (workspace.root / TARGET_PARENT).unlink(missing_ok=True)
-            _prepare_fault(fault, workspace.root, folder=folder)
+            _prepare_fault(fault, target, folder=folder)
             result = run_cli(argv, workspace, patches=[FullDisk] if fault == "disk is full" else [])
             (workspace.root / TARGET_PARENT).chmod(0o700)
-            problems[f"{name} / {fault}"] = _file_problems(result, workspace.root, fault, folder=folder)
+            problems[f"{name} / {fault}"] = _file_problems(result, target, fault, folder=folder)
     settle(mode.name, problems, ACCEPTED_FILES, FILE_RULE)

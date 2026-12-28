@@ -126,6 +126,7 @@ from cja_auto_sdr.core.discovery_exceptions import (
 from cja_auto_sdr.core.discovery_exceptions import (
     is_dataview_lookup_not_found_error as _is_inaccessible_dataview_lookup_error_core,
 )
+from cja_auto_sdr.core.discovery_exceptions import is_service_failure_payload, payload_error_text
 from cja_auto_sdr.core.discovery_exceptions import (
     iter_error_chain_nodes as _iter_error_chain_nodes_core,
 )
@@ -4566,8 +4567,9 @@ def process_single_dataview(
             logger.info("EXECUTION SUMMARY")
             logger.info("=" * BANNER_WIDTH)
             logger.info(f"Data View: {dv_name} ({data_view_id})")
-            logger.info(f"Metrics: {len(metrics)}")
-            logger.info(f"Dimensions: {len(dimensions)}")
+            unread = {name for name, status in fetch_statuses.items() if getattr(status, "status", None) == "failed"}
+            logger.info(f"Metrics: {'N/A' if 'metrics' in unread else len(metrics)}")
+            logger.info(f"Dimensions: {'N/A' if 'dimensions' in unread else len(dimensions)}")
             logger.info(f"Data Quality Validation: {validation_status.title()}")
             if validation_status == "completed":
                 logger.info(f"Data Quality Issues: {len(dq_issues)}")
@@ -4923,7 +4925,10 @@ def run_dry_run(
             continue
 
         if dv_info is None:
-            print(f"  ✗ {dv_id}: Not found or no access")
+            if is_service_failure_payload(raw_dv_info):
+                print(f"  ✗ {dv_id}: Could not be read: {payload_error_text(raw_dv_info)}")
+            else:
+                print(f"  ✗ {dv_id}: Not found or no access")
             print(f"      Lookup validation failed: {lookup_failure_reason}")
             logger.debug(
                 "Dry-run rejected lookup payload for %s: reason=%s raw_type=%s",
