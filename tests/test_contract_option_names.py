@@ -29,7 +29,7 @@ SET_BY_THE_CODE: dict[str, str] = {
 """Attributes of ``args`` that are not options -> the place that sets them."""
 
 RAW_ARGUMENTS: dict[str, str] = {
-    "__main__.py:main": "the fast path runs before argparse is loaded",
+    "__main__.py:_run": "the fast path runs before argparse is loaded",
     "cli/agent_output.py:_cli_option_specified": "the lookup that knows abbreviations of long names",
     "cli/execution.py:prepare_sdr_execution_context": "the order of the inventory options is not in the parsed result",
     "cli/option_resolution.py:explicit_long_option_dests": "a lookup that knows abbreviations of long names",

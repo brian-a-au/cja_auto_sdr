@@ -176,6 +176,9 @@ tests/
 ├── test_contract_parity.py          # All formats of a report show the same values, whole
 ├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
 ├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
+├── contract_run_oracles.py          # Rules about streams, exit codes and failures (used by test_contract_*.py)
+├── test_contract_faults.py          # Every mode with API, file system and input file faults, and its streams
+├── test_contract_faults_e2e.py      # Faults that need real processes: workers, pipes, signals
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -380,6 +383,8 @@ tests/
 | `test_contract_option_names.py` | 0 | The code reads only options that the parser has |
 | `test_contract_option_scope.py` | 0 | The table of commands and options is complete, and two commands never run as one |
 | `test_contract_option_values.py` | 0 | No value of an option or a variable makes a traceback or is ignored in silence |
+| `test_contract_faults.py` | 215 | Every mode with API, file system and input file faults, and its streams |
+| `test_contract_faults_e2e.py` | 19 | Faults that need real processes: workers, pipes, signals |
 | `test_contract_locks.py` | 0 | Org lock promises for every backend, leftover file and failing OS call |
 | `test_contract_persisted_files.py` | 0 | Every stored JSON file when it is damaged, cut, or written by two runs |
 | `test_contract_cache_keys.py` | 0 | Every cache gives the same result as a run with no cache |

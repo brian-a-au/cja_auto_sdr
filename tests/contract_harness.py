@@ -20,9 +20,11 @@ only for output of worker processes, for hash seeds and for signals.
 
 from __future__ import annotations
 
+import builtins
 import copy
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -68,7 +70,7 @@ class FakeOrg:
     segments: list[dict[str, Any]] = field(default_factory=list)
     connections: list[dict[str, Any]] = field(default_factory=list)
     failures: dict[str, dict[str, Any]] = field(default_factory=dict)
-    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}`` or ``{"raise": "ConnectionError"}``."""
+    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}``, ``{"raise": "ConnectionError"}`` or ``{"delay": 5}``."""
     not_in_listing: list[str] = field(default_factory=list)
     """Fields that the list of data views leaves out. A request for one data view still returns them."""
 
@@ -346,6 +348,19 @@ def empty_org() -> FakeOrg:
 # ---------------------------------------------------------------------------
 
 
+def exception_type(name: str) -> type[BaseException]:
+    """The exception class for a name in ``FakeOrg.failures``: one of ``requests``, else a built-in one.
+
+    A client does not raise only ``requests`` errors. The real ``cjapy`` raises ``KeyError``
+    or ``TypeError`` for an answer that it did not expect.
+    """
+    return getattr(requests.exceptions, name, None) or getattr(builtins, name)
+
+
+DELAY_MARKER_VARIABLE = "CJA_CONTRACT_DELAY_MARKER"
+"""A file with this path is made when a slow request starts, so that a test can wait for it."""
+
+
 class UnroutedRequestError(AssertionError):
     """The CLI asked for a URL that the fake API does not know."""
 
@@ -415,9 +430,13 @@ class FakeAdobe:
             self.requests.append((method.upper(), path))
         for pattern, answer in self.org.failures.items():
             if re.search(pattern, path):
+                if "delay" in answer:
+                    if marker := os.environ.get(DELAY_MARKER_VARIABLE):
+                        Path(marker).touch()
+                    threading.Event().wait(answer["delay"])
+                    break
                 if error := answer.get("raise"):
-                    text = answer.get("text", f"contract test: {error}")
-                    raise getattr(requests.exceptions, error)(text)
+                    raise exception_type(error)(answer.get("text", f"contract test: {error}"))
                 return self._response(url, int(answer["status"]), answer.get("body"))
         return self._response(url, *self._route(path, params or {}))
 
@@ -705,6 +724,7 @@ def run_cli(
 
     # The first expansion can run the CLI itself, so it comes before the state is saved.
     arguments = tuple(workspace.expand(argv))
+    generator._data_view_cache.clear()  # A new process starts with an empty cache.
     before = _snapshot_tree(workspace.root)
     fake = FakeAdobe(org if org is not None else healthy_org())
     out, err = io.StringIO(), io.StringIO()
@@ -716,6 +736,8 @@ def run_cli(
         response = fake.request("POST", sign_in.IMS_SIGN_IN_URL)
         return response.status_code, response.json()
 
+    loggers = [item for item in logging.root.manager.loggerDict.values() if isinstance(item, logging.Logger)]
+    handlers = {logger: list(logger.handlers) for logger in loggers}
     os.chdir(workspace.root)
     extra = [factory() for factory in patches]
     try:
@@ -723,6 +745,7 @@ def run_cli(
             patch.dict(os.environ, _environment(workspace, env), clear=True),
             patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
             patch.object(sys, "stdin", io.StringIO("")),
+            patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
             patch.object(sign_in, "post_token_request", _token),
             fake.installed(),
@@ -744,6 +767,10 @@ def run_cli(
                     item.stop()
     finally:
         os.chdir(old_cwd)
+        # A handler that this run added holds its streams, and the next run must not write there.
+        for logger in logging.root.manager.loggerDict.values():
+            if isinstance(logger, logging.Logger):
+                logger.handlers[:] = handlers.get(logger, [])
     after = _snapshot_tree(workspace.root)
     written = {name: workspace.root / name for name, state in after.items() if before.get(name) != state}
     used = fake.credentials()

@@ -26,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
 - **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
 - **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
+- **Ctrl+C, SIGTERM and a closed pipe no longer end in a Python traceback:** Ctrl+C now prints `Interrupted.` and exits 130, as the documentation says. SIGTERM exits 143, and the worker processes of a batch run stop too. Before, they stayed alive. A command whose reader closes the pipe early, for example `cja_auto_sdr --exit-codes | head -1`, stops without a message.
+- **More failures now follow the documented JSON error line:** with `--format json`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. `--stats` now also writes the reason of each failed row to stderr.
+- **A service failure is no longer reported as `not_found`:** when Adobe answered a data view lookup with HTTP 401, 429 or 500, or with a page that is not JSON, the discovery commands said that the data view does not exist. The error type is now `connectivity_error`. Diff, snapshot and inventory summary runs accepted such a page as a data view with the name `Unknown`. They now fail.
+- **An org report whose data view list cannot be read now says so:** before, it said that no data views matched the criteria.
+- **A dry run no longer shows a component count of 0 when the components could not be read:** it now shows `N/A` and a warning, and it no longer says that all validations passed. The summary of an `--inventory-only` run shows `N/A` in the same case.
+- **A full disk no longer destroys the old output file:** the tool now makes sure that the new content fits before it overwrites a file. The error message names the file.
+- **`--prune-snapshots` with an `--output` file in a folder that cannot be written no longer deletes snapshots:** it now checks the folder first and exits 1.
+- **`--prune-snapshots` no longer stops with a traceback** when the folder holds a snapshot file whose data view ID is not a text. It skips that file.
+- **`--profile-import` for a profile that already exists now writes its message to stderr.**
+- **Progress bars no longer appear in logs:** they are shown only when the stream is a terminal.
 - **Names in Markdown reports are escaped everywhere:** a name with a `<`, a link or a backtick could change the page, for example in the headings of a diff report, in the pull request comment and in the GitHub step summary. Such a name is now shown as it is.
 - **Data quality issues name each item:** items without a name were listed as `nan`. They are now listed with their ID.
 - **A large Notion page is sent in smaller requests,** because Notion refuses a request that is too large.

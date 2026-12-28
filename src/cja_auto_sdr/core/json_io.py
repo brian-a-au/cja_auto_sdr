@@ -11,10 +11,12 @@ import stat
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, TypeAlias, TypeGuard
+from typing import IO, TYPE_CHECKING, Any, ParamSpec, TypeAlias, TypeGuard
 
 if TYPE_CHECKING:
     import pandas as pd
+
+_P = ParamSpec("_P")
 
 _DIRECTORY_FSYNC_BEST_EFFORT_ERRNOS = {
     errno.EACCES,
@@ -173,6 +175,32 @@ def _dumps_json_text(
     return text + "\n" if trailing_newline else text
 
 
+def name_the_target(exc: OSError, target: str | Path) -> None:
+    """Put the path of *target* into *exc* when it names no file, or only a temporary one.
+
+    A full disk raises ``OSError`` without a file name, and an error about a temporary file
+    names a path that the user does not know. An error without a number shows only its own
+    text, so a file name would hide that text.
+    """
+    if exc.errno is not None and (exc.filename is None or str(exc.filename).endswith(".tmp")):
+        exc.filename = str(target)
+
+
+def _errors_name_the_target(writer: Callable[_P, Path]) -> Callable[_P, Path]:
+    """Apply ``name_the_target`` to the errors of *writer*, whose first argument is the target."""
+
+    @functools.wraps(writer)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Path:
+        try:
+            return writer(*args, **kwargs)
+        except OSError as exc:
+            name_the_target(exc, str(args[0] if args else kwargs["path"]))
+            raise
+
+    return wrapper
+
+
+@_errors_name_the_target
 def write_json_atomic(
     path: str | Path,
     payload: object,
@@ -283,7 +311,19 @@ def _write_direct_text_compatible(
     file_mode: int | None = None,
     newline: str | None = None,
 ) -> None:
-    """Write directly to preserve inode-backed overwrite semantics."""
+    """Write directly to preserve inode-backed overwrite semantics.
+
+    ``open(path, "w")`` empties the file first, so a full disk would destroy the old content.
+    A trial copy next to the file fails before the old content is touched.
+    """
+    folder = path.resolve().parent
+    if os.path.isfile(path) and _directory_supports_atomic_replace(folder):
+        trial_path = _compatible_tmp_path(folder)
+        try:
+            _stage_text_write(trial_path, content, encoding=encoding, newline=newline)
+        finally:
+            _cleanup_tmp_path(trial_path)
+
     # cja-rule: allow CJA002 this is a shared writer
     with open(path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
@@ -379,6 +419,7 @@ def _write_new_atomic_compatible(
     return target_path
 
 
+@_errors_name_the_target
 def write_json_atomic_compatible(
     path: str | Path,
     payload: object,
@@ -440,6 +481,7 @@ def write_json_atomic_compatible(
     )
 
 
+@_errors_name_the_target
 def write_text_atomic_compatible(
     path: str | Path,
     content: str,

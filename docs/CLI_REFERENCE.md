@@ -1659,6 +1659,7 @@ Throughput: 9.7 data views per minute
 | 2 | Policy threshold exceeded or invalid command-line usage (diff changes found, quality gate failed, or org governance threshold exceeded) |
 | 3 | Diff warning threshold exceeded (`--warn-threshold`) |
 | 130 | Interrupted by SIGINT (for example, Ctrl+C) |
+| 143 | Stopped by SIGTERM (for example, by a scheduler) |
 
 > **Note:**
 > - Exit code 2 is intentionally used for CI policy failures that are not runtime crashes.

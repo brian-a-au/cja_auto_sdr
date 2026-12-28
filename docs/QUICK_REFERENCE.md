@@ -680,6 +680,7 @@ See [CONFIGURATION.md](CONFIGURATION.md) for detailed setup of `config.json` and
 | 2 | Policy threshold exceeded or invalid command-line usage (diff changes found, `--fail-on-quality`, or `--fail-on-threshold`) |
 | 3 | Diff warning threshold exceeded (`--warn-threshold`) |
 | 130 | Interrupted by SIGINT (for example, Ctrl+C) |
+| 143 | Stopped by SIGTERM (for example, by a scheduler) |
 
 > **CI/CD Tip:** Use exit code 2 gates with `--fail-on-quality` and/or `--fail-on-threshold`.
 > If processing fails, exit code `1` takes precedence over policy exit code `2`.
