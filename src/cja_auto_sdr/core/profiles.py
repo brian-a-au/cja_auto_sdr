@@ -47,6 +47,7 @@ from cja_auto_sdr.core.credentials import (
     credential_file_problem,
     file_unreadable_message,
     filter_credentials,
+    missing_standard_fields,
     normalize_credential_field,
     read_config_credentials_quietly,
 )
@@ -828,6 +829,10 @@ def import_profile_non_interactive(profile_name: str, source_file: str | Path, o
         strict=True,
         source=f"profile import ({source_file})",
     )
+    if "scopes" in missing_standard_fields(credentials):
+        # validate_credentials() only warns about it, but no command can use a profile without scopes.
+        is_usable = False
+        issues = [*issues, "Missing required field: 'scopes'"]
     if not is_usable:
         generator._print_error_list_to_stderr("Error: Imported credentials failed validation:", issues)
         return False

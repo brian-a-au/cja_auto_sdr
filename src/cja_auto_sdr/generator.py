@@ -2790,6 +2790,7 @@ from cja_auto_sdr.core.logging import (
     JSONFormatter,
     _collect_dependency_versions,
     flush_logging_handlers,
+    redact_text,
     setup_logging,
     with_log_context,
 )
@@ -3248,14 +3249,14 @@ def process_inventory_summary(
     except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
         report_error(f"Failed to fetch data view: {e}", error_type="connectivity_error", cause=e)
         _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
-        return {"error": str(e)}
+        return {"error": redact_text(str(e))}
     except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
         if isinstance(e, SystemError):
             raise
         report_error(f"Failed to fetch data view (unexpected): {e}", error_type="connectivity_error", cause=e)
         _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
         logger.debug("Unexpected error fetching data view", exc_info=True)
-        return {"error": str(e)}
+        return {"error": redact_text(str(e))}
 
     lookup_assessment = _assess_dataview_lookup_payload(raw_lookup, expected_data_view_id=data_view_id)
     tolerated_legacy_lookup = (
@@ -3268,7 +3269,9 @@ def process_inventory_summary(
     if not lookup_assessment.is_valid and not tolerated_legacy_lookup and not tolerated_legacy_non_mapping:
         detail = ""
         if isinstance(raw_lookup, dict):
-            detail = str(raw_lookup.get("message") or raw_lookup.get("error") or raw_lookup.get("statusCode") or "")
+            detail = redact_text(
+                str(raw_lookup.get("message") or raw_lookup.get("error") or raw_lookup.get("statusCode") or "")
+            )
         error_message = (
             f"Data view lookup returned {lookup_assessment.kind.value} payload "
             f"({lookup_assessment.reason}): {detail}".rstrip(": ")
@@ -4764,7 +4767,7 @@ def run_dry_run(
 
     def _dry_run_error_text(error: Exception) -> str:
         """Return a stable non-empty error string for user-facing dry-run output."""
-        text = str(error).strip()
+        text = redact_text(str(error).strip())
         return text or error.__class__.__name__
 
     def _fail_dry_run_api_connection(error: Exception) -> bool:

@@ -65,6 +65,7 @@ from cja_auto_sdr.core.discovery_payloads import (
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
 from cja_auto_sdr.core.exceptions import APIError
 from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.logging import redact_text
 
 if TYPE_CHECKING:
     import cjapy
@@ -426,6 +427,7 @@ def _emit_discovery_error(
     human_to_stderr: bool = False,
 ) -> None:
     """Emit discovery/inspection errors in machine or human-readable form."""
+    message = redact_text(message)
     if is_machine_readable:
         payload: dict[str, Any] = {"error": message, "error_type": error_type}
         if additional_fields:

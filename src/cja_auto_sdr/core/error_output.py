@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, ParamSpec, TextIO, TypeVar
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import api_connection_hint
 from cja_auto_sdr.core.json_io import dumps_json
-from cja_auto_sdr.core.logging import JSONFormatter
+from cja_auto_sdr.core.logging import JSONFormatter, redact_text
 
 if TYPE_CHECKING:
     from cja_auto_sdr.pipeline.models import ProcessingResult
@@ -126,6 +126,7 @@ def report_error(
             discard_stdout()
             # cja-rule: allow CJA018 only the main process prints, and there is no reader to report to
             raise SystemExit(1) from None
+    message = redact_text(message)  # The text of an exception can hold a secret or a token.
     if errors_as_json():
         payload: dict[str, Any] = {"error": message, "error_type": error_type, **fields}
         hint = api_connection_hint(cause) if cause is not None else None
@@ -149,7 +150,7 @@ def report_failed_result(
     result: ProcessingResult, *, label: str = "FAILED", with_id: bool = False, file: TextIO | None = None
 ) -> None:
     """Report the failure of one data view in SDR mode. *result* is a ``ProcessingResult``."""
-    message = str(result.error_message)
+    message = redact_text(str(result.error_message))
     if errors_as_json() and file not in (None, sys.stderr):
         # The progress text for people goes to this stream, so it also needs the outcome.
         print(ConsoleColors.error(f"{label}: {message}"), file=file)

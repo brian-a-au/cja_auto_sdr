@@ -16,6 +16,7 @@ from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.discovery_exceptions import payload_error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.logging import redact_text
 
 __all__ = [
     "_build_inspection_name_resolution_logger",
@@ -361,7 +362,7 @@ def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
         "metrics": 0,
         "dimensions": 0,
         "total_components": 0,
-        "description": f"Error: {error!s}",
+        "description": f"Error: {redact_text(str(error))}",
     }
 
 

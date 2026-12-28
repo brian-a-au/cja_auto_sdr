@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections.abc import Iterable, Mapping
@@ -704,7 +705,8 @@ def coerce_snapshot_int(value: object) -> int | None:
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        return int(value)
+        # int() raises for NaN and infinity, which Python writes to JSON as they are.
+        return int(value) if math.isfinite(value) else None
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
@@ -721,7 +723,10 @@ def coerce_snapshot_float(value: object) -> float | None:
     if isinstance(value, bool):
         return float(value)
     if isinstance(value, int | float):
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError:
+            return None
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
