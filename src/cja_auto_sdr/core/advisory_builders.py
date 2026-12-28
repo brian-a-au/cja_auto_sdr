@@ -43,10 +43,10 @@ def _make_summary_block(findings: list[AdvisoryFinding]) -> dict[str, Any]:
 def _top_nonzero_drift_scores(drift_scores: dict[str, float], *, limit: int = 10) -> list[dict[str, Any]]:
     """Return the highest non-zero drift scores in stable order."""
     ranked = sorted(
-        ({"data_view_id": data_view_id, "score": score} for data_view_id, score in drift_scores.items() if score > 0),
-        key=lambda entry: (-entry["score"], entry["data_view_id"]),
+        (item for item in drift_scores.items() if item[1] > 0),
+        key=lambda item: (-item[1], item[0]),
     )
-    return ranked[:limit]
+    return [{"data_view_id": data_view_id, "score": score} for data_view_id, score in ranked[:limit]]
 
 
 def build_org_report_advisories(

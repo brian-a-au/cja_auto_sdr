@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.git import (
     generate_git_commit_message,
@@ -53,19 +55,31 @@ __all__ = [
 ]
 
 
-from cja_auto_sdr.core.lazy import make_getattr
+if TYPE_CHECKING:
+    from cja_auto_sdr.diff.writers import (
+        write_diff_console_output,
+        write_diff_csv_output,
+        write_diff_excel_output,
+        write_diff_html_output,
+        write_diff_json_output,
+        write_diff_markdown_output,
+        write_diff_output,
+        write_diff_pr_comment_output,
+    )
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(
-    __name__,
-    [
-        "write_diff_console_output",
-        "write_diff_csv_output",
-        "write_diff_excel_output",
-        "write_diff_html_output",
-        "write_diff_json_output",
-        "write_diff_markdown_output",
-        "write_diff_output",
-        "write_diff_pr_comment_output",
-    ],
-    target_module="cja_auto_sdr.diff.writers",
-)
+    __getattr__ = make_getattr(
+        __name__,
+        [
+            "write_diff_console_output",
+            "write_diff_csv_output",
+            "write_diff_excel_output",
+            "write_diff_html_output",
+            "write_diff_json_output",
+            "write_diff_markdown_output",
+            "write_diff_output",
+            "write_diff_pr_comment_output",
+        ],
+        target_module="cja_auto_sdr.diff.writers",
+    )

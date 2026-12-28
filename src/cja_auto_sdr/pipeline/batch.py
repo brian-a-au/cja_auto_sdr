@@ -7,21 +7,32 @@ from __future__ import annotations
 import sys
 import time
 import uuid
+from concurrent.futures import Future
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
 from cja_auto_sdr.core.error_output import errors_as_json, report_failed_result
+from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
 from cja_auto_sdr.pipeline.models import BatchConfig
 
 __all__ = ["BatchProcessor"]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.pipeline.models import ProcessingResult
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 class BatchProcessor:
@@ -71,7 +82,6 @@ class BatchProcessor:
         batch_config: BatchConfig | None = None,
         log_to_stderr: bool = False,
     ):
-        generator = _generator_module()
 
         if batch_config is None:
             batch_config = BatchConfig(
@@ -178,7 +188,6 @@ class BatchProcessor:
 
     def process_batch(self, data_view_ids: list[str]) -> dict[str, Any]:
         """Process multiple data views in parallel."""
-        generator = _generator_module()
 
         self.logger.info("=" * generator.BANNER_WIDTH)
         self.logger.info("[%s] BATCH PROCESSING START", self.batch_id)
@@ -191,7 +200,7 @@ class BatchProcessor:
         self.logger.info("=" * generator.BANNER_WIDTH)
 
         batch_start_time = time.monotonic()
-        results = {"successful": [], "failed": [], "total": len(data_view_ids), "total_duration": 0}
+        results: dict[str, Any] = {"successful": [], "failed": [], "total": len(data_view_ids), "total_duration": 0}
 
         worker_args = [
             generator.WorkerArgs(
@@ -247,7 +256,7 @@ class BatchProcessor:
                     bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",
                     disable=self.quiet or None,  # None: no bar when the stream is not a terminal
                 ) as pbar:
-                    handled: set = set()
+                    handled: set[Future[ProcessingResult]] = set()
                     stop_warned: list[bool] = []
 
                     def _warn_stop(message: str) -> None:
@@ -256,7 +265,7 @@ class BatchProcessor:
                             stop_warned.append(True)
                             self.logger.warning(message, self.batch_id)
 
-                    def _record(future) -> bool:
+                    def _record(future: Future[ProcessingResult]) -> bool:
                         """Record one finished future; return True when the batch should stop."""
                         handled.add(future)
                         dv_id = future_to_dv[future]
@@ -357,7 +366,6 @@ class BatchProcessor:
 
     def print_summary(self, results: dict[str, Any]) -> None:
         """Print detailed batch processing summary with color-coded output."""
-        generator = _generator_module()
 
         total = results["total"]
         successful_count = len(results["successful"])

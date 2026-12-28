@@ -17,15 +17,26 @@ import sys
 import textwrap
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, NoReturn, Protocol, TypeAlias, TypeVar, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Literal,
+    NoReturn,
+    Protocol,
+    TextIO,
+    TypeAlias,
+    TypeVar,
+    overload,
+    runtime_checkable,
+)
 
 import cjapy
 import pandas as pd
@@ -67,6 +78,7 @@ from cja_auto_sdr.cli.standalone_policy import (
     StandalonePrevalidationPolicy,
     standalone_prevalidation_policy,
 )
+from cja_auto_sdr.core import profiles as _profiles
 from cja_auto_sdr.core.colors import (
     ConsoleColors,
     _format_error_msg,
@@ -157,6 +169,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_error_summary,
     api_connection_hint,
 )
+from cja_auto_sdr.core.frames import frame_records
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.locks.manager import normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.core.version import __version__
@@ -675,7 +688,7 @@ def _resolve_command_output_format(
     supported_formats: Mapping[str, str],
     fallback_format: str,
     warning_scope: str,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
     output_to_stdout: bool = False,
     stdout_fallback_format: str | None = None,
     stdout_allowed_formats: Collection[str] | None = None,
@@ -915,7 +928,7 @@ def _print_api_hint(
     exc: Exception,
     *,
     indent: str = "  ",
-    file=None,
+    file: TextIO | None = None,
     enabled: bool = True,
     context: str | None = None,
 ) -> None:
@@ -970,7 +983,7 @@ def _collect_data_quality_results(
             f"Data quality checker returned non-DataFrame payload ({type(data_quality_df).__name__})",
         )
 
-    dq_issues = data_quality_df.to_dict(orient="records") if dq_checker.issues else []
+    dq_issues = frame_records(data_quality_df) if dq_checker.issues else []
     severity_counts = count_quality_issues_by_severity(dq_issues)
     return data_quality_df, dq_issues, severity_counts
 
@@ -1428,7 +1441,8 @@ def _metadata_dataframe_to_dict(metadata_df: pd.DataFrame) -> dict[str, Any]:
     """Convert metadata DataFrame into embedded metadata dict form."""
     if metadata_df.empty:
         return {}
-    return metadata_df.set_index(metadata_df.columns[0])[metadata_df.columns[1]].to_dict()
+    values = metadata_df.set_index(metadata_df.columns[0])[metadata_df.columns[1]].to_dict()
+    return {str(name): value for name, value in values.items()}
 
 
 T = TypeVar("T")
@@ -1559,7 +1573,7 @@ def _normalize_exit_code(code: Any) -> int:
     return 1
 
 
-def _infer_run_status(exit_code: int, run_state: dict[str, Any]) -> str:
+def _infer_run_status(exit_code: int, run_state: Mapping[str, Any]) -> str:
     """Classify run summary status based on known policy paths, not raw exit code alone."""
     if exit_code == 0:
         return "success"
@@ -2403,7 +2417,7 @@ def _build_processing_result(
         data_view_name=data_view_name,
         success=success,
         duration=duration,
-        partial_output=partial_output,
+        partial_output=bool(partial_output),
         partial_reasons=list(partial_reasons) if partial_reasons is not None else [],
         **kwargs,
     )
@@ -2858,82 +2872,76 @@ def build_quality_step_summary(results: list[ProcessingResult]) -> str:
 # ==================== PROFILE MANAGEMENT ====================
 
 
-def _profiles_module():
-    from cja_auto_sdr.core import profiles as _profiles
-
-    return _profiles
-
-
 def get_cja_home() -> Path:
-    return _profiles_module().get_cja_home()
+    return _profiles.get_cja_home()
 
 
 def get_profiles_dir() -> Path:
-    return _profiles_module().get_profiles_dir()
+    return _profiles.get_profiles_dir()
 
 
 def get_profile_path(profile_name: str) -> Path:
-    return _profiles_module().get_profile_path(profile_name)
+    return _profiles.get_profile_path(profile_name)
 
 
 def validate_profile_name(name: str) -> tuple[bool, str | None]:
-    return _profiles_module().validate_profile_name(name)
+    return _profiles.validate_profile_name(name)
 
 
 def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
-    return _profiles_module().load_profile_config_json(profile_path)
+    return _profiles.load_profile_config_json(profile_path)
 
 
 def load_profile_dotenv(profile_path: Path) -> dict[str, str] | None:
-    return _profiles_module().load_profile_dotenv(profile_path)
+    return _profiles.load_profile_dotenv(profile_path)
 
 
-def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[str, str] | None:
-    return _profiles_module().load_profile_credentials(profile_name, logger)
+def load_profile_credentials(profile_name: str, logger: AnyLogger) -> dict[str, str]:
+    return _profiles.load_profile_credentials(profile_name, logger)
 
 
 def resolve_active_profile(cli_profile: str | None = None) -> str | None:
-    return _profiles_module().resolve_active_profile(cli_profile)
+    return _profiles.resolve_active_profile(cli_profile)
 
 
 def _read_profile_org_id(profile_path: Path) -> str | None:
-    return _profiles_module()._read_profile_org_id(profile_path)
+    return _profiles._read_profile_org_id(profile_path)
 
 
 def list_profiles(output_format: str = "table") -> bool:
-    return _profiles_module().list_profiles(output_format=output_format)
+    return _profiles.list_profiles(output_format=output_format)
 
 
 def add_profile_interactive(profile_name: str) -> bool:
-    return _profiles_module().add_profile_interactive(profile_name)
+    return _profiles.add_profile_interactive(profile_name)
 
 
 def _normalize_import_credentials(raw_credentials: dict[str, Any]) -> dict[str, str]:
-    return _profiles_module()._normalize_import_credentials(raw_credentials)
+    return _profiles._normalize_import_credentials(raw_credentials)
 
 
 def _parse_env_credentials_content(content: str) -> dict[str, str]:
-    return _profiles_module()._parse_env_credentials_content(content)
+    return _profiles._parse_env_credentials_content(content)
 
 
 def load_profile_import_source(source_file: str | Path) -> dict[str, str]:
-    return _profiles_module().load_profile_import_source(source_file)
+    return _profiles.load_profile_import_source(source_file)
 
 
 def import_profile_non_interactive(profile_name: str, source_file: str | Path, overwrite: bool = False) -> bool:
-    return _profiles_module().import_profile_non_interactive(profile_name, source_file, overwrite=overwrite)
+    return _profiles.import_profile_non_interactive(profile_name, source_file, overwrite=overwrite)
 
 
 def mask_sensitive_value(value: str, show_chars: int = 4) -> str:
-    return _profiles_module().mask_sensitive_value(value, show_chars=show_chars)
+    return _profiles.mask_sensitive_value(value, show_chars=show_chars)
 
 
 def show_profile(profile_name: str) -> bool:
-    return _profiles_module().show_profile(profile_name)
+    return _profiles.show_profile(profile_name)
 
 
 def test_profile(profile_name: str, output_format: str = "table") -> bool:  # noqa: PT028
-    return _profiles_module().test_profile(profile_name, output_format=output_format)
+    return _profiles.test_profile(profile_name, output_format=output_format)
 
 
 # ==================== CONFIG VALIDATION (moved to core/config_validation.py) ====================
@@ -2969,7 +2977,7 @@ from cja_auto_sdr.core.credentials import (
 # ==================== DATA VIEW VALIDATION ====================
 
 
-def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: logging.Logger) -> bool:
+def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> bool:
     """Validate that the data view exists and is accessible.
 
     Args:
@@ -3074,14 +3082,14 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: logging.Logger
             if not isinstance(dv_description, str):
                 dv_description = str(dv_description) if dv_description is not None else "No description"
 
-            owner_info = dv_info.get("owner", {})
+            owner_info: object = dv_info.get("owner", {})
             if not isinstance(owner_info, dict):
                 raise TypeError(f"Expected data view owner payload to be dict, got {type(owner_info).__name__}")
             dv_owner = owner_info.get("name", "Unknown")
 
             has_components = "components" in dv_info
-            components = dv_info.get("components", {})
-            if has_components and not isinstance(components, dict):
+            components: object = dv_info.get("components", {})
+            if not isinstance(components, dict):
                 raise TypeError(f"Expected components payload to be dict, got {type(components).__name__}")
         except (AttributeError, KeyError, TypeError, ValueError) as payload_error:
             logger.error("Malformed data view payload returned by API")
@@ -3668,11 +3676,11 @@ def process_single_dataview(
                 f"API auto-tuning enabled (min={api_tuning_config.min_workers}, max={api_tuning_config.max_workers})",
             )
 
-        metrics, dimensions, lookup_data = fetcher.fetch_all_data(data_view_id)
+        metrics, dimensions, raw_lookup_data = fetcher.fetch_all_data(data_view_id)
 
         # Validate fetched data view lookup metadata (defensive gate before processing).
         lookup_data, lookup_failure_reason, lookup_raw_type = _coerce_valid_dataview_lookup_payload(
-            lookup_data,
+            raw_lookup_data,
             data_view_id=data_view_id,
         )
         if lookup_data is None:
@@ -3934,7 +3942,7 @@ def process_single_dataview(
         # Collect enabled inventory tasks — closures defined conditionally.
         # The shared logger is intentional; stdlib logging is thread-safe, but
         # emitted lines may interleave when inventories run concurrently.
-        _inventory_tasks: list[tuple[str, Callable, Callable, str]] = []
+        _inventory_tasks: list[tuple[str, Callable[..., Any], Callable[..., Any], str]] = []
         # Inventory builders for calculated metrics and segments both call API
         # methods on the same `cja` instance. Serialize those calls in case the
         # client/session object is not safe for concurrent method execution.
@@ -4120,7 +4128,7 @@ def process_single_dataview(
             logger.info("Processing data view lookup information...")
             lookup_data_copy = {k: [v] if not isinstance(v, (list, tuple)) else v for k, v in lookup_data.items()}
             max_length = max(len(v) for v in lookup_data_copy.values()) if lookup_data_copy else 1
-            lookup_data_copy = {k: v + [None] * (max_length - len(v)) for k, v in lookup_data_copy.items()}
+            lookup_data_copy = {k: [*v, *[None] * (max_length - len(v))] for k, v in lookup_data_copy.items()}
             lookup_df = pd.DataFrame(lookup_data_copy)
             logger.info(f"Processed lookup data with {len(lookup_df)} rows")
         except (KeyError, TypeError, ValueError) as e:
@@ -4157,7 +4165,7 @@ def process_single_dataview(
         encode_json_cell = json.JSONEncoder(indent=2).encode
 
         # Function to format JSON cells
-        def format_json_cell(value):
+        def format_json_cell(value: Any) -> Any:
             """Format JSON objects for Excel display"""
             try:
                 if isinstance(value, (dict, list)):
@@ -4744,8 +4752,7 @@ def process_single_dataview_worker(args: WorkerArgs) -> ProcessingResult:
 # ==================== BATCH PROCESSOR CLASS ====================
 
 
-BatchProcessor = importlib.import_module("cja_auto_sdr.pipeline.batch").BatchProcessor
-
+from cja_auto_sdr.pipeline.batch import BatchProcessor
 
 # ==================== DRY-RUN MODE ====================
 
@@ -4753,7 +4760,7 @@ BatchProcessor = importlib.import_module("cja_auto_sdr.pipeline.batch").BatchPro
 def run_dry_run(
     data_views: list[str],
     config_file: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     profile: str | None = None,
     unresolved_names: list[str] | None = None,
 ) -> bool:
@@ -4855,9 +4862,7 @@ def run_dry_run(
 
         # Test API with getDataViews call (with retry for transient errors)
         available_dvs = make_api_call_with_retry(
-            list_data_views,
-            cja,
-            logger,
+            partial(list_data_views, cja, logger),
             logger=logger,
             operation_name="getDataViews (dry-run)",
         )
@@ -4897,8 +4902,7 @@ def run_dry_run(
         # Try to get data view info (with retry for transient errors)
         try:
             raw_dv_info = make_api_call_with_retry(
-                cja.getDataView,
-                dv_id,
+                partial(cja.getDataView, dv_id),
                 logger=logger,
                 operation_name=f"getDataView({dv_id})",
             )
@@ -5086,7 +5090,7 @@ def levenshtein_distance(s1: str, s2: str) -> int:
     if not s2:
         return len(s1)
 
-    previous_row = range(len(s2) + 1)
+    previous_row = list(range(len(s2) + 1))
     for i, c1 in enumerate(s1):
         current_row = [i + 1]
         for j, c2 in enumerate(s2):
@@ -5153,25 +5157,27 @@ class DataViewCache:
     in the same session.
     """
 
-    _instance = None
+    _instance: DataViewCache | None = None
     _lock = threading.Lock()
+    _initialized: bool
 
-    def __new__(cls):
+    def __new__(cls) -> DataViewCache:
         if cls._instance is None:
             with cls._lock:
                 if cls._instance is None:
-                    cls._instance = super().__new__(cls)
-                    cls._instance._initialized = False
+                    instance = super().__new__(cls)
+                    instance._initialized = False
+                    cls._instance = instance
         return cls._instance
 
-    def __init__(self):
+    def __init__(self) -> None:
         if self._initialized:
             return
-        self._cache: dict[str, tuple[list[dict], float]] = {}
+        self._cache: dict[str, tuple[list[DataViewPayload], float]] = {}
         self._ttl_seconds = 300  # 5 minute default TTL
         self._initialized = True
 
-    def get(self, cache_key: str) -> list[dict] | None:
+    def get(self, cache_key: str) -> list[DataViewPayload] | None:
         """
         Get cached data views for a context key.
 
@@ -5190,7 +5196,7 @@ class DataViewCache:
                 del self._cache[cache_key]
             return None
 
-    def set(self, cache_key: str, data: list[dict]) -> None:
+    def set(self, cache_key: str, data: list[DataViewPayload]) -> None:
         """
         Cache data views for a context key.
 
@@ -5251,7 +5257,7 @@ def _build_data_view_cache_key(
     )
 
 
-def get_cached_data_views(cja, cache_key: str, logger: logging.Logger) -> list[dict]:
+def get_cached_data_views(cja: cjapy.CJA, cache_key: str, logger: AnyLogger) -> list[DataViewPayload]:
     """
     Get data views with caching support.
 
@@ -5337,10 +5343,44 @@ def _build_inspection_name_resolution_logger() -> logging.Logger:
     return _impl()
 
 
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    include_diagnostics: Literal[False] = ...,
+    emit_api_hints: bool = ...,
+) -> NameResolutionResult: ...
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    *,
+    include_diagnostics: Literal[True],
+    emit_api_hints: bool = ...,
+) -> NameResolutionResultWithDiagnostics: ...
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    include_diagnostics: bool = ...,
+    emit_api_hints: bool = ...,
+) -> NameResolutionResult | NameResolutionResultWithDiagnostics: ...
 def resolve_data_view_names(
     identifiers: list[str],
     config_file: str = "config.json",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
     suggest_similar: bool = True,
     profile: str | None = None,
     match_mode: str = "exact",
@@ -5458,7 +5498,7 @@ def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
 # ==================== SHARED OUTPUT FORMATTERS ====================
 
 
-def _format_as_json(payload: dict, *, contract_label: str = "Output") -> str:
+def _format_as_json(payload: dict[str, Any], *, contract_label: str = "Output") -> str:
     """Format a result dict as indented JSON with strict contract checks."""
     try:
         return json.dumps(payload, indent=2, allow_nan=False)
@@ -5468,7 +5508,7 @@ def _format_as_json(payload: dict, *, contract_label: str = "Output") -> str:
         ) from exc
 
 
-def _format_as_csv(columns: list[str], rows: list[dict]) -> str:
+def _format_as_csv(columns: list[str], rows: list[dict[str, Any]]) -> str:
     """Format discovery rows as CSV with the given column headers."""
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
@@ -5480,7 +5520,7 @@ def _format_as_csv(columns: list[str], rows: list[dict]) -> str:
 
 def _format_as_table(
     header_line: str,
-    items: list[dict],
+    items: list[dict[str, Any]],
     columns: list[str],
     col_labels: list[str] | None = None,
 ) -> str:
@@ -5569,11 +5609,16 @@ from cja_auto_sdr.cli.commands.discovery import (
     _to_searchable_text,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.cli.commands.stats import StatsRow
+    from cja_auto_sdr.core.api_types import DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
+
 
 def _run_list_command(
     banner_text: str,
     command_name: str,
-    fetch_and_format: Callable,
+    fetch_and_format: Callable[..., Any],
     config_file: str = "config.json",
     output_format: str = "table",
     output_file: str | None = None,
@@ -5637,7 +5682,7 @@ def _normalize_single_dataview_payload(raw_dv: Any) -> dict[str, Any] | None:
     if isinstance(raw_dv, pd.DataFrame):
         if raw_dv.empty:
             return None
-        records = raw_dv.to_dict("records")
+        records = frame_records(raw_dv)
         if not records:
             return None
         first_record = records[0]
@@ -5925,7 +5970,7 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
 # ==================== CONFIG STATUS ====================
 
 
-def _read_config_status_file(config_file: str, logger: logging.Logger) -> tuple[dict[str, Any] | None, str | None]:
+def _read_config_status_file(config_file: str, logger: AnyLogger) -> tuple[dict[str, Any] | None, str | None]:
     from cja_auto_sdr.cli.commands.config import _read_config_status_file as _impl
 
     return _impl(config_file=config_file, logger=logger)
@@ -5984,7 +6029,7 @@ def validate_config_only(
 # ==================== STATS COMMAND ====================
 
 
-def _stats_error_row(data_view_id: str, error: Exception) -> dict[str, Any]:
+def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _stats_error_row as _impl
 
     return _impl(data_view_id, error)
@@ -6002,13 +6047,13 @@ def _require_numeric_component_count_for_stats(
     return _impl(cja, data_view_id, fetch_spec=fetch_spec, component_label=component_label)
 
 
-def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
+def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _collect_stats_row as _impl
 
     return _impl(cja, data_view_id)
 
 
-def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: logging.Logger) -> dict[str, Any]:
+def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> StatsRow:
     from cja_auto_sdr.cli.commands.stats import _collect_stats_row_with_fallback as _impl
 
     return _impl(cja, data_view_id, logger)
@@ -6242,10 +6287,10 @@ def _build_org_report_trending_window(
     trending_window: int,
     cache: OrgReportCache | None,
     explicit_history_file: str | Path | None,
-    logger: logging.Logger,
+    logger: AnyLogger,
     quiet: bool,
     status_print: Callable[..., None],
-):
+) -> OrgReportTrending | None:
     """Build a trending window while treating current-run eligibility and persistence separately."""
     from cja_auto_sdr.org.snapshot_utils import org_report_snapshot_history_assessment
     from cja_auto_sdr.org.trending import _extract_snapshot_from_json, build_trending
@@ -6510,7 +6555,7 @@ def run_org_report(
     console_writer_quiet = quiet and not render_console_payload_to_stdout
     status_stream = sys.stderr if status_to_stderr else sys.stdout
 
-    def _status_print(*args, **kwargs) -> None:
+    def _status_print(*args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("file", status_stream)
         print(*args, **kwargs)
 
@@ -7228,7 +7273,7 @@ def _stderr_errors_as_json(args: argparse.Namespace) -> bool:
 
 
 @contextlib.contextmanager
-def _name_resolution_logger(args: argparse.Namespace, level: int = logging.WARNING):
+def _name_resolution_logger(args: argparse.Namespace, level: int = logging.WARNING) -> Iterator[logging.Logger]:
     """Yield a ``name_resolution`` logger whose records follow the resolved ``--log-format``."""
     resolution_logger = logging.getLogger("name_resolution")
     previous_level = resolution_logger.level
@@ -7382,7 +7427,7 @@ def _resolve_org_report_snapshot_prune_retention(args: argparse.Namespace) -> tu
 
     keep_since_days = None
     if keep_since_specified:
-        keep_since_days = parse_retention_period(effective_keep_since)
+        keep_since_days = parse_retention_period(effective_keep_since or "")
         if keep_since_days is None:
             _exit_error(f"Invalid --org-report-keep-since value: {effective_keep_since}")
 
@@ -7691,7 +7736,7 @@ def _dispatch_post_validation_report_modes(
             run_state["details"] = {"operation_success": success}
         sys.exit(0 if success else 1)
 
-    data_view_inputs = args.data_views
+    data_view_inputs: list[str] = args.data_views
     if run_state is not None:
         run_state["data_view_inputs"] = list(data_view_inputs)
 
@@ -7900,7 +7945,7 @@ def _notion_setting(name: str) -> str | None:
 
 
 @scoped_error_output
-def _main_impl(run_state: dict[str, Any] | None = None):
+def _main_impl(run_state: dict[str, Any] | None = None) -> None:
     """Main CLI implementation."""
 
     # Parse arguments (will show error and help if no data views provided)
@@ -8105,7 +8150,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         sys.exit(0)
 
     if inferred_mode == RunMode.PUSH_TO_NOTION:
-        json_file = getattr(args, "push_to_notion", None)
+        json_file: str = args.push_to_notion  # set, because the mode is inferred from it
         force_new = getattr(args, "notion_force_new", False)
         output_dir = getattr(args, "output_dir", None)
         notion_database_id = getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID")
@@ -8258,7 +8303,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
             sys.exit(0 if success else 1)
 
     # ID-bearing discovery commands (inspection commands that take a data view ID or name)
-    _discovery_commands_id = {
+    _discovery_commands_id: dict[str, Callable[..., bool]] = {
         "describe_dataview": describe_dataview,
         "list_metrics": list_metrics,
         "list_dimensions": list_dimensions,
@@ -8689,7 +8734,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
         sys.exit(1)
 
 
-def main():
+def main() -> None:
     """Main entry point with optional run summary emission."""
     # A notice or a warning is shown once per run. Start with an empty record, so that a
     # record inherited from another run of the tool cannot hide a line of this run.

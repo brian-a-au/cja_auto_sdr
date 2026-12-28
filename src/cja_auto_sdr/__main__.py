@@ -18,7 +18,7 @@ import sys
 import types
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token as _resolve_long_option_token
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
@@ -262,17 +262,17 @@ def _probe_argparse_parse(args: list[str], argv0: str | None = None) -> _Argpars
     parser.prog = _resolve_program_name(argv0)
     captured_output: list[str] = []
 
-    def _probe_exit(_self, status: int = 0, message: str | None = None) -> None:
+    def _probe_exit(_self: object, status: int = 0, message: str | None = None) -> NoReturn:
         raise _ArgparseProbeExit(status, message)
 
-    def _capture_output(_self, message: str | None, _file=None) -> None:
+    def _capture_output(_self: object, message: str | None, _file: object = None) -> None:
         if message:
             captured_output.append(message)
 
-    parser.exit = types.MethodType(_probe_exit, parser)
+    parser.exit = types.MethodType(_probe_exit, parser)  # type: ignore[method-assign]  # this parser only
     # CPython argparse internals: `_print_message` is overridden so probe parses
     # can capture output without emitting to real stdio.
-    parser._print_message = types.MethodType(_capture_output, parser)
+    parser._print_message = types.MethodType(_capture_output, parser)  # type: ignore[method-assign]  # as above
 
     try:
         namespace = parser.parse_args(args)
@@ -334,12 +334,13 @@ def _resolve_non_version_fast_path_request(
     if namespace is None:
         return None
 
-    if getattr(namespace, "explain_exit_code", None) is not None:
+    explain_exit_code = getattr(namespace, "explain_exit_code", None)
+    if explain_exit_code is not None:
         if getattr(namespace, "data_views", []):
             return None
         if not _fast_path_options_fit_policy(scan.options, "--explain-exit-code"):
             return None
-        return _FastPathRequest(flag="--explain-exit-code", explain_exit_code=int(namespace.explain_exit_code))
+        return _FastPathRequest(flag="--explain-exit-code", explain_exit_code=int(explain_exit_code))
 
     if getattr(namespace, "exit_codes", False):
         if getattr(namespace, "data_views", []):
@@ -478,7 +479,7 @@ def _explain_exit_code(code: int) -> None:
     explain_exit_code(code)
 
 
-def _handle_completion(shell: str, argv0: str | None = None) -> None:
+def _handle_completion(shell: str, argv0: str | None = None) -> NoReturn:
     """Print the shell completion activation script and exit.
 
     Exits 0 on success, 1 if argcomplete is not installed.

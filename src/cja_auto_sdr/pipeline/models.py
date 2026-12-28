@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.api.cache import SharedValidationCache
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
+from cja_auto_sdr.core.lazy import LazyModule
 
 ValidationIssue = dict[str, Any]
 
@@ -19,10 +21,17 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 @dataclass
@@ -56,7 +65,6 @@ class ProcessingResult:
 
     def __post_init__(self) -> None:
         """Normalize output and partial-run observability fields."""
-        generator = _generator_module()
         self.output_file, self.output_files = generator._normalize_output_artifact_state(
             self.output_file,
             self.output_files,
@@ -69,7 +77,7 @@ class ProcessingResult:
     @property
     def file_size_formatted(self) -> str:
         """Return human-readable file size (for example, ``1.5 MB``)."""
-        return _generator_module().format_file_size(self.file_size_bytes)
+        return generator.format_file_size(self.file_size_bytes)
 
     @property
     def emitted_output_files(self) -> list[str]:

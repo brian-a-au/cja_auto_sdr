@@ -6,12 +6,11 @@ Extracted from generator.py. Provides:
 
 from __future__ import annotations
 
-import logging
 import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -28,6 +27,9 @@ from cja_auto_sdr.output.diff.common import (
     _get_change_detail,
     _get_inventory_change_detail,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # Excel cell text limit; longer Details are shortened evenly so both sides survive.
 _EXCEL_CELL_LIMIT = 32767
@@ -46,7 +48,7 @@ def write_diff_excel_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
 ) -> str:
     """
@@ -182,10 +184,10 @@ def write_diff_excel_output(
             # Helper function to write a diff sheet. Component and inventory sheets share it
             # and differ only in the function that renders the Details cell.
             def write_diff_sheet(
-                diffs: list[ComponentDiff] | list[InventoryItemDiff],
+                diffs: Sequence[ComponentDiff | InventoryItemDiff],
                 sheet_name: str,
                 detail: Callable[..., str],
-            ):
+            ) -> None:
                 if changes_only:
                     diffs = [d for d in diffs if d.change_type != ChangeType.UNCHANGED]
 

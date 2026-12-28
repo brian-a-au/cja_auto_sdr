@@ -101,7 +101,9 @@ def is_service_failure_payload(payload: Any) -> bool:
         return False
     codes = {coerce_http_status_code(payload.get(key)) for key in _DATAVIEW_LOOKUP_STATUS_ATTRS} - {None}
     if codes:
-        return not codes & _DATAVIEW_LOOKUP_NOT_FOUND_STATUS_CODES and any(code >= 400 for code in codes)
+        return not codes & _DATAVIEW_LOOKUP_NOT_FOUND_STATUS_CODES and any(
+            code is not None and code >= 400 for code in codes
+        )
     if "id" in payload or not (payload.get("error") or payload.get("errorCode")):
         return False
     text = payload_error_text(payload).casefold()

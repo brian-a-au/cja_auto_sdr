@@ -5,9 +5,9 @@ Renders OrgReportResult as a directory of CSV files.
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
@@ -33,6 +33,9 @@ from cja_auto_sdr.org.writers.trending import (
 from cja_auto_sdr.org.writers.trending import (
     _trending_snapshot_csv_rows as _trending_snapshot_csv_rows_impl,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _flatten_recommendation_for_tabular = make_override_proxy(
     __name__,
@@ -87,7 +90,7 @@ def write_org_report_csv(
     result: OrgReportResult,
     output_path: Path | None,
     output_dir: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     trending: OrgReportTrending | None = None,
 ) -> str:
     """Write org report as multiple CSV files.

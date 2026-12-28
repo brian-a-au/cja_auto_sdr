@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.constants import BANNER_WIDTH, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.credential_notices import (
@@ -26,6 +26,9 @@ from cja_auto_sdr.core.credential_notices import (
 )
 from cja_auto_sdr.core.credentials import Lookup, lookup_credential
 from cja_auto_sdr.core.version import __version__
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = ["build_config_check", "config_check_report", "render_config_check", "show_config"]
 
@@ -62,7 +65,7 @@ def build_config_check(
     profile_flag: str | None = None,
     config_file: str | Path = "config.json",
     config_file_given: bool = False,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> dict[str, Any]:
     """Return the config check as a dict in the shape of the standard. Makes no network call.
 
