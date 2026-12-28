@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--profile-add` no longer shows the client secret while you type it** when Python cannot hide the text, e.g. when no terminal is available. It now stops and tells you to use `--profile-import`. This check existed before, but it never took effect.
+- **A JSON file that is not UTF-8 text, or that holds a very long number, now gives a clear error in every place that reads one.** Profile files, lock files, the config file check and `--push-to-notion` still ended in a traceback for some of these files.
+- **An error or Ctrl+C now leaves the old file as it was** for the `--output` file of the discovery commands and `--stats`, the quality report, the sample config, the CSV files of the org report and of a diff, and the files that `--git-commit` writes. Before, the old file could be left empty or half written.
+- **A name that is null no longer breaks an output or shows as `None`.** This applies to the list of old components in the org report, the dry run, the check of a data view, and the messages about skipped components.
+- **The same input now gives the same output each time** in the message about unknown config fields, the valid types of `--show-only`, the interactive selection of data views and the drift scores.
+- **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
+- **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
 - **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
 
 ## [3.18.0] - 2026-12-24

@@ -1298,13 +1298,13 @@ def test_safe_redaction_helpers_return_fallbacks_on_recoverable_errors() -> None
 def test_safe_json_dumps_falls_back_to_format_error_payload() -> None:
     calls = {"count": 0}
 
-    def flaky_json_dumps(payload, default=None):
+    def flaky_json_dumps(payload, default=None, **_options):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("boom")
         return '{"message":"[log-format-error]"}'
 
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=flaky_json_dumps):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=flaky_json_dumps):
         assert _safe_json_dumps({"value": "boom"}) == '{"message":"[log-format-error]"}'
 
 
@@ -1327,18 +1327,18 @@ def test_sensitive_data_filter_recovers_from_redaction_failures() -> None:
 
 
 def test_format_diagnostic_text_value_falls_back_to_safe_str_for_unserializable_values() -> None:
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=RuntimeError("boom")):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=RuntimeError("boom")):
         assert _format_diagnostic_text_value({"alpha": 1}) == "{'alpha': 1}"
 
 
 def test_safe_json_dumps_fallback_payload_is_valid_json() -> None:
     calls = {"count": 0}
 
-    def flaky_json_dumps(payload, default=None):
+    def flaky_json_dumps(payload, default=None, **_options):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("boom")
         return '{"message":"[log-format-error]","level":"ERROR"}'
 
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=flaky_json_dumps):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=flaky_json_dumps):
         assert _LOG_FORMAT_ERROR in _safe_json_dumps({"value": "boom"})

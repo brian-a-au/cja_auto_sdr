@@ -92,7 +92,9 @@ def test_the_release_workflow_lints_with_the_same_commands():
         _normal(command)
         for step in _steps(_jobs("release.yml")["checks"])
         for command in _script_lines(step.get("run", ""))
-        if _normal(command).startswith(("ruff ", "mypy", "python scripts/update_test_counts.py"))
+        if _normal(command).startswith(
+            ("ruff ", "mypy", "python scripts/check_code_rules.py", "python scripts/update_test_counts.py")
+        )
     }
     assert commands, "the release workflow has no lint step"
     assert commands <= {check.command for check in check_all.CHECKS.values()}

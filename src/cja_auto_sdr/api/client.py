@@ -43,7 +43,7 @@ def _cleanup_stale_temp_configs(logger: AnyLogger) -> float:
     Returns the number of seconds to wait before the next cleanup scan.
     """
     temp_dir = Path(tempfile.gettempdir())
-    now = time.time()
+    now = time.time()  # noqa: TID251 - compared with a file time
     next_scan_in = _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS
     retry_immediately = False
 
@@ -56,10 +56,10 @@ def _cleanup_stale_temp_configs(logger: AnyLogger) -> float:
         return 0.0
 
     removed = 0
-    for candidate in candidates:
+    for candidate in sorted(candidates):
         try:
             age_seconds = now - candidate.stat().st_mtime
-        except OSError:
+        except OSError:  # noqa: S112 - the file is gone, so there is nothing to clean
             continue
         if age_seconds < _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS:
             next_scan_in = min(next_scan_in, _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS - age_seconds)
@@ -353,6 +353,7 @@ def initialize_cja(
             try:
                 # Attempt to list data views to verify connection with retry
                 test_call = make_api_call_with_retry(
+                    # cja-rule: allow CJA001 a sign-in test, which needs no complete list
                     cja.getDataViews,
                     logger=logger,
                     operation_name="getDataViews (connection test)",
@@ -394,6 +395,7 @@ def initialize_cja(
         logger.critical("Please ensure cjapy is installed: pip install cjapy")
         return None
 
+    # cja-rule: allow CJA017 cjapy raises it for a bad credential, and the text is logged
     except AttributeError as e:
         logger.critical("=" * BANNER_WIDTH)
         logger.critical("CJA CONFIGURATION ERROR")

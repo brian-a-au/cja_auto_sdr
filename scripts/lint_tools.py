@@ -23,7 +23,6 @@ import platform
 import subprocess
 import sys
 import tarfile
-import tempfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,10 +113,11 @@ def install(name: str) -> Path:
         if content is None:
             raise SystemExit(f"{name}: the archive has no readable {member.name}.")
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
-            staged.write(content.read())
-    os.chmod(staged.name, 0o755)  # noqa: S103  # a program must be executable
-    os.replace(staged.name, target)
+        # Two runs can install at the same time, so each writes its own file and renames it.
+        staged = target.with_name(f"{name}.{os.getpid()}")
+        staged.write_bytes(content.read())
+    staged.chmod(0o755)
+    staged.replace(target)
     return target
 
 

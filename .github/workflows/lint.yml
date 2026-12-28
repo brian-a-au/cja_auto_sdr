@@ -34,6 +34,8 @@ jobs:
         run: uv run --locked ruff check src/ tests/ scripts/ examples/
       - name: Ruff format check
         run: uv run --locked ruff format --check src/ tests/ scripts/ examples/
+      - name: Project code rules
+        run: uv run --locked python scripts/check_code_rules.py
       - name: README links that PyPI cannot follow
         run: uv run --locked python scripts/check_pypi_readme_links.py README.md
 

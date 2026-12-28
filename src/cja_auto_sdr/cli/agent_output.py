@@ -23,7 +23,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
+from cja_auto_sdr.cli.option_resolution import is_option_specified
 
 if TYPE_CHECKING:
     from collections.abc import Container
@@ -77,20 +77,7 @@ def _known_long_options() -> frozenset[str]:
 
 def _cli_option_specified(option_name: str, argv: list[str] | None = None) -> bool:
     """Return True if an option was explicitly provided via long-form token."""
-    tokens = argv if argv is not None else sys.argv[1:]
-    known_long_options = _known_long_options() if option_name.startswith("--") else frozenset()
-
-    for token in tokens:
-        if token == option_name or token.startswith(f"{option_name}="):
-            return True
-
-        if (
-            option_name.startswith("--")
-            and resolve_long_option_token(token, known_long_options).canonical_option == option_name
-        ):
-            return True
-
-    return False
+    return is_option_specified(option_name, sys.argv[1:] if argv is None else argv, _known_long_options())
 
 
 def _cli_option_specified_fn() -> Callable[..., bool]:

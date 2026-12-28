@@ -239,6 +239,7 @@ def _install_module_attr_masking(module: ModuleType) -> None:
     masking_cls = _MASKING_MODULE_TYPES.get(module_cls)
     if masking_cls is None:
         masking_cls = _build_masking_module_type(module_cls)
+        # cja-rule: allow CJA040 a cache, which each process may build again
         _MASKING_MODULE_TYPES[module_cls] = masking_cls
     module.__class__ = masking_cls
 
@@ -458,7 +459,7 @@ def make_compat_wrapper(
     _register_module_attr_baselines(source_module_name, baseline_source_values)
     baseline_target_values = {
         attr_name: getattr(target_module, attr_name)
-        for attr_name in {target.__name__, *collected.keys()}
+        for attr_name in dict.fromkeys((target.__name__, *collected))
         if hasattr(target_module, attr_name)
     }
     target_attr_name = target.__name__

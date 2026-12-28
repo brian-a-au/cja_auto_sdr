@@ -5,7 +5,6 @@ from __future__ import annotations
 import atexit
 import contextlib
 import importlib.metadata
-import json
 import logging
 import os
 import re
@@ -19,6 +18,7 @@ from typing import Any, TextIO, TypeAlias
 
 from cja_auto_sdr.core.constants import LOG_FILE_BACKUP_COUNT, LOG_FILE_MAX_BYTES
 from cja_auto_sdr.core.error_policies import RECOVERABLE_BEST_EFFORT_EXCEPTIONS
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.version import __version__
 
 _LOG_RECORD_RESERVED_FIELDS = set(logging.makeLogRecord({}).__dict__.keys()) | {"message", "asctime", "extra_fields"}
@@ -312,9 +312,9 @@ def _json_formatter_fallback_entry(record: logging.LogRecord) -> dict[str, objec
 
 def _safe_json_dumps(payload: dict[str, object]) -> str:
     try:
-        return json.dumps(payload, default=_safe_str)
+        return dumps_json(payload, default=_safe_str)
     except RECOVERABLE_LOGGING_BOUNDARY_EXCEPTIONS:
-        return json.dumps(
+        return dumps_json(
             {
                 "timestamp": datetime.now(UTC).isoformat(),
                 "level": "ERROR",
@@ -464,7 +464,7 @@ def _format_diagnostic_text_value(value: object) -> str:
     """Format a single diagnostic field value for text mode output."""
     if isinstance(value, (dict, list)):
         try:
-            return json.dumps(value, separators=(",", ":"), default=_safe_str)
+            return dumps_json(value, separators=(",", ":"), default=_safe_str)
         except RECOVERABLE_LOGGING_BOUNDARY_EXCEPTIONS:
             return _safe_str(value)
     return _safe_str(value)
@@ -573,7 +573,7 @@ def _collect_dependency_versions() -> dict[str, str]:
     for pkg in _CORE_DEPENDENCIES:
         try:
             versions[pkg] = importlib.metadata.version(pkg)
-        except Exception:  # Intentional: metadata backends can raise heterogeneous parse/IO errors.
+        except Exception:  # noqa: BLE001 - metadata backends can raise heterogeneous parse/IO errors.
             versions[pkg] = "?"
     return versions
 

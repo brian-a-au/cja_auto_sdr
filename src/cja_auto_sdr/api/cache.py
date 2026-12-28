@@ -389,7 +389,7 @@ class SharedValidationCache:
         self.logger = logger or logging.getLogger(__name__)
 
         # Create multiprocessing Manager for shared state
-        self._manager: SyncManager | None = multiprocessing.Manager()
+        self._manager: SyncManager | None = multiprocessing.Manager()  # noqa: TID251 - this is the helper, and shutdown() stops it
 
         # Shared cache storage: key -> (issues_list, timestamp)
         self._cache = self._manager.dict()
@@ -488,7 +488,7 @@ class SharedValidationCache:
             self._access_times.pop(stale_key, None)
 
         # Backfill missing access-time records so eviction always has a candidate.
-        for missing_key in cache_keys - access_keys:
+        for missing_key in sorted(cache_keys - access_keys):
             self._access_times[missing_key] = now
 
     def _prune_expired_entries(self, now: float) -> int:

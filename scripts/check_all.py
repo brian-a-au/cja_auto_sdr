@@ -40,6 +40,7 @@ CHECKS: dict[str, Check] = {
         "ruff format --check src/ tests/ scripts/ examples/",
         fix="ruff format src/ tests/ scripts/ examples/",
     ),
+    "code-rules": Check("python scripts/check_code_rules.py"),
     "mypy": Check("mypy"),
     "mypy-windows": Check("mypy --platform win32 --cache-dir .mypy_cache/win32"),
     "actionlint": Check("python scripts/lint_tools.py actionlint"),

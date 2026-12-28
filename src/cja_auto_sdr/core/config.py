@@ -196,6 +196,7 @@ class SDRConfig:
 
 
 @dataclass
+# cja-rule: allow CJA022 the older public class; the wizard uses the one in generator.py
 class WizardConfig:
     """Configuration options collected from the interactive wizard."""
 

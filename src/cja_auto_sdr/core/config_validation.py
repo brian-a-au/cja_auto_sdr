@@ -209,7 +209,7 @@ def validate_credentials(
     # Filter credentials to known fields only
     unknown_fields = set(credentials.keys()) - CREDENTIAL_FIELDS["all"]
     if unknown_fields:
-        logger.debug("Ignoring unknown fields from %s: %s", source, ", ".join(unknown_fields))
+        logger.debug("Ignoring unknown fields from %s: %s", source, ", ".join(sorted(unknown_fields)))
 
     is_valid = (
         not issues
@@ -268,10 +268,12 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
         try:
             with open(config_path, encoding="utf-8") as f:
                 config_data = json.load(f)
-        except json.JSONDecodeError as e:
+        except ValueError as e:  # Bad JSON, a file that is not UTF-8, or a number with too many digits.
             error_msg = ErrorMessageHelper.get_config_error_message(
                 "invalid_json",
-                details=f"Line {e.lineno}, Column {e.colno}: {e.msg}",
+                details=f"Line {e.lineno}, Column {e.colno}: {e.msg}"
+                if isinstance(e, json.JSONDecodeError)
+                else str(e),
             )
             logger.error("\n" + error_msg)
             return False
@@ -330,7 +332,9 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
         )  # Include deprecated fields as "known"
         unknown_fields = set(config_data.keys()) - known_fields
         if unknown_fields:
-            validation_warnings.append(f"Unknown fields in config (possible typos): {', '.join(unknown_fields)}")
+            validation_warnings.append(
+                f"Unknown fields in config (possible typos): {', '.join(sorted(unknown_fields))}"
+            )
 
         # Report validation results
         if validation_errors:

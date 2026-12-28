@@ -7,7 +7,6 @@ Only the selected method is loaded from git; imports and fixtures are shared.
 import argparse
 import ast
 import gc
-import json
 import logging
 import os
 import platform
@@ -17,6 +16,7 @@ import sys
 from pathlib import Path
 from time import perf_counter_ns
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
 from cja_auto_sdr.org.models import DataViewSummary, OrgReportConfig
 
@@ -115,7 +115,7 @@ def main():
             case["saved_us"] = original - modified
             case["reduction_percent"] = 100 * (original - modified) / original
         report["cases"].append(case)
-    json.dump(report, sys.stdout, indent=2)
+    sys.stdout.write(dumps_json(report, indent=2))
     sys.stdout.write("\n")
 
 

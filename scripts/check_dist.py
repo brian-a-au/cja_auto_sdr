@@ -39,6 +39,10 @@ CREDENTIALS = {
 }
 
 
+# The script runs without the package, so it cannot use core/json_io.py.
+CONFIG_JSON = json.dumps(CREDENTIALS)  # noqa: TID251 - fixed text, no NaN
+
+
 def _tracked(*paths: str) -> set[str]:
     listed = subprocess.run(
         ["git", "ls-files", "-z", *paths], cwd=ROOT, capture_output=True, encoding="utf-8", check=True
@@ -124,7 +128,7 @@ def check_installed(python: str) -> list[str]:
         home = Path(scratch) / "home"
         profile = home / ".cja" / "orgs" / "client"
         profile.mkdir(parents=True)
-        (profile / "config.json").write_text(json.dumps(CREDENTIALS), encoding="utf-8")
+        (profile / "config.json").write_text(CONFIG_JSON, encoding="utf-8")
         environment = {name: value for name, value in os.environ.items() if name.lower() not in CREDENTIALS}
         for name in ("PYTHONPATH", "CJA_HOME", "CJA_PROFILE"):
             environment.pop(name, None)
@@ -148,7 +152,7 @@ def check_installed(python: str) -> list[str]:
         dotenv = "".join(f"{name.upper()}={value}\n" for name, value in CREDENTIALS.items())
         cases: dict[str, tuple[dict[str, str], tuple[str, ...]]] = {
             "a .env file": ({".env": dotenv}, ()),
-            "a config.json file": ({"config.json": json.dumps(CREDENTIALS)}, ()),
+            "a config.json file": ({"config.json": CONFIG_JSON}, ()),
             "a profile": ({}, ("--profile", "client")),
         }
         for number, (source, (files, options)) in enumerate(cases.items()):
