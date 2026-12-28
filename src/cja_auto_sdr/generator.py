@@ -6502,28 +6502,6 @@ def _org_report_failure_type(error: Exception, *, signed_in: bool) -> str:
     return "output_error" if isinstance(error, OSError) else "org_report_error"
 
 
-@contextlib.contextmanager
-def _json_log_records(logger_name: str) -> Iterator[None]:
-    """Write the records of a logger without a handler as JSON lines when the errors of the run are JSON.
-
-    Python prints such records as plain text on stderr otherwise, next to the JSON error line.
-    """
-    named_logger = logging.getLogger(logger_name)
-    if not errors_as_json() or named_logger.handlers:
-        yield
-        return
-    handler = logging.StreamHandler()
-    handler.setFormatter(JSONFormatter())
-    previous_propagate = named_logger.propagate
-    named_logger.addHandler(handler)
-    named_logger.propagate = False
-    try:
-        yield
-    finally:
-        named_logger.removeHandler(handler)
-        named_logger.propagate = previous_propagate
-
-
 def run_org_report(
     config_file: str,
     output_format: str,
@@ -7905,21 +7883,20 @@ def _dispatch_post_validation_report_modes(
         lock_details: dict[str, Any] = {}
         notion_database_id = getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID")
         notion_create_database = getattr(args, "notion_create_database", False)
-        with _json_log_records("org_report"):
-            success, thresholds_exceeded = run_org_report(
-                config_file=args.config_file,
-                output_format=output_format,
-                output_path=resolved_output_path,
-                output_dir=args.output_dir,
-                org_config=org_config,
-                profile=getattr(args, "profile", None),
-                quiet=org_report_quiet,
-                trending_window=trending_window,
-                runtime_details=lock_details,
-                notion_database_id=notion_database_id,
-                notion_create_database=notion_create_database,
-                notion_continue_on_error=getattr(args, "continue_on_error", False),
-            )
+        success, thresholds_exceeded = run_org_report(
+            config_file=args.config_file,
+            output_format=output_format,
+            output_path=resolved_output_path,
+            output_dir=args.output_dir,
+            org_config=org_config,
+            profile=getattr(args, "profile", None),
+            quiet=org_report_quiet,
+            trending_window=trending_window,
+            runtime_details=lock_details,
+            notion_database_id=notion_database_id,
+            notion_create_database=notion_create_database,
+            notion_continue_on_error=getattr(args, "continue_on_error", False),
+        )
         advisory_rollup = lock_details.pop("advisory_rollup", None)
         if run_state is not None:
             run_state["output_format"] = output_format

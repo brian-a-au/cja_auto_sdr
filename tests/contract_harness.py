@@ -24,6 +24,7 @@ import builtins
 import copy
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -698,6 +699,7 @@ def run_cli(
 
     # The first expansion can run the CLI itself, so it comes before the state is saved.
     arguments = tuple(workspace.expand(argv))
+    generator._data_view_cache.clear()  # A new process starts with an empty cache.
     before = _snapshot_tree(workspace.root)
     fake = FakeAdobe(org if org is not None else healthy_org())
     out, err = io.StringIO(), io.StringIO()
@@ -715,6 +717,7 @@ def run_cli(
             patch.dict(os.environ, _environment(workspace, env), clear=True),
             patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
             patch.object(sys, "stdin", io.StringIO("")),
+            patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
             patch.object(sign_in, "post_token_request", _token),
             fake.installed(),

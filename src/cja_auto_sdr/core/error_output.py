@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from typing import Any, ParamSpec, TextIO, TypeVar
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import api_connection_hint
+from cja_auto_sdr.core.logging import JSONFormatter
 
 _ERRORS_AS_JSON: ContextVar[bool] = ContextVar("cja_auto_sdr_errors_as_json", default=False)
 _P = ParamSpec("_P")
@@ -31,12 +33,31 @@ def scoped_error_output(function: Callable[_P, _R]) -> Callable[_P, _R]:
     @functools.wraps(function)
     def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         token = _ERRORS_AS_JSON.set(False)
+        last_resort = logging.lastResort
         try:
             return function(*args, **kwargs)
         finally:
             _ERRORS_AS_JSON.reset(token)
+            logging.lastResort = last_resort
 
     return wrapper
+
+
+class _MessageFormatter(logging.Formatter):
+    """Only the message of a record, without its traceback."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return record.getMessage()
+
+
+class _LastResortHandler(logging.Handler):
+    """Write to the stderr of the moment of the record, as ``logging.lastResort`` does."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            print(self.format(record), file=sys.stderr)
+        except Exception:  # A logging handler must never stop the run.
+            self.handleError(record)
 
 
 def discard_stdout() -> None:
@@ -50,8 +71,15 @@ def discard_stdout() -> None:
 
 
 def set_errors_as_json(enabled: bool) -> None:
-    """Set whether the errors of this run are JSON lines on stderr."""
+    """Set whether the errors of this run are JSON lines on stderr.
+
+    This also sets ``logging.lastResort``, the handler of the loggers that have no other one.
+    Python lets it print plain text with the traceback, next to the error line of the run.
+    """
     _ERRORS_AS_JSON.set(enabled)
+    handler = _LastResortHandler(logging.WARNING)
+    handler.setFormatter(JSONFormatter() if enabled else _MessageFormatter())
+    logging.lastResort = handler
 
 
 def errors_as_json() -> bool:
