@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.output.diff.common import (
     ANSIColors,
     _format_diff_value,
@@ -47,8 +48,7 @@ from cja_auto_sdr.output.diff.markdown import (
 from cja_auto_sdr.output.diff.pr_comment import write_diff_pr_comment_output
 
 if TYPE_CHECKING:
-    import logging
-
+    from cja_auto_sdr.core.logging import AnyLogger
     from cja_auto_sdr.diff.models import DiffResult
 
 
@@ -57,7 +57,7 @@ def write_diff_output(
     output_format: str,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
     summary_only: bool = False,
     side_by_side: bool = False,
@@ -85,15 +85,12 @@ def write_diff_output(
     Returns:
         Console output string (for console/pr-comment format) or None
     """
-    import json as _json
-
     from cja_auto_sdr.core.constants import should_generate_format
-    from cja_auto_sdr.core.json_io import replace_non_finite
 
     # Stdout JSON fast-path: emit JSON to stdout and skip file creation
     if output_to_stdout and output_format == "json":
-        data = replace_non_finite(build_diff_json_data(diff_result, changes_only=changes_only))
-        print(_json.dumps(data, indent=2, ensure_ascii=False))  # noqa: T201
+        data = build_diff_json_data(diff_result, changes_only=changes_only)
+        print(dumps_json(data, indent=2, ensure_ascii=False))  # noqa: T201
         return None
 
     os.makedirs(output_dir, exist_ok=True)

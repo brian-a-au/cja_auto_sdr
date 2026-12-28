@@ -16,10 +16,15 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __version__ = "1.0.0"
 
@@ -72,12 +77,13 @@ def extract_owner(owner_data: Any) -> tuple[str, str]:
             if candidate is not None and candidate != "":
                 owner_id = candidate
                 break
-        return (owner_data.get("name", ""), owner_id)
+        return (owner_data.get("name") or "", owner_id)
     if owner_data:
         return (str(owner_data), "")
     return ("", "")
 
 
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
 def extract_tags(tags_data: Any) -> list[str]:
     """Extract tag names from CJA API tags field.
 
@@ -104,8 +110,8 @@ def _is_missing_cell(value: Any) -> bool:
 def normalize_api_response(
     response: Any,
     response_type: str = "items",
-    logger: logging.Logger | None = None,
-) -> list[dict[str, Any]] | None:
+    logger: AnyLogger | None = None,
+) -> list[ComponentPayload] | None:
     """Normalize CJA API responses (DataFrame or list) to list of dicts.
 
     Args:
@@ -127,10 +133,11 @@ def normalize_api_response(
             log.info(f"No {response_type} found (empty DataFrame)")
             return None
         # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
-        return [
-            {key: value for key, value in record.items() if not _is_missing_cell(value)}
+        rows: Any = [
+            {str(key): value for key, value in record.items() if not _is_missing_cell(value)}
             for record in response.to_dict("records")
         ]
+        return cast("list[ComponentPayload]", rows)
 
     if isinstance(response, list):
         if not response:
@@ -170,20 +177,20 @@ def extract_short_name(full_id: Any, separator: str = "/") -> str:
                 return ""
         elif hasattr(is_na, "all") and bool(is_na.all()):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
 
-    full_id = str(full_id).strip()
-    if not full_id:
+    text = str(full_id).strip()
+    if not text:
         return ""
-    if separator in full_id:
-        return full_id.split(separator)[-1]
+    if separator in text:
+        return text.split(separator)[-1]
     # Also handle dot notation (XDM paths)
-    if "." in full_id:
-        return full_id.split(".")[-1]
-    return full_id
+    if "." in text:
+        return text.split(".")[-1]
+    return text
 
 
 # ==================== NORMALIZATION HELPERS ====================
@@ -207,7 +214,7 @@ def coerce_scalar_text(value: Any) -> str:
         is_na = pd.isna(value)
         if isinstance(is_na, bool) and is_na:
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
@@ -218,7 +225,7 @@ def coerce_scalar_text(value: Any) -> str:
             if iso_value is None:
                 return ""
             return str(iso_value).strip()
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # noqa: S110 - the value is turned into text below
             pass
 
     if pd.api.types.is_scalar(value):
@@ -281,7 +288,7 @@ class BatchProcessingStats:
     providing visibility into data quality issues.
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.processed = 0
         self.skipped = 0
         self.errors: list[str] = []
@@ -344,10 +351,10 @@ class BatchProcessingStats:
 
 
 def validate_required_id(
-    item_data: dict[str, Any],
+    item_data: Mapping[str, Any],
     id_field: str = "id",
     name_field: str = "name",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> str | None:
     """Validate that an item has a required ID field.
 

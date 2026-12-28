@@ -5,9 +5,12 @@
 from __future__ import annotations
 
 import sys
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import BANNER_WIDTH
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "interactive_select_dataviews",
@@ -16,10 +19,17 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def prompt_for_selection(options: list[tuple[str, str]], prompt_text: str) -> str | None:
@@ -91,7 +101,7 @@ def _parse_multi_selection(selection: str, item_count: int) -> tuple[list[int] |
             except ValueError:
                 return None, f"Invalid number: '{part}'."
 
-    invalid_indices = [index for index in selected_indices if index < 1 or index > item_count]
+    invalid_indices = [index for index in sorted(selected_indices) if index < 1 or index > item_count]
     if invalid_indices:
         return None, f"Invalid selection(s): {invalid_indices}. Valid range: 1-{item_count}"
 
@@ -103,8 +113,6 @@ def _parse_multi_selection(selection: str, item_count: int) -> tuple[list[int] |
 
 def interactive_select_dataviews(config_file: str = "config.json", profile: str | None = None) -> list[str]:
     """Interactively select one or more data views from the accessible list."""
-    generator = _generator_module()
-
     print()
     print("=" * BANNER_WIDTH)
     print("INTERACTIVE DATA VIEW SELECTION")
@@ -119,6 +127,7 @@ def interactive_select_dataviews(config_file: str = "config.json", profile: str 
     try:
         success, source, _ = generator.configure_cjapy(profile, config_file)
         if not success:
+            # cja-rule: allow CJA021 part of the dialog, which is all on stdout
             print(ConsoleColors.error(f"ERROR: {source}"))
             return []
         cja = generator.cjapy.CJA()
@@ -217,6 +226,7 @@ def interactive_select_dataviews(config_file: str = "config.json", profile: str 
             return selected_ids
 
     except FileNotFoundError:
+        # cja-rule: allow CJA021 part of the dialog, which is all on stdout
         print(ConsoleColors.error(f"ERROR: Configuration file '{config_file}' not found"))
         print()
         print("Generate a sample configuration file with:")
@@ -231,14 +241,14 @@ def interactive_select_dataviews(config_file: str = "config.json", profile: str 
         print(ConsoleColors.warning("Operation cancelled."))
         return []
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
+        # cja-rule: allow CJA021 part of the dialog, which is all on stdout
         print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {e!s}"))
         generator._print_api_hint(e, file=sys.stdout)
         return []
 
 
-def interactive_wizard(config_file: str = "config.json", profile: str | None = None):
+def interactive_wizard(config_file: str = "config.json", profile: str | None = None) -> generator.WizardConfig | None:
     """Guide the user through SDR generation with interactive prompts."""
-    generator = _generator_module()
 
     def prompt_choice(prompt: str, options: list[tuple[str, str]], default: str | None = None) -> str | None:
         print()
@@ -325,6 +335,7 @@ def interactive_wizard(config_file: str = "config.json", profile: str | None = N
     try:
         success, source, _ = generator.configure_cjapy(profile, config_file)
         if not success:
+            # cja-rule: allow CJA021 part of the dialog, which is all on stdout
             print(ConsoleColors.error(f"ERROR: {source}"))
             return None
         cja = generator.cjapy.CJA()
@@ -400,10 +411,12 @@ def interactive_wizard(config_file: str = "config.json", profile: str | None = N
             break
 
     except FileNotFoundError:
+        # cja-rule: allow CJA021 part of the dialog, which is all on stdout
         print(ConsoleColors.error(f"ERROR: Configuration file '{config_file}' not found"))
         print("Run: cja_auto_sdr --sample-config")
         return None
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
+        # cja-rule: allow CJA021 part of the dialog, which is all on stdout
         print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {e!s}"))
         generator._print_api_hint(e, file=sys.stdout)
         return None

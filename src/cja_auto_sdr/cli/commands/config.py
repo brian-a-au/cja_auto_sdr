@@ -9,7 +9,8 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY, MIN_PYTHON_VERSION
 from cja_auto_sdr.core.credential_notices import (
@@ -17,6 +18,8 @@ from cja_auto_sdr.core.credential_notices import (
     note_file_keys,
     warn_if_readable_by_others,
 )
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "_check_output_dir_access",
@@ -28,10 +31,18 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.core.logging import AnyLogger
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def _api_connection_hint(exc: Exception, *, context: str | None = None) -> str | None:
@@ -66,7 +77,6 @@ def _print_api_connection_failure(
 
 def generate_sample_config(output_path: str = "config.sample.json") -> bool:
     """Generate a sample configuration file."""
-    generator = _generator_module()
     sample_config = {
         "org_id": "YOUR_ORG_ID@AdobeOrg",
         "client_id": "your_client_id_here",
@@ -81,8 +91,7 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
     print()
 
     try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(sample_config, f, indent=2)
+        write_json_atomic_compatible(output_path, sample_config, indent=2, trailing_newline=False)
 
         print(f"✓ Sample configuration file created: {output_path}")
         print()
@@ -98,13 +107,13 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
         print("=" * generator.BANNER_WIDTH)
         return True
     except (PermissionError, OSError) as e:
+        # cja-rule: allow CJA021 the report of this command is on stdout, also in JSON
         print(generator.ConsoleColors.error(f"ERROR: Failed to create sample config: {e!s}"))
         return False
 
 
-def _read_config_status_file(config_file: str, logger: logging.Logger) -> tuple[dict[str, Any] | None, str | None]:
+def _read_config_status_file(config_file: str, logger: AnyLogger) -> tuple[dict[str, Any] | None, str | None]:
     """Read config JSON for --config-status and return a controlled error message on failure."""
-    generator = _generator_module()
     try:
         with open(config_file, encoding="utf-8") as f:
             payload = json.load(f)
@@ -123,13 +132,13 @@ def _read_config_status_file(config_file: str, logger: logging.Logger) -> tuple[
     return payload, None
 
 
-def _note_config_file(payload: dict[str, Any], config_file: str, logger: logging.Logger) -> None:
+def _note_config_file(payload: dict[str, Any], config_file: str, logger: AnyLogger) -> None:
     """Print the warnings that a real run prints for this config file."""
     warn_if_readable_by_others(config_file)
     note_file_keys(payload, config_file, logger)
 
 
-def _look_up(profile: str | None, config_file: str | Path, logger: logging.Logger) -> tuple[Any, dict[str, Any] | None]:
+def _look_up(profile: str | None, config_file: str | Path, logger: AnyLogger) -> tuple[Any, dict[str, Any] | None]:
     """Run the credential lookup of every command. Returns the result and the source where it stopped.
 
     The source is the one that gives the credential, or the partial source that
@@ -150,7 +159,9 @@ def _look_up(profile: str | None, config_file: str | Path, logger: logging.Logge
 
     for notice in found.notices:
         emit_notice(notice["code"], notice["message"])
-    decider = found.winner or next((entry for entry in found.sources if entry.get("skipped") == "partial"), None)
+    decider = found.winner
+    if decider is None:
+        decider = next((entry for entry in found.sources if entry.get("skipped") == "partial"), None)
     return found, decider
 
 
@@ -168,8 +179,6 @@ def _source_label(entry: dict[str, Any], *, profile: str | None, config_file: st
 
 def show_config_status(config_file: str = "config.json", profile: str | None = None, output_json: bool = False) -> bool:
     """Show configuration status without connecting to API."""
-    generator = _generator_module()
-
     if not output_json:
         print()
         print("=" * generator.BANNER_WIDTH)
@@ -181,8 +190,9 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
 
     def _emit_config_status_error(message: str, *, include_help: bool = False) -> bool:
         if output_json:
-            print(json.dumps({"error": message, "valid": False}, indent=2))
+            print(dumps_json({"error": message, "valid": False}, indent=2))
         else:
+            # cja-rule: allow CJA021 the report of this command is on stdout, also in JSON
             print(generator.ConsoleColors.error(f"ERROR: {message}"))
             if include_help:
                 print()
@@ -241,7 +251,7 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
         }
         if found.problems:
             result["error"] = found.problems[0]["message"]
-        print(json.dumps(result, indent=2))
+        print(dumps_json(result, indent=2))
     else:
         print(f"Source: {config_source}")
         print()
@@ -315,8 +325,6 @@ def validate_config_only(
     output_dir: str = ".",
 ) -> bool:
     """Validate configuration and API connectivity without processing data views."""
-    generator = _generator_module()
-
     print()
     print("=" * generator.BANNER_WIDTH)
     print("CONFIGURATION VALIDATION")
@@ -441,7 +449,7 @@ def validate_config_only(
     print()
     print("  To see every source that the lookup reads, run: cja_auto_sdr --show-config")
 
-    if not all_passed:
+    if not all_passed or active_credentials is None:
         print()
         print("=" * generator.BANNER_WIDTH)
         print(generator.ConsoleColors.error("VALIDATION FAILED - Fix issues above"))

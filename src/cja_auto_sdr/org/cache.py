@@ -8,15 +8,16 @@ repeat analysis runs, and a lock mechanism to prevent concurrent runs.
 from __future__ import annotations
 
 import contextlib
-import errno
 import json
 import logging
 import math
 import os
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.json_io import load_json_cached, write_json_atomic
 from cja_auto_sdr.core.locks import backends as _lock_backends
@@ -38,6 +39,9 @@ from cja_auto_sdr.org.snapshot_utils import (
     snapshot_path_text,
     snapshot_slug,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST = 25
 
@@ -92,7 +96,12 @@ class OrgReportLock:
         self.acquired = self._try_acquire()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         if self.acquired:
             self._release()
 
@@ -119,29 +128,7 @@ class OrgReportLock:
     @staticmethod
     def _is_process_running(pid: int) -> bool:
         """Legacy helper kept for compatibility with existing tests."""
-        if isinstance(pid, bool):
-            return False
-        try:
-            normalized_pid = int(pid)
-        except (TypeError, ValueError, OverflowError):
-            return False
-        if normalized_pid <= 0:
-            return False
-        if _lock_backends._IS_WINDOWS:
-            # Signal 0 is CTRL_C_EVENT on Windows, so os.kill is not a probe there.
-            return _lock_backends._is_windows_process_running(normalized_pid)
-        try:
-            os.kill(normalized_pid, 0)  # Signal 0 doesn't kill, just checks
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            # EPERM means the process exists but we do not have permission to signal it.
-            return True
-        except OverflowError:
-            return False
-        except OSError as e:
-            return e.errno == errno.EPERM
+        return _lock_backends.is_process_running(pid)
 
     def get_lock_info(self) -> dict[str, Any] | None:
         """Get information about the current lock holder.
@@ -159,7 +146,7 @@ class OrgReportCache:
     Cache is JSON-based and stores component IDs, counts, and metadata.
     """
 
-    def __init__(self, cache_dir: Path | None = None, logger: logging.Logger | None = None):
+    def __init__(self, cache_dir: Path | None = None, logger: AnyLogger | None = None):
         """Initialize the cache.
 
         Args:
@@ -389,7 +376,7 @@ class OrgReportCache:
         if cutoff is None:
             return False
 
-        snapshot_epoch = snapshot.get("generated_at_epoch")
+        snapshot_epoch: float | None = snapshot.get("generated_at_epoch")
         if snapshot_epoch is None:
             return False
         # Avoid a lossy epoch round trip at datetime.max (float rounding can
@@ -505,7 +492,7 @@ class OrgReportCache:
         org_id: str | None = None,
         keep_last: int = 0,
         keep_since_days: int | None = None,
-        preserved_snapshot_paths: list[str | Path] | tuple[str | Path, ...] = (),
+        preserved_snapshot_paths: Sequence[str | Path] = (),
     ) -> list[str]:
         """Delete persisted org-report snapshots outside the requested retention window."""
         if keep_last <= 0 and keep_since_days is None:
@@ -756,8 +743,8 @@ class OrgReportCache:
         return {
             "data_view_id": summary.data_view_id,
             "data_view_name": summary.data_view_name,
-            "metric_ids": list(summary.metric_ids),
-            "dimension_ids": list(summary.dimension_ids),
+            "metric_ids": sorted(summary.metric_ids),
+            "dimension_ids": sorted(summary.dimension_ids),
             "metric_count": summary.metric_count,
             "dimension_count": summary.dimension_count,
             "status": summary.status,

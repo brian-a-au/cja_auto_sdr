@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
-from typing import Any, ClassVar, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar
 
 import pandas as pd
 
+from cja_auto_sdr.core.api_types import ApiText
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.diff.models import (
     LIMITATION_DEFINITION_MISSING,
     LIMITATION_SHOW_ONLY_GATE_SCOPE,
@@ -23,7 +26,16 @@ from cja_auto_sdr.diff.models import (
 from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
 from cja_auto_sdr.inventory.utils import extract_short_name, normalize_func_name
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
+
 _DiffT = TypeVar("_DiffT", ComponentDiff, InventoryItemDiff)
+# (id, name, change type, source item, target item, changed fields) -> diff object
+_ItemT = TypeVar("_ItemT", bound=Mapping[str, Any])
+_DiffFactory: TypeAlias = Callable[
+    [str, ApiText, ChangeType, _ItemT | None, _ItemT | None, dict[str, tuple[Any, Any]] | None], _DiffT
+]
 
 
 class DataViewComparator:
@@ -121,7 +133,7 @@ class DataViewComparator:
 
     def __init__(
         self,
-        logger: logging.Logger | None = None,
+        logger: AnyLogger | None = None,
         ignore_fields: list[str] | None = None,
         compare_fields: list[str] | None = None,
         use_extended_fields: bool = False,
@@ -248,7 +260,7 @@ class DataViewComparator:
             inventories.append("segments")
 
         limitations = [LIMITATION_THRESHOLD_COMPONENTS_ONLY]
-        if self.show_only:
+        if self.show_only is not None:
             limitations.append(LIMITATION_SHOW_ONLY_GATE_SCOPE)
         if "fieldDefinition" in effective_fields and self._field_definition_missing(source, target, component_types):
             limitations.append(LIMITATION_DEFINITION_MISSING)
@@ -259,7 +271,7 @@ class DataViewComparator:
             component_types=component_types,
             inventories=inventories,
             metadata_policy="included" if self.include_metadata else "reported",
-            show_only=sorted(self.show_only) if self.show_only else None,
+            show_only=sorted(self.show_only) if self.show_only is not None else None,
             limitations=limitations,
         )
 
@@ -287,7 +299,7 @@ class DataViewComparator:
                     with_definition += 1
         return matched > 0 and with_definition == 0
 
-    def _has_definition(self, component: dict) -> bool:
+    def _has_definition(self, component: Mapping[str, Any]) -> bool:
         normalized = self._normalize_field_definition(component.get("fieldDefinition"))
         return normalized not in (("null",), ("str", ""), ("array", ()), ("object", ()))
 
@@ -301,13 +313,13 @@ class DataViewComparator:
 
     def _compare_items_generic(
         self,
-        source_list: list[dict],
-        target_list: list[dict],
+        source_list: Sequence[_ItemT],
+        target_list: Sequence[_ItemT],
         id_field: str,
-        name_extractor: callable,
-        diff_factory: callable,
-        find_changed_fields: callable,
-    ) -> list:
+        name_extractor: Callable[[_ItemT], ApiText],
+        diff_factory: _DiffFactory[_ItemT, _DiffT],
+        find_changed_fields: Callable[[_ItemT, _ItemT], dict[str, tuple[Any, Any]]],
+    ) -> list[_DiffT]:
         """Generic comparison logic for items identified by an ID field.
 
         Args:
@@ -323,8 +335,8 @@ class DataViewComparator:
         """
         diffs = []
 
-        source_map = {item.get(id_field): item for item in source_list if item.get(id_field)}
-        target_map = {item.get(id_field): item for item in target_list if item.get(id_field)}
+        source_map: dict[str, _ItemT] = {item[id_field]: item for item in source_list if item.get(id_field)}
+        target_map: dict[str, _ItemT] = {item[id_field]: item for item in target_list if item.get(id_field)}
 
         all_ids = set(source_map.keys()) | set(target_map.keys())
 
@@ -332,15 +344,15 @@ class DataViewComparator:
             source_item = source_map.get(item_id)
             target_item = target_map.get(item_id)
 
-            if source_item and not target_item:
+            if source_item is not None and target_item is None:
                 diffs.append(
                     diff_factory(item_id, name_extractor(source_item), ChangeType.REMOVED, source_item, None, None),
                 )
-            elif target_item and not source_item:
+            elif target_item is not None and source_item is None:
                 diffs.append(
                     diff_factory(item_id, name_extractor(target_item), ChangeType.ADDED, None, target_item, None),
                 )
-            else:
+            elif source_item is not None and target_item is not None:
                 changed_fields = find_changed_fields(source_item, target_item)
                 change_type = ChangeType.MODIFIED if changed_fields else ChangeType.UNCHANGED
                 diffs.append(
@@ -358,15 +370,23 @@ class DataViewComparator:
 
     def _compare_inventory_items(
         self,
-        source_list: list[dict],
-        target_list: list[dict],
+        source_list: list[dict[str, Any]] | None,
+        target_list: list[dict[str, Any]] | None,
         inventory_type: str,
         id_field: str = "id",
     ) -> list[InventoryItemDiff]:
-        def name_extractor(item: dict) -> str:
-            return self._inventory_field_value(item, inventory_type, "name", "Unknown")
+        def name_extractor(item: dict[str, Any]) -> ApiText:
+            name: ApiText = self._inventory_field_value(item, inventory_type, "name", "Unknown")
+            return name
 
-        def diff_factory(item_id, name, change_type, source, target, changed_fields):
+        def diff_factory(
+            item_id: str,
+            name: ApiText,
+            change_type: ChangeType,
+            source: dict[str, Any] | None,
+            target: dict[str, Any] | None,
+            changed_fields: dict[str, tuple[Any, Any]] | None,
+        ) -> InventoryItemDiff:
             return InventoryItemDiff(
                 id=item_id,
                 name=name,
@@ -377,19 +397,19 @@ class DataViewComparator:
                 changed_fields=changed_fields or {},
             )
 
-        def find_changed(source_item, target_item):
+        def find_changed(source_item: dict[str, Any], target_item: dict[str, Any]) -> dict[str, tuple[Any, Any]]:
             return self._find_inventory_changed_fields(source_item, target_item, inventory_type)
 
         return self._compare_items_generic(
-            source_list,
-            target_list,
+            source_list or [],
+            target_list or [],
             id_field,
             name_extractor,
             diff_factory,
             find_changed,
         )
 
-    def _inventory_field_value(self, item: dict, inventory_type: str, field: str, default: Any = None) -> Any:
+    def _inventory_field_value(self, item: dict[str, Any], inventory_type: str, field: str, default: Any = None) -> Any:
         serialized_field = self.INVENTORY_FIELD_ALIASES.get(inventory_type, {}).get(field)
         if serialized_field is not None and serialized_field in item:
             return item[serialized_field]
@@ -397,8 +417,8 @@ class DataViewComparator:
 
     def _find_inventory_changed_fields(
         self,
-        source: dict,
-        target: dict,
+        source: dict[str, Any],
+        target: dict[str, Any],
         inventory_type: str,
     ) -> dict[str, tuple[Any, Any]]:
         changed = {}
@@ -449,7 +469,7 @@ class DataViewComparator:
                     if self._masks_references:
                         self._mask_definition_references(definition, inventory_type)
                     # Canonical JSON preserves JSON types (in particular true versus 1).
-                    definitions.append(json.dumps(definition, sort_keys=True, separators=(",", ":")))
+                    definitions.append(dumps_json(definition, sort_keys=True, separators=(",", ":")))
                 if definitions[0] != definitions[1]:
                     changed["definition_json"] = (source_definition, target_definition)
 
@@ -468,9 +488,11 @@ class DataViewComparator:
             else ("segment_id", "id", "name", "metric", "value", "val")
         )
 
-        def reference_path(value: Any) -> tuple | None:
+        def reference_path(value: Any) -> tuple[Any, ...] | None:
             if isinstance(value, dict):
-                candidates = ((key, value[key]) for key in reference_keys if key in value)
+                candidates: Iterable[tuple[str | int, Any]] = (
+                    (key, value[key]) for key in reference_keys if key in value
+                )
             elif isinstance(value, list):
                 candidates = enumerate(value)
             else:
@@ -482,7 +504,7 @@ class DataViewComparator:
                     return (key, *path)
             return None
 
-        def mask(node: dict, field: str) -> None:
+        def mask(node: dict[str, Any], field: str) -> None:
             path = reference_path(node[field])
             if path is None:
                 return
@@ -533,8 +555,8 @@ class DataViewComparator:
                         mask(node, field)
                 for key in ("val", "evt", "attribute"):
                     mask_operand(node.get(key))
-                child_keys = ("pred", "container", "exclude")
-                list_keys = ("preds", "checkpoints", "stream")
+                child_keys: tuple[str, ...] = ("pred", "container", "exclude")
+                list_keys: tuple[str, ...] = ("preds", "checkpoints", "stream")
             else:
                 func = normalize_func_name(node.get("func"))
                 if func == "metric" and "metric_references" in self.ignore_fields and "name" in node:
@@ -581,7 +603,7 @@ class DataViewComparator:
                 mask_plain_formula(definition, "formula")
 
     def _apply_show_only_filter(self, diffs: list[_DiffT]) -> list[_DiffT]:
-        if not self.show_only:
+        if self.show_only is None:
             return diffs
 
         type_map = {
@@ -597,14 +619,22 @@ class DataViewComparator:
 
     def _compare_components(
         self,
-        source_list: list[dict],
-        target_list: list[dict],
+        source_list: list[ComponentPayload],
+        target_list: list[ComponentPayload],
         _component_type: str,
     ) -> list[ComponentDiff]:
-        def name_extractor(item: dict) -> str:
+        def name_extractor(item: ComponentPayload) -> ApiText:
+            # cja-rule: allow CJA005 the writers show a null name as blank
             return item.get("name", item.get("title", "Unknown"))
 
-        def diff_factory(item_id, name, change_type, source, target, changed_fields):
+        def diff_factory(
+            item_id: str,
+            name: ApiText,
+            change_type: ChangeType,
+            source: ComponentPayload | None,
+            target: ComponentPayload | None,
+            changed_fields: dict[str, tuple[Any, Any]] | None,
+        ) -> ComponentDiff:
             return ComponentDiff(
                 id=item_id,
                 name=name,
@@ -623,7 +653,7 @@ class DataViewComparator:
             self._find_changed_fields,
         )
 
-    def _find_changed_fields(self, source: dict, target: dict) -> dict[str, tuple[Any, Any]]:
+    def _find_changed_fields(self, source: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str, tuple[Any, Any]]:
         changed = {}
 
         for field in self.compare_fields:
@@ -654,7 +684,7 @@ class DataViewComparator:
             try:
                 if pd.isna(value):
                     return ""
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
                 # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
                 pass
         if isinstance(value, str):
@@ -686,7 +716,7 @@ class DataViewComparator:
 
         return canonical(value)
 
-    def _normalize_dict(self, d: dict) -> dict:
+    def _normalize_dict(self, d: dict[str, Any]) -> dict[str, Any]:
         if not d:
             return {}
         result = {}

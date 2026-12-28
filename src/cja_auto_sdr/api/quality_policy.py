@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
+from cja_auto_sdr.core.json_io import dumps_json, write_csv_atomic_compatible, write_json_atomic_compatible
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -177,7 +179,7 @@ def normalize_quality_severity(severity: str) -> str:
     return normalized
 
 
-def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, int]:
+def count_quality_issues_by_severity(issues: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """Count quality issues by severity in canonical order."""
     counts = dict.fromkeys(QUALITY_SEVERITY_ORDER, 0)
     for issue in issues:
@@ -187,7 +189,7 @@ def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, 
     return {severity: count for severity, count in counts.items() if count > 0}
 
 
-def has_quality_issues_at_or_above(issues: list[dict[str, Any]], threshold: str) -> bool:
+def has_quality_issues_at_or_above(issues: Iterable[Mapping[str, Any]], threshold: str) -> bool:
     """Return True if at least one issue meets/exceeds the configured severity."""
     threshold_rank = QUALITY_SEVERITY_RANK[normalize_quality_severity(threshold)]
     for issue in issues:
@@ -230,7 +232,7 @@ def write_quality_report_output(
 
     if output_to_stdout:
         if report_format == "json":
-            json.dump(issues, sys.stdout, indent=2, ensure_ascii=False)
+            sys.stdout.write(dumps_json(issues, indent=2, ensure_ascii=False))
             print()
         else:
             issues_df.to_csv(sys.stdout, index=False)
@@ -245,9 +247,8 @@ def write_quality_report_output(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     if report_format == "json":
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(issues, f, indent=2, ensure_ascii=False)
+        write_json_atomic_compatible(output_path, issues, indent=2, ensure_ascii=False, trailing_newline=False)
     else:
-        issues_df.to_csv(output_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(issues_df, output_path)
 
     return str(output_path)

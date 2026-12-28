@@ -4,14 +4,17 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, overload
 
 import cjapy
 
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
+from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "_build_inspection_name_resolution_logger",
@@ -26,27 +29,37 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
 
 
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.core.logging import AnyLogger
+else:
+    generator = LazyModule(__name__, "_generator_module")
+
+
 def _build_name_resolution_result(
     resolved_ids: list[str],
     name_to_ids_map: dict[str, list[str]],
-    diagnostics: Any,
+    diagnostics: generator.NameResolutionDiagnostics,
     *,
     include_diagnostics: bool,
-):
+) -> generator.NameResolutionResult | generator.NameResolutionResultWithDiagnostics:
     """Return either legacy 2-tuple or extended 3-tuple name-resolution output."""
-    result = (resolved_ids, name_to_ids_map, diagnostics)
-    return result if include_diagnostics else result[:2]
+    if include_diagnostics:
+        return resolved_ids, name_to_ids_map, diagnostics
+    return resolved_ids, name_to_ids_map
 
 
-def _coerce_name_resolution_result(result):
+def _coerce_name_resolution_result(
+    result: generator.NameResolutionResult | generator.NameResolutionResultWithDiagnostics,
+) -> generator.NameResolutionResultWithDiagnostics:
     """Normalize name-resolution return values into a diagnostics-bearing tuple."""
-    generator = _generator_module()
     if len(result) == 2:
         resolved_ids, name_to_ids_map = result
         return resolved_ids, name_to_ids_map, generator.NameResolutionDiagnostics()
@@ -66,19 +79,51 @@ def _build_inspection_name_resolution_logger() -> logging.Logger:
     return logger
 
 
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    include_diagnostics: Literal[False] = ...,
+    emit_api_hints: bool = ...,
+) -> generator.NameResolutionResult: ...
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    *,
+    include_diagnostics: Literal[True],
+    emit_api_hints: bool = ...,
+) -> generator.NameResolutionResultWithDiagnostics: ...
+@overload
+def resolve_data_view_names(
+    identifiers: list[str],
+    config_file: str = ...,
+    logger: AnyLogger | None = ...,
+    suggest_similar: bool = ...,
+    profile: str | None = ...,
+    match_mode: str = ...,
+    include_diagnostics: bool = ...,
+    emit_api_hints: bool = ...,
+) -> generator.NameResolutionResult | generator.NameResolutionResultWithDiagnostics: ...
 def resolve_data_view_names(
     identifiers: list[str],
     config_file: str = "config.json",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
     suggest_similar: bool = True,
     profile: str | None = None,
     match_mode: str = "exact",
     include_diagnostics: bool = False,
     emit_api_hints: bool = True,
-):
+) -> generator.NameResolutionResult | generator.NameResolutionResultWithDiagnostics:
     """Resolve data view names to IDs while preserving legacy return contracts."""
-    generator = _generator_module()
-
     if logger is None:
         logger = logging.getLogger(__name__)
 
@@ -149,10 +194,9 @@ def resolve_data_view_names(
 
         for dv in available_dvs:
             if isinstance(dv, dict):
-                dv_id = dv.get("id")
-                dv_name = dv.get("name")
-                # On pandas 3 a null name arrives as NaN, which is truthy but is not text.
-                if dv_id and dv_name and isinstance(dv_name, str):
+                dv_id = api_text(dv.get("id"))
+                dv_name = api_text(dv.get("name"))
+                if dv_id and dv_name:
                     id_to_name_lookup[dv_id] = dv_name
                     name_to_id_lookup.setdefault(dv_name, []).append(dv_id)
                     name_to_id_lookup_ci.setdefault(dv_name.lower(), []).append(dv_id)
@@ -294,7 +338,19 @@ def resolve_data_view_names(
         )
 
 
-def _stats_error_row(data_view_id: str, error: Exception) -> dict[str, Any]:
+class StatsRow(TypedDict):
+    """One row of ``--stats``. Every value is ready to print, so a null name cannot get in here."""
+
+    id: str
+    name: str
+    owner: str
+    metrics: int
+    dimensions: int
+    total_components: int
+    description: str
+
+
+def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
     """Build a consistent non-fatal stats error row for one data view."""
     return {
         "id": data_view_id,
@@ -315,16 +371,14 @@ def _require_numeric_component_count_for_stats(
     component_label: str,
 ) -> int:
     """Return a strict numeric component count for stats rows or raise for invalid payloads."""
-    generator = _generator_module()
     count = generator._count_component_items_for_fetch_spec(cja, data_view_id, fetch_spec)
     if isinstance(count, int):
         return count
     raise ValueError(f"Failed to retrieve {component_label} for data view '{data_view_id}'")
 
 
-def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
+def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:
     """Fetch one data view's stats row. Raises on API/runtime errors."""
-    generator = _generator_module()
     raw_dv_info = generator._fetch_dataview_lookup_payload(cja, data_view_id)
     dv_info, lookup_failure_reason, _ = generator._coerce_valid_dataview_lookup_payload(
         raw_dv_info,
@@ -359,9 +413,8 @@ def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> dict[str, Any]:
     }
 
 
-def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: logging.Logger) -> dict[str, Any]:
+def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> StatsRow:
     """Return one stats row, converting non-fatal per-item failures into an ERROR row."""
-    generator = _generator_module()
     try:
         return _collect_stats_row(cja, data_view_id)
     except generator.RECOVERABLE_STATS_ROW_EXCEPTIONS as e:
@@ -370,14 +423,13 @@ def _collect_stats_row_with_fallback(cja: cjapy.CJA, data_view_id: str, logger: 
 
 
 def _collect_stats_rows(
-    cja: cjapy.CJA, data_view_ids: list[str], logger: logging.Logger
-) -> tuple[list[dict[str, Any]], list[str]]:
+    cja: cjapy.CJA, data_view_ids: list[str], logger: AnyLogger
+) -> tuple[list[StatsRow], list[str]]:
     """Collect one row per data view, plus the IDs whose rows failed.
 
     Failures are tracked by ID, not by the ``ERROR`` row name, because a real data view can be named ``ERROR``.
     """
-    generator = _generator_module()
-    rows: list[dict[str, Any]] = []
+    rows: list[StatsRow] = []
     failed_ids: list[str] = []
     for data_view_id in data_view_ids:
         try:
@@ -402,7 +454,6 @@ def show_stats(
 
     ``unresolved_names`` are data view names that matched nothing; each becomes a failed ERROR row.
     """
-    generator = _generator_module()
     is_stdout = output_file in ("-", "stdout")
     is_machine_readable = generator._is_machine_readable_output(output_format, output_file)
     writes_file = output_format in ("json", "csv") and not is_stdout
@@ -444,7 +495,7 @@ def show_stats(
             failed_ids.append(unresolved)
 
         if output_format == "json" or (is_stdout and output_format != "csv"):
-            output_data = json.dumps(
+            output_data = dumps_json(
                 {
                     "stats": stats_data,
                     "count": len(stats_data),
@@ -455,7 +506,7 @@ def show_stats(
                     },
                 },
                 indent=2,
-                allow_nan=False,
+                reject_non_finite=True,
             )
             if is_stdout or not output_file:
                 generator._print_to_stdout(output_data)
@@ -464,11 +515,14 @@ def show_stats(
         elif output_format == "csv":
             lines = ["id,name,owner,metrics,dimensions,total_components"]
             for item in stats_data:
+                # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                 name = item["name"].replace('"', '""')
+                # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                 owner = item["owner"].replace('"', '""')
                 item_id = str(item["id"])
                 if any(ch in item_id for ch in (",", '"', "\r", "\n")):
                     # Unresolved names land in the id column; quote them like name and owner
+                    # cja-rule: allow CJA011 only the names are quoted here, which csv.writer cannot do
                     item_id = '"' + item_id.replace('"', '""') + '"'
                 lines.append(
                     f'{item_id},"{name}","{owner}",{item["metrics"]},{item["dimensions"]},{item["total_components"]}'

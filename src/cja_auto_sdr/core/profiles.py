@@ -15,7 +15,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 import requests
 
@@ -56,7 +57,8 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_error_summary,
     api_connection_hint,
 )
-from cja_auto_sdr.core.json_io import write_json_atomic
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic
+from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.core.version import __version__
 
@@ -82,10 +84,20 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.core.logging import AnyLogger
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def get_cja_home() -> Path:
@@ -98,12 +110,12 @@ def get_cja_home() -> Path:
 
 def get_profiles_dir() -> Path:
     """Get profiles directory (~/.cja/orgs/)."""
-    return _generator_module().get_cja_home() / "orgs"
+    return generator.get_cja_home() / "orgs"
 
 
 def get_profile_path(profile_name: str) -> Path:
     """Get the path to a specific profile directory."""
-    return _generator_module().get_profiles_dir() / profile_name
+    return generator.get_profiles_dir() / profile_name
 
 
 def validate_profile_name(name: str) -> tuple[bool, str | None]:
@@ -143,6 +155,7 @@ def suggest_profile_name(name: str, profiles_dir: Path) -> str:
     """
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
     stem = re.sub(r"^[^A-Za-z0-9]+", "", stem)
+    # cja-rule: allow CJA012 a profile name, which has no place for a mark
     stem = re.sub(r"-+\Z", "", stem[:_PROFILE_NAME_MAX]) or "profile"
     candidate, number = stem, 1
     while os.path.lexists(profiles_dir / candidate):
@@ -162,7 +175,7 @@ def profile_rename_hint(name: str) -> str | None:
     """
     if validate_profile_name(name)[0] or not _is_one_folder_name(name):
         return None
-    profiles_dir = _generator_module().get_profiles_dir()
+    profiles_dir = generator.get_profiles_dir()
     old_path = profiles_dir / name
     if not os.path.isdir(old_path):
         return None
@@ -200,9 +213,7 @@ def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
             note_file_keys(config, config_file, logging.getLogger(__name__))
             return filter_credentials(config)
         return None
-    except OSError:
-        return None
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return None
 
 
@@ -385,19 +396,17 @@ def read_profile_credentials_quietly(profile_name: str) -> dict[str, str] | None
     return read_config_credentials_quietly(folder / "config.json") or None
 
 
-def load_profile_credentials(profile_name: str, logger: logging.Logger) -> dict[str, str] | None:
+def load_profile_credentials(profile_name: str, logger: AnyLogger) -> dict[str, str]:
     """Load the credential of a profile from its ``config.json``.
 
     A profile is one source, so it is one file. A ``.env`` file in the profile
     folder is not read: beside ``config.json`` it gives a warning, and alone it
     is an error that gives the command that writes it as ``config.json``.
     """
-    generator = _generator_module()
-
     is_valid, error_msg = generator.validate_profile_name(profile_name)
     if not is_valid:
         hint = profile_rename_hint(profile_name)
-        message = f"{error_msg} {hint}" if hint else error_msg
+        message = f"{error_msg} {hint}" if hint else str(error_msg)
         raise ProfileConfigError(message, profile_name=profile_name, code="invalid_profile_name")
 
     profile_path = generator.get_profile_path(profile_name)
@@ -486,12 +495,11 @@ def _read_profile_org_id(profile_path: Path) -> str | None:
 
 def list_profiles(output_format: str = "table") -> bool:
     """List all configured profiles."""
-    generator = _generator_module()
     profiles_dir = generator.get_profiles_dir()
 
     if not os.path.exists(profiles_dir):
         if output_format == "json":
-            print(json.dumps({"profiles": [], "count": 0}, indent=2))
+            print(dumps_json({"profiles": [], "count": 0}, indent=2))
         else:
             print()
             print("No profiles directory found.")
@@ -502,7 +510,7 @@ def list_profiles(output_format: str = "table") -> bool:
             print()
         return True
 
-    profiles = []
+    profiles: list[dict[str, Any]] = []
     active_profile = resolve_active_profile(None)
 
     for item in sorted(profiles_dir.iterdir()):
@@ -543,7 +551,7 @@ def list_profiles(output_format: str = "table") -> bool:
             )
 
     if output_format == "json":
-        print(json.dumps({"profiles": profiles, "count": len(profiles), "active": active_profile}, indent=2))
+        print(dumps_json({"profiles": profiles, "count": len(profiles), "active": active_profile}, indent=2))
         return True
 
     print()
@@ -582,10 +590,22 @@ def list_profiles(output_format: str = "table") -> bool:
     return True
 
 
+def read_secret(prompt: str) -> str:
+    """Read a secret from the terminal, and raise ``getpass.GetPassWarning`` when it would be shown.
+
+    Without a terminal, ``getpass`` only warns and then shows the typed text. Here the warning is an error,
+    so nothing is read.
+    """
+    import getpass
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass(prompt)  # noqa: TID251 - this is the helper
+
+
 def add_profile_interactive(profile_name: str) -> bool:
     """Interactively create a new profile."""
-    generator = _generator_module()
-
     is_valid, error_msg = generator.validate_profile_name(profile_name)
     if not is_valid:
         print(ConsoleColors.error(f"Error: {error_msg}"), file=sys.stderr)
@@ -634,7 +654,7 @@ def add_profile_interactive(profile_name: str) -> bool:
         import getpass
 
         try:
-            secret = getpass.getpass("Client Secret: ").strip()
+            secret = read_secret("Client Secret: ").strip()
         except getpass.GetPassWarning:
             print(
                 ConsoleColors.error(
@@ -772,8 +792,6 @@ def load_profile_import_source(source_file: str | Path) -> dict[str, str]:
 
 def import_profile_non_interactive(profile_name: str, source_file: str | Path, overwrite: bool = False) -> bool:
     """Import a profile from JSON or ``.env`` without prompts."""
-    generator = _generator_module()
-
     is_valid_name, error_msg = generator.validate_profile_name(profile_name)
     if not is_valid_name:
         print(ConsoleColors.error(f"Error: {error_msg}"), file=sys.stderr)
@@ -851,13 +869,12 @@ def mask_sensitive_value(value: str, show_chars: int = 4) -> str:
     if len(value) <= show_chars * 2:
         return "*" * len(value)
 
+    # cja-rule: allow CJA012 this is a mask
     return f"{value[:show_chars]}{'*' * (len(value) - show_chars * 2)}{value[-show_chars:]}"
 
 
 def show_profile(profile_name: str) -> bool:
     """Display profile configuration with masked sensitive values."""
-    generator = _generator_module()
-
     try:
         logger = logging.getLogger("profile_show")
         logger.setLevel(logging.WARNING)
@@ -923,7 +940,7 @@ class _ProductAnswer:
     token_received: bool | None = None
 
 
-def _watch_product_answers(cja: Any) -> _ProductAnswer:
+def _watch_product_answers(cja: cjapy.CJA) -> _ProductAnswer:
     """Record the HTTP status of each answer that the cjapy client gets.
 
     cjapy reads every answer as JSON and then reads its ``content`` key. A 403, a
@@ -1093,6 +1110,7 @@ def _product_access_failure(
         return "product_check_failed", _product_check_failed_message(None)
     summary = api_connection_error_summary(exc) or str(exc) or type(exc).__name__
     summary = _without_credential_values(summary, credentials or {})
+    # cja-rule: allow CJA012 the credentials standard sets this limit for all tools
     return "unreachable", f"The Customer Journey Analytics call failed: {summary[:MESSAGE_LIMIT]}"
 
 
@@ -1129,7 +1147,6 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     ``output_format="json"`` the result is printed as JSON in the live test
     shape of the Adobe credentials standard, and nothing else goes to stdout.
     """
-    generator = _generator_module()
     as_json = output_format == "json"
 
     def say(line: str = "") -> None:
@@ -1150,7 +1167,7 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     def finish(passed: bool) -> bool:
         result["ok"] = passed
         if as_json:
-            print(json.dumps(result, indent=2))
+            print(dumps_json(result, indent=2))
         return passed
 
     say()

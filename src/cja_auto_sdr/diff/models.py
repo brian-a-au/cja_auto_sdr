@@ -5,9 +5,12 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.version import __version__
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
 
 LIMITATION_SHOW_ONLY_GATE_SCOPE = "show_only_filters_change_detection"
 LIMITATION_THRESHOLD_COMPONENTS_ONLY = "warn_threshold_uses_component_percent_only"
@@ -28,13 +31,13 @@ class ComponentDiff:
     """Represents a diff for a single component (metric or dimension)."""
 
     id: str
-    name: str
+    name: ApiText
     change_type: ChangeType
-    source_data: dict | None = None  # Full data from source
-    target_data: dict | None = None  # Full data from target
+    source_data: Mapping[str, Any] | None = None  # Full data from source
+    target_data: Mapping[str, Any] | None = None  # Full data from target
     changed_fields: dict[str, tuple[Any, Any]] | None = None  # field -> (source_value, target_value)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -43,17 +46,17 @@ class ComponentDiff:
 class MetadataDiff:
     """Represents changes to data view metadata."""
 
-    source_name: str
-    target_name: str
+    source_name: ApiText
+    target_name: ApiText
     source_id: str
     target_id: str
-    source_owner: str = ""
-    target_owner: str = ""
-    source_description: str = ""
-    target_description: str = ""
-    changed_fields: dict[str, tuple[str, str]] | None = None
+    source_owner: ApiText = ""
+    target_owner: ApiText = ""
+    source_description: ApiText = ""
+    target_description: ApiText = ""
+    changed_fields: dict[str, tuple[ApiText, ApiText]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -291,14 +294,14 @@ class InventoryItemDiff:
     """Represents a diff for a single inventory item (calculated metric or segment)."""
 
     id: str
-    name: str
+    name: ApiText
     change_type: ChangeType
     inventory_type: str  # 'calculated_metric' or 'segment'
-    source_data: dict | None = None
-    target_data: dict | None = None
+    source_data: Mapping[str, Any] | None = None
+    target_data: Mapping[str, Any] | None = None
     changed_fields: dict[str, tuple[Any, Any]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -357,7 +360,7 @@ class DiffResult:
     segments_diffs: list[InventoryItemDiff] | None = None
     coverage: DiffCoverage | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.generated_at:
             self.generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         if not self.tool_version:
@@ -376,17 +379,18 @@ class DataViewSnapshot:
     snapshot_version: str = "1.0"
     created_at: str = ""
     data_view_id: str = ""
-    data_view_name: str = ""
-    owner: str = ""
-    description: str = ""
-    metrics: list[dict] = None  # Full metric data from API
-    dimensions: list[dict] = None  # Full dimension data from API
-    metadata: dict = None  # Tool version, counts, etc.
+    data_view_name: ApiText = ""
+    owner: ApiText = ""
+    description: ApiText = ""
+    # None is accepted for these three and replaced in __post_init__, so a reader never sees None.
+    metrics: list[ComponentPayload] = None  # type: ignore[assignment]  # Full metric data from API
+    dimensions: list[ComponentPayload] = None  # type: ignore[assignment]  # Full dimension data from API
+    metadata: dict[str, Any] = None  # type: ignore[assignment]  # Tool version, counts, etc.
     # Inventory data (optional, v2.0+)
-    calculated_metrics_inventory: list[dict] | None = None
-    segments_inventory: list[dict] | None = None
+    calculated_metrics_inventory: list[dict[str, Any]] | None = None
+    segments_inventory: list[dict[str, Any]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.created_at:
             self.created_at = datetime.now(UTC).isoformat()
         if self.metrics is None:
@@ -427,9 +431,14 @@ class DataViewSnapshot:
             },
         }
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """Convert snapshot to dictionary for JSON serialization."""
-        result = {
+        metadata: dict[str, Any] = {
+            "tool_version": self.metadata.get("tool_version", __version__),
+            "metrics_count": len(self.metrics),
+            "dimensions_count": len(self.dimensions),
+        }
+        result: dict[str, Any] = {
             "snapshot_version": self.snapshot_version,
             "created_at": self.created_at,
             "data_view_id": self.data_view_id,
@@ -438,18 +447,14 @@ class DataViewSnapshot:
             "description": self.description,
             "metrics": self.metrics,
             "dimensions": self.dimensions,
-            "metadata": {
-                "tool_version": self.metadata.get("tool_version", __version__),
-                "metrics_count": len(self.metrics),
-                "dimensions_count": len(self.dimensions),
-            },
+            "metadata": metadata,
         }
         if self.calculated_metrics_inventory is not None:
             result["calculated_metrics_inventory"] = self.calculated_metrics_inventory
-            result["metadata"]["calculated_metrics_count"] = len(self.calculated_metrics_inventory)
+            metadata["calculated_metrics_count"] = len(self.calculated_metrics_inventory)
         if self.segments_inventory is not None:
             result["segments_inventory"] = self.segments_inventory
-            result["metadata"]["segments_count"] = len(self.segments_inventory)
+            metadata["segments_count"] = len(self.segments_inventory)
         return result
 
     @staticmethod
@@ -484,7 +489,7 @@ class DataViewSnapshot:
                     raise ValueError(f"Invalid snapshot: {field}[{index}].{id_field} must be a string")
 
     @classmethod
-    def from_dict(cls, data: dict) -> DataViewSnapshot:
+    def from_dict(cls, data: dict[str, Any]) -> DataViewSnapshot:
         """Create snapshot from dictionary (loaded from JSON)."""
         cls.validate_payload(data, require_version=False)
         return cls(
@@ -492,8 +497,8 @@ class DataViewSnapshot:
             created_at=data.get("created_at", ""),
             data_view_id=data.get("data_view_id", ""),
             data_view_name=data.get("data_view_name", ""),
-            owner=data.get("owner", ""),
-            description=data.get("description", ""),
+            owner=data.get("owner") or "",
+            description=data.get("description") or "",
             metrics=data.get("metrics", []),
             dimensions=data.get("dimensions", []),
             metadata=data.get("metadata", {}),

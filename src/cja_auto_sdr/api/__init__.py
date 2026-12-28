@@ -11,6 +11,8 @@ to preserve backwards compatibility while modularization progresses.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cja_auto_sdr.api.resilience import (
     RETRYABLE_EXCEPTIONS,
     CircuitBreaker,
@@ -40,28 +42,42 @@ __all__ = [
 ]
 
 
-from cja_auto_sdr.core.lazy import make_getattr
+if TYPE_CHECKING:
+    from cja_auto_sdr.api.cache import (
+        SharedValidationCache,
+        ValidationCache,
+    )
+    from cja_auto_sdr.api.client import (
+        configure_cjapy,
+        initialize_cja,
+    )
+    from cja_auto_sdr.api.fetch import ParallelAPIFetcher
+    from cja_auto_sdr.api.quality import DataQualityChecker
+    from cja_auto_sdr.api.tuning import APIWorkerTuner
+    from cja_auto_sdr.api.validation import validate_data_view
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(
-    __name__,
-    [
-        "configure_cjapy",
-        "initialize_cja",
-        "validate_data_view",
-        "ParallelAPIFetcher",
-        "DataQualityChecker",
-        "ValidationCache",
-        "SharedValidationCache",
-        "APIWorkerTuner",
-    ],
-    mapping={
-        "configure_cjapy": "cja_auto_sdr.api.client",
-        "initialize_cja": "cja_auto_sdr.api.client",
-        "validate_data_view": "cja_auto_sdr.api.validation",
-        "ParallelAPIFetcher": "cja_auto_sdr.api.fetch",
-        "DataQualityChecker": "cja_auto_sdr.api.quality",
-        "ValidationCache": "cja_auto_sdr.api.cache",
-        "SharedValidationCache": "cja_auto_sdr.api.cache",
-        "APIWorkerTuner": "cja_auto_sdr.api.tuning",
-    },
-)
+    __getattr__ = make_getattr(
+        __name__,
+        [
+            "configure_cjapy",
+            "initialize_cja",
+            "validate_data_view",
+            "ParallelAPIFetcher",
+            "DataQualityChecker",
+            "ValidationCache",
+            "SharedValidationCache",
+            "APIWorkerTuner",
+        ],
+        mapping={
+            "configure_cjapy": "cja_auto_sdr.api.client",
+            "initialize_cja": "cja_auto_sdr.api.client",
+            "validate_data_view": "cja_auto_sdr.api.validation",
+            "ParallelAPIFetcher": "cja_auto_sdr.api.fetch",
+            "DataQualityChecker": "cja_auto_sdr.api.quality",
+            "ValidationCache": "cja_auto_sdr.api.cache",
+            "SharedValidationCache": "cja_auto_sdr.api.cache",
+            "APIWorkerTuner": "cja_auto_sdr.api.tuning",
+        },
+    )

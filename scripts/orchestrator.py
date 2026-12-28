@@ -30,6 +30,7 @@ from cja_auto_sdr.core.exit_codes import (
 from cja_auto_sdr.core.exit_codes import (
     normalize_subprocess_exit_code as _normalize_exit_code,
 )
+from cja_auto_sdr.core.json_io import dumps_json
 
 # Resolve the repository root once so every subprocess invocation can point uv
 # at the checked-out project, even when callers run this wrapper from elsewhere.
@@ -102,6 +103,7 @@ def _run(
             capture_output=True,
             text=True,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return {
@@ -336,7 +338,7 @@ def _emit_error(message: str, *, stage: str, result: dict | None = None) -> None
     if interrupted:
         payload["error_type"] = "interrupted"
         payload["interrupted"] = True
-    print(json.dumps(payload))
+    print(dumps_json(payload))
 
 
 def validate_config(*, shared_args: list[str] | None = None, timeout: int = DEFAULT_TIMEOUT) -> bool:
@@ -494,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
                 # Treat "discover found nothing" as a successful no-op so scheduled
                 # automation can report emptiness without being marked as failed.
                 print(
-                    json.dumps(
+                    dumps_json(
                         {
                             "data_views_source": source,
                             "data_views_processed": 0,
@@ -539,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
         # Emit one final batch envelope regardless of mixed result quality so CI,
         # scripts, and agent runtimes only need to parse a single JSON document.
         print(
-            json.dumps(
+            dumps_json(
                 {
                     "data_views_source": source,
                     "data_views_processed": len(results),

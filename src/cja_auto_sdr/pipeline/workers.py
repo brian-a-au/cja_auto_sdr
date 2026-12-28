@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.pipeline.models import ProcessingConfig, ProcessingResult, WorkerArgs
 
 __all__ = ["process_single_dataview_worker"]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
 
 
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
+
+
 def process_single_dataview_worker(args: WorkerArgs) -> ProcessingResult:
     """Process a single data view from a multiprocessing worker."""
-    generator = _generator_module()
-
     return generator.process_single_dataview(
         args.data_view_id,
         processing_config=ProcessingConfig(

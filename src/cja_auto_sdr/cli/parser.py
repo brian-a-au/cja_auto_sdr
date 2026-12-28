@@ -11,7 +11,8 @@ import argparse
 import math
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any, Literal, overload
 
 from cja_auto_sdr.cli.option_resolution import explicit_long_option_dests, resolve_long_option_token
 from cja_auto_sdr.core.constants import (
@@ -52,7 +53,9 @@ class _CliArgumentParser(argparse.ArgumentParser):
     full parse reports the ambiguity as usual.
     """
 
-    def parse_known_args(self, args=None, namespace=None):
+    def parse_known_args(  # type: ignore[override]  # the overloads for a custom namespace are not used
+        self, args: Iterable[str] | None = None, namespace: argparse.Namespace | None = None
+    ) -> tuple[argparse.Namespace, list[str]]:
         arg_list = sys.argv[1:] if args is None else list(args)
         ambiguous_index = self._first_ambiguous_long_option_index(arg_list)
         if ambiguous_index is not None:
@@ -85,7 +88,13 @@ class _ProfileFlagAction(argparse.Action):
     not say where the name came from. ``profile_given`` does.
     """
 
-    def __call__(self, _parser, namespace, values, _option_string=None):
+    def __call__(
+        self,
+        _parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        _option_string: str | None = None,
+    ) -> None:
         setattr(namespace, self.dest, values)
         namespace.profile_given = True
 
@@ -131,11 +140,11 @@ try:
     import argcomplete
 
     _ARGCOMPLETE_AVAILABLE = True  # pragma: no cover
-except ImportError:
+except ImportError:  # noqa: S110 - argcomplete is optional
     pass  # argcomplete not installed
 
 
-def _bounded_float(min_val: float, max_val: float):
+def _bounded_float(min_val: float, max_val: float) -> Callable[[str], float]:
     """Argparse type factory for a float bounded to [min_val, max_val]."""
 
     def _type(value: str) -> float:
@@ -160,7 +169,7 @@ def _finite_float(value: str) -> float:
 _finite_float.__name__ = "float"
 
 
-def _min_float(min_val: float):
+def _min_float(min_val: float) -> Callable[[str], float]:
     """Argparse type factory for a finite float of at least min_val."""
 
     def _type(value: str) -> float:
@@ -177,7 +186,7 @@ _LARGEST_INT = 2**31 - 1
 """No option needs more, and larger numbers overflow in timedelta and in C code."""
 
 
-def _min_int(min_val: int):
+def _min_int(min_val: int) -> Callable[[str], int]:
     """Argparse type factory for an integer of at least min_val and at most ``_LARGEST_INT``."""
 
     def _type(value: str) -> int:
@@ -221,6 +230,14 @@ def _safe_env_number(env_var: str, default: int | float, cast: Callable[[str], i
         return default
 
 
+@overload
+def parse_arguments(
+    argv: list[str] | None = None, *, return_parser: Literal[False] = False, enable_autocomplete: bool = True
+) -> argparse.Namespace: ...
+@overload
+def parse_arguments(
+    argv: list[str] | None = None, *, return_parser: Literal[True], enable_autocomplete: bool = True
+) -> argparse.ArgumentParser: ...
 def parse_arguments(
     argv: list[str] | None = None,
     *,

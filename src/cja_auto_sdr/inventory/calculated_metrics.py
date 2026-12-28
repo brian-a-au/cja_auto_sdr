@@ -18,14 +18,16 @@ Version: 1.0.0
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_display_text,
@@ -38,6 +40,12 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
@@ -196,9 +204,9 @@ class CalculatedMetricSummary:
     formula_summary: str  # Brief description of what the metric calculates
 
     # Additional metadata
-    polarity: str  # positive, negative, neutral
-    metric_type: str  # decimal, percent, currency, time, integer
-    precision: int  # Decimal precision
+    polarity: ApiText  # positive, negative, neutral
+    metric_type: ApiText  # decimal, percent, currency, time, integer
+    precision: int | float | None  # Decimal precision
 
     # Governance fields (new)
     approved: bool = False  # Approval status
@@ -243,7 +251,7 @@ class CalculatedMetricSummary:
             "metric_references": ", ".join(self.metric_references) if self.metric_references else "-",
             "segment_references": ", ".join(self.segment_references) if self.segment_references else "-",
             "formula_summary": self.formula_summary or "-",
-            "polarity": self.polarity.title() if self.polarity else "-",
+            "polarity": self.polarity.title() if isinstance(self.polarity, str) and self.polarity else "-",
             "format": self.metric_type or "-",
             "created": format_iso_date(self.created),
             "modified": format_iso_date(self.modified),
@@ -302,7 +310,7 @@ class CalculatedMetricsInventory:
     """Complete inventory of calculated metrics for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     metrics: list[CalculatedMetricSummary] = field(default_factory=list)
 
     @property
@@ -416,14 +424,14 @@ class CalculatedMetricsInventoryBuilder:
         inventory = builder.build(cja, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
         self,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_id: str,
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> CalculatedMetricsInventory:
         """
         Build a calculated metrics inventory from the CJA API.
@@ -444,9 +452,7 @@ class CalculatedMetricsInventoryBuilder:
         try:
             # Get calculated metrics filtered by data view ID
             calc_metrics_df = make_api_call_with_retry(
-                cja.getCalculatedMetrics,
-                dataIds=data_view_id,
-                full=True,
+                partial(cja.getCalculatedMetrics, dataIds=data_view_id, full=True),
                 logger=self.logger,
                 operation_name="getCalculatedMetrics",
             )
@@ -485,7 +491,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _process_metric(
         self,
-        metric_data: dict[str, Any],
+        metric_data: ComponentPayload,
         stats: BatchProcessingStats | None = None,
     ) -> CalculatedMetricSummary | None:
         """Process a single calculated metric and return a summary.
@@ -497,7 +503,7 @@ class CalculatedMetricsInventoryBuilder:
         metric_id = validate_required_id(metric_data, id_field="id", name_field="name", logger=self.logger)
         if not metric_id:
             if stats:
-                stats.record_skip("missing ID", metric_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", api_text(metric_data.get("name"), "Unknown"))
             return None
 
         metric_name = self._coerce_display_text(metric_data.get("name", "Unknown"), fallback="Unknown")
@@ -579,9 +585,9 @@ class CalculatedMetricsInventoryBuilder:
 
         # Serialize definition to JSON string for full fidelity
         try:
-            definition_json_str = json.dumps(definition, separators=(",", ":"))
+            definition_json_str = dumps_json(definition, separators=(",", ":"))
         except (TypeError, ValueError):
-            definition_json_str = json.dumps(str(definition))
+            definition_json_str = dumps_json(str(definition))
 
         return CalculatedMetricSummary(
             metric_id=metric_id,
@@ -1206,10 +1212,10 @@ class CalculatedMetricsInventoryBuilder:
         func = condition.get("func", "")
 
         # Helper to get left/right operands - handles both col1/col2 and left/right formats
-        def get_left():
+        def get_left() -> str:
             return self._get_reference_name(condition.get("col1", condition.get("left", {})))
 
-        def get_right():
+        def get_right() -> str:
             return self._get_reference_name(condition.get("col2", condition.get("right", {})))
 
         if func == "gt":
@@ -1254,8 +1260,8 @@ class CalculatedMetricsInventoryBuilder:
             return normalized_id[:12] + "..."
         return normalized_id
 
-    def _get_reference_name(self, node: dict[str, Any]) -> str:
-        """Extract a human-readable name from a formula node."""
+    def _get_reference_name(self, node: object) -> str:
+        """Extract a human-readable name from a formula node. Gives "" when *node* is not a dict."""
         if not isinstance(node, dict):
             return ""
 

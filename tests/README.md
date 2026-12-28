@@ -62,6 +62,7 @@ tests/
 ├── test_segments_inventory.py       # Segments inventory tests
 ├── test_shared_cache.py             # Shared validation cache tests
 ├── test_tuning_edge_cases.py         # Tuning edge-case tests
+├── test_type_check_setup.py         # mypy setup and cjapy stub tests
 ├── test_update_test_counts.py       # Test count validation tests
 ├── test_utils.py                    # Utility function tests
 ├── test_ux_features.py              # UX enhancement features tests
@@ -135,6 +136,8 @@ tests/
 ├── test_generator_trending_coverage.py # Generator trending integration coverage
 ├── test_check_pypi_readme_links.py  # PyPI README link validation tests
 ├── test_dependabot_standard.py     # Dependabot config, workflows and the shared review script
+├── test_check_code_rules.py         # One bad and one good example for each project code rule
+├── test_shared_helpers.py           # The shared helpers that the code rules point to
 ├── test_check_version_sync.py       # Version string sync validation across files
 ├── test_release_notes.py            # CHANGELOG section extraction for release notes
 ├── test_release_workflow.py         # release.yml, codeql.yml, and action pin contracts
@@ -336,6 +339,7 @@ tests/
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
 | `test_update_test_counts.py` | 7 | Test count validation tests |
+| `test_type_check_setup.py` | 40 | mypy setup: cjapy stub against the installed cjapy, lazy modules, strict settings |
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
@@ -363,6 +367,8 @@ tests/
 | `test_generator_trending_coverage.py` | 19 | Generator trending integration coverage |
 | `test_check_pypi_readme_links.py` | 33 | PyPI README link validation |
 | `test_dependabot_standard.py` | 12 | Dependabot config, workflows and the shared review script |
+| `test_check_code_rules.py` | 55 | One bad and one good example for each project code rule |
+| `test_shared_helpers.py` | 15 | The shared helpers that the code rules point to |
 | `test_check_version_sync.py` | 18 | Version string sync validation across files |
 | `test_release_notes.py` | 10 | CHANGELOG section extraction for release notes |
 | `test_release_workflow.py` | 73 | release.yml, codeql.yml, and action pin contracts |

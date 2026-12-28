@@ -7,7 +7,6 @@ files.  Extracted from generator.py; the orchestration function
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from datetime import UTC, datetime
@@ -15,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
 
 
 def display_inventory_summary(
@@ -220,11 +219,12 @@ def display_inventory_summary(
 
     # JSON output
     if output_format in ("json", "all") and output_file in ("-", "stdout"):
-        print(json.dumps(summary, indent=2, ensure_ascii=True, default=str))
+        print(dumps_json(summary, indent=2, ensure_ascii=True, default=str))
     elif output_format in ("json", "all"):
         if output_file:
             json_path = Path(output_file)
         else:
+            # cja-rule: allow CJA012 a file name, and the ID is added when the name is taken
             safe_name = re.sub(r"[^\w\-]", "_", data_view_name)[:50]
             file_name = f"{safe_name}_inventory_summary.json"
             if used_file_names is not None:

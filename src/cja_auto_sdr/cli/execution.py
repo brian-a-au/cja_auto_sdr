@@ -11,10 +11,12 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
 from cja_auto_sdr.core.credential_notices import notion_setting
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "dispatch_inventory_summary_mode",
@@ -25,10 +27,17 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def validate_json_typed_format(args: argparse.Namespace, *, output_format: str | None = None) -> None:
@@ -49,8 +58,6 @@ def validate_json_typed_format(args: argparse.Namespace, *, output_format: str |
 
 def resolve_inventory_mode_configuration(args: argparse.Namespace, *, argv: list[str]) -> list[str]:
     """Validate inventory CLI combinations and return CLI-order inventory ordering."""
-    generator = _generator_module()
-
     has_inventory = any(
         (
             getattr(args, "include_derived_inventory", False),
@@ -143,8 +150,6 @@ def dispatch_inventory_summary_mode(
     run_state: dict[str, Any] | None = None,
 ) -> None:
     """Handle ``--inventory-summary`` mode and exit."""
-    generator = _generator_module()
-
     output_file = getattr(args, "output", None)
     if output_file and len(data_views) > 1:
         print(
@@ -225,8 +230,6 @@ def dispatch_inventory_summary_mode(
 
 
 def _confirm_large_batch(args: argparse.Namespace, *, data_views: list[str]) -> None:
-    generator = _generator_module()
-
     large_batch_threshold = 20
     if (
         len(data_views) < large_batch_threshold
@@ -319,8 +322,6 @@ def prepare_sdr_execution_context(
     run_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prepare validated SDR execution settings and dispatch early execution-only exits."""
-    generator = _generator_module()
-
     _confirm_large_batch(args, data_views=data_views)
 
     if not args.quiet and show_processing_count:
@@ -493,8 +494,6 @@ def _run_quality_report_mode(
     api_tuning_config: Any,
     circuit_breaker_config: Any,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     successful_results: list[Any] = []
     quality_report_results: list[Any] = []
     processed_results: list[Any] = []
@@ -587,8 +586,6 @@ def _run_batch_mode(
     api_tuning_config: Any,
     circuit_breaker_config: Any,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     if workers_auto:
         args.workers = generator.auto_detect_workers(num_data_views=len(data_views))
         if not args.quiet:
@@ -703,8 +700,6 @@ def _print_single_mode_inventory_summary(
     include_calculated: bool,
     include_derived: bool,
 ) -> None:
-    generator = _generator_module()
-
     if not (include_segments or include_calculated or include_derived):
         return
 
@@ -748,8 +743,6 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> boo
     repository probe, failed init, failed snapshot re-fetch, or failed commit);
     True otherwise, including when --git-commit was not requested.
     """
-    generator = _generator_module()
-
     if not getattr(args, "git_commit", False):
         return True
 
@@ -867,8 +860,6 @@ def _run_batch_git_commits(
 
 
 def _handle_single_mode_open(args: argparse.Namespace, result: Any) -> None:
-    generator = _generator_module()
-
     if not (getattr(args, "open", False) and result.emitted_output_files):
         return
 
@@ -894,8 +885,6 @@ def _run_single_mode(
     api_tuning_config: Any,
     circuit_breaker_config: Any,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     # When streaming the SDR JSON to stdout (--output stdout/- with --format json),
     # keep stdout clean by routing all human-facing output to stderr.
     stdout_mode = str(getattr(args, "output", None)) in ("-", "stdout") and sdr_format == "json"

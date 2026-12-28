@@ -93,6 +93,11 @@ dev = [
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.9.0",
+    # Type check (`uv run mypy`). The stub packages describe the libraries that ship no types.
+    "mypy>=1.18",
+    "pandas-stubs>=2.3.3",
+    "types-requests>=2.32",
+    "types-tqdm>=4.67",
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
     "markdown-it-py>=4.0",
@@ -114,6 +119,9 @@ src = ["src", "tests"]
 extend-exclude = ["scripts/dependabot_review.py"]
 
 [tool.ruff.lint]
+# Preview rules stay off, except those that "select" names with their full code (PLW1514).
+preview = true
+explicit-preview-rules = true
 select = [
     "E",    # pycodestyle errors
     "W",    # pycodestyle warnings
@@ -156,6 +164,9 @@ select = [
     "Q",    # flake8-quotes
     "COM",  # flake8-commas (trailing commas)
     "TCH",  # flake8-type-checking
+    # The next rules are here because of past bugs. See "Code rules" in CONTRIBUTING.md.
+    "BLE001",   # blind except: log the error with its traceback, raise, or give the reason (a hidden profile error)
+    "PLW1514",  # open() without encoding (credential files were read with the locale encoding)
 ]
 ignore = [
     "E501",    # line too long (handled by formatter)
@@ -167,12 +178,34 @@ ignore = [
     "S607",    # partial executable path (legitimate CLI tool usage)
     "PT011",   # pytest.raises too broad (matching messages makes tests brittle)
     "PT012",   # multiline pytest.raises block (common with context managers)
-    "PLW1510", # subprocess.run without check (intentional in git helpers)
     "COM812",  # trailing comma (conflicts with ruff formatter)
     "TC001",   # type-checking-only import (false positives on runtime imports)
     "TC002",   # type-checking-only import (false positives on runtime imports)
     "TC003",   # type-checking-only import (false positives on runtime imports)
 ]
+
+[tool.ruff.lint.flake8-bandit]
+# S110 and S112 then also report "except OSError: pass", not only "except Exception: pass".
+# A date comparison that failed and a cache that was never saved were both hidden this way.
+check-typed-exception = true
+
+# Calls that have one right place in this project. Each ban has a bug behind it, where new code went around the
+# shared helper. The helper itself has a "noqa: TID251" with the reason, and RUF100 reports a noqa that is not needed.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"cjapy.importConfigFile".msg = "It needs the secret in a file on disk. Use configure_cjapy()."
+"dotenv.load_dotenv".msg = "It fails on an unreadable file and puts secrets in os.environ. Use the .env helpers in core/credentials.py."
+"getpass.getpass".msg = "It shows the secret when there is no terminal. Use read_secret() from core/profiles.py."
+"json.dump".msg = "It writes NaN, which is not JSON, and it can leave half a file. Use write_json_atomic_compatible() or dumps_json() from core/json_io.py."
+"json.dumps".msg = "It writes NaN, which is not JSON. Use dumps_json() from core/json_io.py."
+"multiprocessing.Manager".msg = "Its server process must be stopped on every exit path. Use SharedValidationCache."
+"os.chmod".msg = "The file is open to other users until the call. Give file_mode= to a writer in core/json_io.py."
+"os.kill".msg = "On Windows os.kill(pid, 0) sends Ctrl+C. Use is_process_running() from core/locks/backends.py."
+"os.rename".msg = "Use a writer from core/json_io.py. It cleans up the temporary file and checks links and modes."
+"os.replace".msg = "Use a writer from core/json_io.py. It cleans up the temporary file and checks links and modes."
+"pandas.ExcelWriter".msg = "It writes over the target file and turns text into formulas. Use staged_excel_writer()."
+"tempfile.NamedTemporaryFile".msg = "With delete=False it leaves files behind. Use a writer from core/json_io.py."
+"time.time".msg = "The clock can jump. Measure a duration with time.monotonic() or time.perf_counter()."
+"xlsxwriter.Workbook".msg = "It writes over the target file and turns text into formulas. Use staged_excel_writer()."
 
 [tool.ruff.lint.per-file-ignores]
 "src/cja_auto_sdr/generator.py" = ["F401", "E402", "RUF001", "RUF003", "SIM115", "S105", "PLW2901", "T201"]  # F401: re-exports; E402: optional imports; RUF001/3: intentional Unicode symbols; SIM115: NamedTemporaryFile with delete=False; S105: token_name false positive; PLW2901: line=line.strip() pattern; T201: intentional CLI console output
@@ -187,24 +220,18 @@ ignore = [
 "src/cja_auto_sdr/core/exit_codes.py" = ["T201"]  # intentional CLI console output
 "src/cja_auto_sdr/core/logging.py" = ["PLW0603", "T201"]  # legitimate global state for logging init; T201: fallback console output before logger is ready
 "src/cja_auto_sdr/api/quality_policy.py" = ["T201"]  # intentional CLI console output (quality report to stdout)
-"src/cja_auto_sdr/api/*.py" = ["F822"]       # lazy forwarding modules (resolved via __getattr__)
-"src/cja_auto_sdr/cli/*.py" = ["F822"]       # lazy forwarding modules
-"src/cja_auto_sdr/core/profiles.py" = ["F822"]  # lazy forwarding module
-"src/cja_auto_sdr/diff/*.py" = ["F822"]      # lazy forwarding modules
-"src/cja_auto_sdr/diff/snapshot.py" = ["F822", "T201"]  # lazy forwarding + intentional CLI progress output
-"src/cja_auto_sdr/inventory/*.py" = ["F822"] # lazy forwarding modules
-"src/cja_auto_sdr/output/**/*.py" = ["F822"] # lazy forwarding modules
+"src/cja_auto_sdr/diff/snapshot.py" = ["T201"]  # intentional CLI progress output
 "src/cja_auto_sdr/output/inventory/summary.py" = ["T201"]  # intentional CLI console output (inventory summary display)
 "src/cja_auto_sdr/output/writers/notion.py" = ["T201", "RUF001", "RUF003"]  # T201: stderr error messages before logger is wired; RUF001/3: intentional Unicode emoji (ℹ ⚠ 🔴)
 "src/cja_auto_sdr/output/run_summary.py" = ["T201"]  # intentional CLI console output (run summary to stdout)
 "src/cja_auto_sdr/output/diff/console.py" = ["RUF001", "RUF003"]  # intentional Unicode box-drawing characters
 "src/cja_auto_sdr/output/diff/grouped.py" = ["RUF001"]  # intentional Unicode arrow (→) in output
 "src/cja_auto_sdr/output/diff/pr_comment.py" = ["RUF001", "RUF003", "PERF401"]  # intentional Unicode emoji (➕➖✏️); PERF401: append-in-slice-loop pattern preserved from generator.py
-"src/cja_auto_sdr/output/sdr/__init__.py" = ["F822", "ERA001", "RUF001", "RUF003"]  # F822: lazy forwarding; ERA001: section header comments; RUF001/3: intentional Unicode symbols
-"src/cja_auto_sdr/pipeline/*.py" = ["F822"]  # lazy forwarding modules
-"tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
+"src/cja_auto_sdr/output/sdr/__init__.py" = ["ERA001", "RUF001", "RUF003"]  # ERA001: section header comments; RUF001/3: intentional Unicode symbols
+"tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002", "BLE001", "PLW1510", "PLW1514", "S112", "TID251"]
 "tests/contract_site/**" = ["INP001"]  # a folder for PYTHONPATH that holds one sitecustomize module, not a package
 "tests/test_notion_writer.py" = ["RUF001", "RUF003"]  # intentional Unicode emoji (ℹ ⚠ 🔴) in severity-icon assertions
+"scripts/check_code_rules.py" = ["T201", "SIM102"]  # intentional CLI output; SIM102: a rule reads better with one test on each line
 "scripts/orchestrator.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/create_sample_outputs.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/stress_test.py" = ["T201"]  # intentional CLI output in standalone script
@@ -213,6 +240,37 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["cja_auto_sdr"]
+
+[tool.mypy]
+# CI runs `mypy` twice in lint.yml: as is, and with `--platform win32`. There is no baseline
+# file. Fix a new error with a real type or a real None check. When an ignore cannot be
+# avoided, give it its error code and a reason.
+files = ["src/cja_auto_sdr"]
+mypy_path = "typings"  # local types for cjapy, which ships none
+python_version = "3.11"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_any_generics = true
+check_untyped_defs = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unused_configs = true
+warn_return_any = true
+enable_error_code = [
+    "ignore-without-code",
+    "possibly-undefined",
+    "redundant-self",
+    "truthy-bool",
+    "truthy-iterable",
+    "unused-awaitable",
+]
+
+# Libraries that ship no types. Name each one here. Never set ignore_missing_imports for all
+# modules, because a misspelled import would then pass.
+[[tool.mypy.overrides]]
+module = ["argcomplete.*", "scipy.*", "xlsxwriter.*"]
+ignore_missing_imports = true
 
 [tool.uv.sources]
 apache-ossie = { git = "https://github.com/apache/ossie", subdirectory = "python", rev = "d168c31c3295a4b8d01e6061d6ad8b7ea8a99fcc" }

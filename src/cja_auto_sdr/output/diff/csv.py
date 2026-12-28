@@ -6,13 +6,14 @@ Extracted from generator.py. Provides:
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
 from cja_auto_sdr.core.colors import _format_error_msg
+from cja_auto_sdr.core.json_io import write_csv_atomic_compatible
 from cja_auto_sdr.diff.models import (
     ChangeType,
     ComponentDiff,
@@ -25,6 +26,9 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 # Header for per-component diff CSVs, written even when no row qualifies.
 _DIFF_ROW_COLUMNS = ["status", "id", "name", "details"]
 
@@ -33,7 +37,7 @@ def write_diff_csv_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
 ) -> str:
     """
@@ -111,7 +115,7 @@ def write_diff_csv_output(
                 },
             )
 
-        pd.DataFrame(summary_rows).to_csv(os.path.join(csv_dir, "summary.csv"), index=False, encoding="utf-8")
+        write_csv_atomic_compatible(pd.DataFrame(summary_rows), os.path.join(csv_dir, "summary.csv"))
         logger.info("  Created: summary.csv")
 
         # Metadata CSV
@@ -139,17 +143,18 @@ def write_diff_csv_output(
                 summary.metadata_policy,
             ],
         }
-        pd.DataFrame(metadata_data).to_csv(os.path.join(csv_dir, "metadata.csv"), index=False, encoding="utf-8")
+        write_csv_atomic_compatible(pd.DataFrame(metadata_data), os.path.join(csv_dir, "metadata.csv"))
         logger.info("  Created: metadata.csv")
 
         if diff_result.coverage is not None:
-            pd.DataFrame(coverage_rows(diff_result.coverage), columns=["Property", "Value"]).to_csv(
-                os.path.join(csv_dir, "coverage.csv"), index=False, encoding="utf-8"
+            write_csv_atomic_compatible(
+                pd.DataFrame(coverage_rows(diff_result.coverage), columns=["Property", "Value"]),
+                os.path.join(csv_dir, "coverage.csv"),
             )
             logger.info("  Created: coverage.csv")
 
         # Helper function to write diff CSV
-        def write_diff_csv(diffs: list[ComponentDiff], filename: str):
+        def write_diff_csv(diffs: list[ComponentDiff], filename: str) -> None:
             if changes_only:
                 diffs = [d for d in diffs if d.change_type != ChangeType.UNCHANGED]
 
@@ -163,16 +168,14 @@ def write_diff_csv_output(
                 for diff in diffs
             ]
 
-            pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS).to_csv(
-                os.path.join(csv_dir, filename), index=False, encoding="utf-8"
-            )
+            write_csv_atomic_compatible(pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS), os.path.join(csv_dir, filename))
             logger.info(f"  Created: {filename}")
 
         write_diff_csv(diff_result.metric_diffs, "metrics_diff.csv")
         write_diff_csv(diff_result.dimension_diffs, "dimensions_diff.csv")
 
         # Helper function to write inventory diff CSV
-        def write_inventory_diff_csv(diffs: list[InventoryItemDiff] | None, filename: str):
+        def write_inventory_diff_csv(diffs: list[InventoryItemDiff] | None, filename: str) -> None:
             if diffs is None:  # pragma: no cover — outer caller already guards against None
                 return
 
@@ -189,9 +192,7 @@ def write_diff_csv_output(
                 for diff in diffs
             ]
 
-            pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS).to_csv(
-                os.path.join(csv_dir, filename), index=False, encoding="utf-8"
-            )
+            write_csv_atomic_compatible(pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS), os.path.join(csv_dir, filename))
             logger.info(f"  Created: {filename}")
 
         # Write inventory diff CSVs if present

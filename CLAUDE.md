@@ -82,6 +82,8 @@ src/cja_auto_sdr/
 │   ├── discovery_normalization.py # Normalization helpers
 │   ├── error_policies.py    # Error handling policies
 │   ├── json_io.py           # Atomic JSON read/write
+│   ├── text.py              # cut_text(): cut a text with a visible mark
+│   ├── pools.py             # cancel_on_error(): worker pool that drops queued work on an error
 │   ├── lazy.py              # make_getattr() factory for lazy forwarding
 │   ├── logging.py           # Structured logging with emit_diagnostic()
 │   ├── perf.py              # Performance timing utilities
@@ -186,6 +188,9 @@ uv run pytest tests/                    # Full test suite
 uv run pytest tests/ -x -q              # Quick fail-fast run
 uv run ruff check src/ tests/ scripts/ examples/           # Lint (41 active rule sets), same paths as CI
 uv run ruff format --check src/ tests/ scripts/ examples/  # Format check (drop --check to rewrite files)
+uv run python scripts/check_code_rules.py  # Project code rules CJA001 and up, see below
+uv run mypy                             # Type check of src/, zero errors, no baseline file
+uv run mypy --platform win32            # The same check for the Windows code paths
 uv run pytest tests/ --collect-only -q  # Get accurate test count
 ```
 
@@ -194,7 +199,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | Workflow | Purpose |
 |----------|---------|
 | `tests.yml` | Unit tests (95% coverage gate, `-n auto` xdist), integration/e2e/slow/Linux smoke tests, macOS/Windows smoke tests (3.14 on PRs, 3.11+3.14 on main), package build + no-extras + pip-on-3.11 install checks |
-| `lint.yml` | Ruff check + format, actionlint, shellcheck, lockfile check (`uv lock --check`) |
+| `lint.yml` | Ruff check + format, project code rules (`scripts/check_code_rules.py`), mypy (also with `--platform win32`), actionlint, shellcheck, lockfile check (`uv lock --check`) |
 | `dependency-review.yml` | Blocks pull requests that introduce moderate-or-higher vulnerable dependencies |
 | `dependabot-policy.yml` | Runs `scripts/dependabot_review.py` on pull requests to review the author and the actual lockfile changes |
 | `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` and merges, with no approval, the Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
@@ -229,6 +234,8 @@ uv run pytest tests/ --collect-only -q                                          
 uv run pytest -q tests/test_generator_mock_contract.py tests/test_backwards_compat.py tests/test_lazy_forwarding.py  # 2. Contract tests
 uv run pytest tests/ -x -q                                                        # 3. Full suite
 uv run ruff check src/ tests/ scripts/ examples/                                   # 4. Lint clean
+uv run python scripts/check_code_rules.py                                          #    Code rules clean
+uv run mypy && uv run mypy --platform win32                                        # 5. Types clean
 ```
 
 ---
@@ -318,6 +325,7 @@ When adding new CLI flags, update these docs:
 | `stress_test.py` | Load/performance testing utilities |
 | `benchmark_workloads.py` | Deterministic offline workload baselines (`docs/performance/workloads.md`) |
 | `benchmark_pairwise_jaccard.py` | Compares the Jaccard helper with its version at a git ref (`docs/performance/pairwise-jaccard.md`) |
+| `check_code_rules.py` | Checks the project code rules on `src/` (`--list` explains them, `--table` prints the table below) |
 | `check_pypi_readme_links.py` | Rejects repository-relative links in the PyPI long description |
 | `release_notes.py` | Prints the `CHANGELOG.md` section for one version (used by `release.yml`) |
 | `dependabot_review.py` | Reviews Dependabot lockfile updates for the dependabot workflows |
@@ -332,4 +340,57 @@ When adding new CLI flags, update these docs:
 - **Per-file ignores:** Extensive — see `pyproject.toml [tool.ruff.lint.per-file-ignores]`
   - `generator.py`: F401 (re-exports), T201 (CLI output), RUF001/3 (Unicode symbols)
   - `tests/**`: Relaxed B, SIM, PERF, security, and print rules
-  - Modules in `api/`, `cli/`, `diff/`, `inventory/`, `output/`, `pipeline/` and `core/profiles.py`: F822 (lazy forwarding `__getattr__`)
+
+### Code Rules
+
+Each rule comes from a past bug. `scripts/check_code_rules.py --list` prints the reason and what to use instead. An exception is a comment `# cja-rule: allow CJA0NN <reason>` on the line or on the line above. A comment without a reason, or one that is no longer needed, is an error. `banned-api` in `pyproject.toml` does the same for single functions, e.g. `json.dumps`, `os.replace` and `time.time`, with `# noqa: TID251 - <reason>`.
+
+| Code | Name | Rule |
+|------|------|------|
+| CJA001 | `raw_sdk_call` | Call Adobe only through the shared wrappers. |
+| CJA002 | `raw_file_write` | Write files only through the shared atomic writers. |
+| CJA003 | `narrow_json_handler` | A handler for a bad JSON file must also catch bad text. |
+| CJA004 | `prompt_without_eof` | A prompt must handle the end of the input, and must not show a secret. |
+| CJA005 | `default_for_nullable_key` | A `.get(key, default)` default is not used when the value is null. |
+| CJA006 | `truthiness_of_nullable_field` | Test a nullable dataclass field in one way: with `is None`. |
+| CJA007 | `isna_as_bool` | `pd.isna(x)` returns an array when *x* is a list, and an array has no truth value. |
+| CJA008 | `dollar_with_match` | `$` also matches before a final newline, so a check with `match` accepts "name\n". |
+| CJA009 | `truncated_float` | `int(0.57 * 100)` is 56, and `math.ceil(0.07 * 100)` is 8. |
+| CJA010 | `literal_option_token` | Do not compare command line tokens with a literal option. |
+| CJA011 | `escape_by_hand` | Escape text for HTML, Markdown and CSV only with the shared helpers. |
+| CJA012 | `silent_truncation` | Text that is cut must show that it was cut. |
+| CJA013 | `unordered_iteration` | The order of a set changes from run to run, so do not let it reach an output. |
+| CJA014 | `constant_condition` | A condition that is a constant is a leftover: one of its branches can never run. |
+| CJA015 | `discarded_result` | Do not throw away a result that carries the outcome. |
+| CJA016 | `assignment_to_sys` | Do not replace `sys.stdout`, `sys.exit` or another `sys` attribute. |
+| CJA017 | `attribute_error_as_control_flow` | `except AttributeError` around a call also hides typing mistakes inside the called code. |
+| CJA018 | `exit_in_library` | Only the command line layer may end the process. |
+| CJA019 | `pathlib_predicate` | Before Python 3.14 the `pathlib` tests raise `PermissionError` below a folder that cannot be searched. |
+| CJA020 | `store_access_outside_lock` | In a module that has a file lock, load and save the store only while the lock is held. |
+| CJA021 | `error_on_stdout` | Print an error to stderr. |
+| CJA022 | `duplicate_definition` | One name, one implementation. |
+| CJA023 | `unresolved_import` | An import must name the standard library, a module of this package or a declared dependency. |
+| CJA024 | `progress_without_tty_check` | A progress line with a carriage return belongs on a terminal only. |
+| CJA025 | `number_from_environment` | Do not convert an environment variable with a bare `int()` or `float()`. |
+| CJA026 | `time_compared_as_text` | Compare times as `datetime` values, and take the time zone from `zoneinfo`. |
+| CJA027 | `foreign_log_handlers` | Only core/logging.py may touch the handlers of a logger, and each file handler names its encoding. |
+| CJA028 | `lock_in_signal_module` | A module that installs a signal handler must not use `threading` primitives. |
+| CJA029 | `partial_severity_table` | A table keyed by quality severity must have every severity. |
+| CJA030 | `unread_constant` | A module constant that nothing reads is a rule that is not applied. |
+| CJA031 | `git_without_pathspec` | `git add`, `git commit` and `git diff --cached` need `--` and a list of paths. |
+| CJA032 | `literal_stdout_alias` | Do not compare an output option with "-" by hand. |
+| CJA033 | `silent_empty_return` | A loader must not turn an error into an empty result without a word. |
+| CJA034 | `secret_fragment` | Do not show a part of a credential. |
+| CJA035 | `shared_folder_mode` | Make a credential folder with `make_private_dirs`. |
+| CJA036 | `pool_without_cancel` | Start a worker pool only as `with cancel_on_error(ThreadPoolExecutor(...)) as pool`. |
+| CJA037 | `unlink_of_lock_file` | Remove a lock file only in the helper that checks the owner first. |
+| CJA038 | `unknown_option` | An option in a message, and an attribute of `args`, must exist in the parser. |
+| CJA039 | `blank_test_by_equality` | `column == ""` finds neither a null nor a value of spaces only. |
+| CJA040 | `changed_module_setting` | Do not change a module constant from a function. |
+
+### mypy Configuration
+
+- `[tool.mypy]` in `pyproject.toml` checks all of `src/`. Every function has annotations. There is no baseline, so a new error is fixed, not recorded. An ignore needs its error code and a reason.
+- cjapy ships no types. `typings/cjapy/` describes the methods that `src/` uses. Add a method or a parameter there first. `tests/test_type_check_setup.py` compares it with the installed cjapy.
+- `core/api_types.py` holds the types of the raw API records. Every field can be null or NaN there, so mypy reports `dv["name"].lower()`. Keep these types up to the function that normalizes the value, and do not widen a raw record to `dict[str, Any]`. mypy does not report a null name that goes into an f-string, a DataFrame or a value of type `Any`.
+- A lazy module puts its `__getattr__` in the `else:` of `if TYPE_CHECKING:` and names the real targets in the `if` part. Code that looks up `generator` late uses `LazyModule` from `core/lazy.py`. `tests/test_type_check_setup.py` checks both.

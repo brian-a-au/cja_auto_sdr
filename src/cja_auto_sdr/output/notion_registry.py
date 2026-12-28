@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -56,7 +57,7 @@ def _lock_path_for(registry_path: Path) -> Path:
 
 
 @contextmanager
-def _exclusive_registry_lock(registry_path: Path):
+def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
     """Serialize concurrent read-modify-write on the registry.
 
     Uses ``fcntl.flock`` on POSIX and ``msvcrt.locking`` on Windows against a
@@ -66,28 +67,31 @@ def _exclusive_registry_lock(registry_path: Path):
     """
     lock_path = _lock_path_for(registry_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    # cja-rule: allow CJA002 the lock file, which has no content
     fd = lock_path.open("a+")
     try:
         try:
             import fcntl  # POSIX
 
-            fcntl.flock(fd.fileno(), fcntl.LOCK_EX)
+            # unused-ignore: mypy reports these names only when it checks for Windows.
+            fcntl.flock(fd.fileno(), fcntl.LOCK_EX)  # type: ignore[attr-defined, unused-ignore]
             try:
                 yield
             finally:
-                fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
+                fcntl.flock(fd.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined, unused-ignore]
             return
-        except ImportError:
+        except ImportError:  # noqa: S110 - Windows has no fcntl and uses msvcrt below
             # fcntl exists only on POSIX. On Windows, use msvcrt below.
             pass
 
         import msvcrt  # Windows
         import time
 
+        # unused-ignore: mypy reports the msvcrt names only when it checks for another system than Windows.
         fd.seek(0)
         while True:
             try:
-                msvcrt.locking(fd.fileno(), msvcrt.LK_LOCK, 1)
+                msvcrt.locking(fd.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined, unused-ignore]
                 break
             except OSError:
                 time.sleep(0.05)
@@ -95,7 +99,7 @@ def _exclusive_registry_lock(registry_path: Path):
             yield
         finally:
             fd.seek(0)
-            msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
+            msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined, unused-ignore]
     finally:
         fd.close()
 
@@ -134,6 +138,7 @@ def load_registry(path: Path) -> dict[str, RegistryEntry]:
         return {}
     try:
         return _parse_registry(path.read_text(encoding="utf-8"))
+    # cja-rule: allow CJA033 the docstring says that the result is only for a lookup
     except (OSError, ValueError):  # ValueError covers invalid JSON and invalid UTF-8
         return {}
 
@@ -170,7 +175,7 @@ def _move_damaged_registry_aside(path: Path) -> Path:
     while os.path.lexists(backup):
         number += 1
         backup = base.with_name(f"{base.name}.{number}")
-    os.rename(source, backup)
+    os.rename(source, backup)  # noqa: TID251 - moves a damaged file aside, writes nothing
     return backup
 
 
@@ -197,7 +202,8 @@ def _load_registry_locked(registry_path: Path) -> dict[str, RegistryEntry]:
 
 
 def lookup_page_id(registry_path: Path, data_view_id: str) -> str | None:
-    return _load_registry_locked(registry_path).get(data_view_id, {}).get("page_id")
+    entry = _load_registry_locked(registry_path).get(data_view_id)
+    return entry.get("page_id") if entry is not None else None
 
 
 def lookup_database_row_id(
@@ -211,7 +217,9 @@ def lookup_database_row_id(
     With *data_source_id*, a row ID that was stored for another data source, or
     without one, is not returned: the row may belong to a different database.
     """
-    entry = _load_registry_locked(registry_path).get(data_view_id, {})
+    entry = _load_registry_locked(registry_path).get(data_view_id)
+    if entry is None:
+        return None
     if data_source_id is not None and entry.get("data_source_id") != data_source_id:
         return None
     return entry.get("database_row_id")
@@ -246,7 +254,8 @@ def store_database_row_id(
 
 def lookup_orphaned_page_ids(registry_path: Path, data_view_id: str) -> list[str]:
     """Return the recorded orphan (superseded) page ids for this data view."""
-    return list(_load_registry_locked(registry_path).get(data_view_id, {}).get("orphaned_page_ids") or [])
+    entry = _load_registry_locked(registry_path).get(data_view_id)
+    return list(entry.get("orphaned_page_ids") or []) if entry is not None else []
 
 
 def add_orphaned_page_id(registry_path: Path, data_view_id: str, page_id: str) -> None:

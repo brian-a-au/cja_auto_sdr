@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterable
@@ -201,6 +202,9 @@ def validate(argv: Iterable[str]) -> Verdict:
     environment = {name: value for name, value in os.environ.items() if not _DEFAULTS_FROM_ENVIRONMENT.match(name)}
     code: int | None = None
     with (
+        # The run summary and the log are written also when the command does not start.
+        tempfile.TemporaryDirectory() as folder,
+        contextlib.chdir(folder),
         patch.dict(os.environ, {**environment, "NO_COLOR": "1", "CJA_NO_DOTENV": "1"}, clear=True),
         patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
         patch.object(generator, "_warn_ineffective_options", _stop),

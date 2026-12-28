@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -33,21 +33,22 @@ def _format_trending_timestamp_short(ts: str) -> str:
 
 
 def _build_trending_metric_rows(
-    records: list[TrendingSnapshot] | list[TrendingDelta],
+    records: Sequence[TrendingSnapshot | TrendingDelta],
     *,
     delta: bool,
 ) -> list[tuple[str, list[int]]]:
     """Return standard trending metric rows for snapshots or period deltas."""
-    metric_rows: list[tuple[str, list[int]]] = []
-    for label, snapshot_attr, delta_attr in _TRENDING_METRIC_SPECS:
-        if delta:
-            values = [getattr(record, delta_attr) for record in records]
-        elif snapshot_attr == "data_view_count":
-            values = [_snapshot_effective_data_view_count(record) for record in records]
-        else:
-            values = [getattr(record, snapshot_attr) for record in records]
-        metric_rows.append((label, values))
-    return metric_rows
+
+    def value(record: TrendingSnapshot | TrendingDelta, snapshot_attr: str, delta_attr: str) -> int:
+        if not delta and snapshot_attr == "data_view_count" and isinstance(record, TrendingSnapshot):
+            return _snapshot_effective_data_view_count(record)
+        number: int = getattr(record, delta_attr if delta else snapshot_attr)
+        return number
+
+    return [
+        (label, [value(record, snapshot_attr, delta_attr) for record in records])
+        for label, snapshot_attr, delta_attr in _TRENDING_METRIC_SPECS
+    ]
 
 
 def _trending_snapshot_metric_rows(

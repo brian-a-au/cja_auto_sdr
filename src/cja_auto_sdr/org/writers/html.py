@@ -6,9 +6,9 @@ Renders OrgReportResult as a styled HTML document.
 from __future__ import annotations
 
 import html as _html
-import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -27,6 +27,9 @@ from cja_auto_sdr.org.writers.compat import make_override_proxy
 from cja_auto_sdr.org.writers.trending import (
     _render_trending_html as _render_trending_html_impl,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _format_recommendation_context_entries = make_override_proxy(
     __name__,
@@ -49,7 +52,7 @@ def write_org_report_html(
     result: OrgReportResult,
     output_path: Path | None,
     output_dir: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     trending: OrgReportTrending | None = None,
 ) -> str:
     """Write org report as styled HTML.
@@ -317,6 +320,7 @@ def write_org_report_html(
 """
 
     # Similarity Pairs
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         effective_threshold = effective_governance_overlap_threshold(result.parameters.overlap_threshold)
         threshold_note = ""

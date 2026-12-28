@@ -54,11 +54,11 @@ def test_validation_cache():
     # Test without cache
     print("\n1a. Testing WITHOUT cache (baseline):")
     checker_no_cache = DataQualityChecker(logger)
-    start = time.time()
+    start = time.perf_counter()
     for _i in range(10):
         checker_no_cache.issues = []
         checker_no_cache.check_all_quality_issues_optimized(df, "Metrics", ["id", "name", "type"], ["id", "name"])
-    time_no_cache = time.time() - start
+    time_no_cache = time.perf_counter() - start
     print(f"   ✓ 10 validations completed in {time_no_cache:.3f}s")
     print(f"   ✓ Average: {time_no_cache / 10:.3f}s per validation")
 
@@ -66,11 +66,11 @@ def test_validation_cache():
     print("\n1b. Testing WITH cache:")
     cache = ValidationCache(max_size=100, ttl_seconds=3600, logger=logger)
     checker_with_cache = DataQualityChecker(logger, validation_cache=cache)
-    start = time.time()
+    start = time.perf_counter()
     for _i in range(10):
         checker_with_cache.issues = []
         checker_with_cache.check_all_quality_issues_optimized(df, "Metrics", ["id", "name", "type"], ["id", "name"])
-    time_with_cache = time.time() - start
+    time_with_cache = time.perf_counter() - start
     print(f"   ✓ 10 validations completed in {time_with_cache:.3f}s")
     print(f"   ✓ Average: {time_with_cache / 10:.3f}s per validation")
 
@@ -126,26 +126,26 @@ def test_parallel_validation():
     # Test sequential validation
     print("\n2a. Testing SEQUENTIAL validation:")
     checker_seq = DataQualityChecker(logger)
-    start = time.time()
+    start = time.perf_counter()
     for _ in range(5):
         checker_seq.issues = []
         checker_seq.check_all_quality_issues_optimized(metrics_df, "Metrics", ["id", "name", "type"], ["id", "name"])
         checker_seq.check_all_quality_issues_optimized(
             dimensions_df, "Dimensions", ["id", "name", "type"], ["id", "name"]
         )
-    time_seq = time.time() - start
+    time_seq = time.perf_counter() - start
     print(f"   ✓ 5 sequential validations: {time_seq:.3f}s")
 
     # Test parallel validation
     print("\n2b. Testing PARALLEL validation:")
     checker_par = DataQualityChecker(logger)
-    start = time.time()
+    start = time.perf_counter()
     for _ in range(5):
         checker_par.issues = []
         checker_par.check_all_parallel(
             metrics_df, dimensions_df, ["id", "name", "type"], ["id", "name", "type"], ["id", "name"], max_workers=2
         )
-    time_par = time.time() - start
+    time_par = time.perf_counter() - start
     print(f"   ✓ 5 parallel validations: {time_par:.3f}s")
 
     improvement = ((time_seq - time_par) / time_seq) * 100
@@ -172,9 +172,9 @@ def test_early_exit():
 
     print("\n3a. Testing early exit with invalid data:")
     checker = DataQualityChecker(logger)
-    start = time.time()
+    start = time.perf_counter()
     checker.check_all_quality_issues_optimized(df_invalid, "Metrics", ["id", "name", "type"], ["id", "name"])
-    duration = time.time() - start
+    duration = time.perf_counter() - start
 
     print(f"   ✓ Validation completed in {duration:.3f}s")
     print(f"   ✓ Issues detected: {len(checker.issues)}")
@@ -254,9 +254,9 @@ def test_stress_scenarios():
     )
 
     checker = DataQualityChecker(logger)
-    start = time.time()
+    start = time.perf_counter()
     checker.check_all_quality_issues_optimized(df_large, "Metrics", ["id", "name", "type"], ["id", "name"])
-    duration = time.time() - start
+    duration = time.perf_counter() - start
 
     print(f"   ✓ Validated 1000 rows in {duration:.3f}s")
     print(f"   ✓ Issues found: {len(checker.issues)}")
@@ -328,7 +328,7 @@ def test_concurrent_cache_access():
             c = DataQualityChecker(logger, validation_cache=cache)
             c.check_all_quality_issues_optimized(df, "Metrics", ["id", "name", "type"], ["id", "name"])
             results.append(len(c.issues))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
             errors.append(e)
 
     # Run 20 concurrent validations
@@ -371,37 +371,37 @@ def main():
 
     try:
         results["cache"] = test_validation_cache()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["cache"] = False
 
     try:
         results["parallel"] = test_parallel_validation()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["parallel"] = False
 
     try:
         results["early_exit"] = test_early_exit()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["early_exit"] = False
 
     try:
         results["tracking"] = test_performance_tracking()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["tracking"] = False
 
     try:
         results["stress"] = test_stress_scenarios()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["stress"] = False
 
     try:
         results["concurrent"] = test_concurrent_cache_access()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one failed test must not stop the others
         print(f"\n   ✗ FAILED: {e}")
         results["concurrent"] = False
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, Never, TypeVar
 
 import cjapy
 import pandas as pd
@@ -30,6 +30,11 @@ from cja_auto_sdr.core.discovery_payloads import (
 )
 from cja_auto_sdr.core.exceptions import CircuitBreakerOpen
 from cja_auto_sdr.core.perf import PerformanceTracker
+from cja_auto_sdr.core.pools import cancel_on_error
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 API_FETCH_TASK_COUNT = 3  # metrics + dimensions + dataview
 
@@ -37,10 +42,11 @@ API_FETCH_TASK_COUNT = 3  # metrics + dimensions + dataview
 # DataFrames (``pd.DataFrame(res.get("content", []))``). Maps component label to
 # the cjapy method name.
 _VALIDATED_COMPONENT_METHODS: dict[str, str] = {"metrics": "getMetrics", "dimensions": "getDimensions"}
+T = TypeVar("T")
 _PAGE_ERROR_KEYS = frozenset({"error", "errorcode", "error_code", "errordescription", "error_description"})
 
 
-class ComponentFetchFailure(dict):
+class ComponentFetchFailure(dict[str, Any]):
     """Canonical error payload for a component list fetch the API rejected.
 
     A ``dict`` so the retry/circuit-breaker layer can still read ``statusCode``
@@ -135,6 +141,7 @@ class _ValidatingConnector:
         self._data_view_id = data_view_id
 
     def getData(self, *args: Any, **kwargs: Any) -> Any:
+        # cja-rule: allow CJA001 make_api_call_with_retry wraps the whole component call
         page = self._connector.getData(*args, **kwargs)
         failure = _component_page_failure(page, component=self._component, data_view_id=self._data_view_id)
         if failure is not None:
@@ -148,7 +155,7 @@ class _ValidatingConnector:
 class _ValidatingClientView:
     """Read-through view of a cjapy client that swaps in a validating connector."""
 
-    def __init__(self, cja: Any, connector: _ValidatingConnector):
+    def __init__(self, cja: cjapy.CJA, connector: _ValidatingConnector):
         self._cja = cja
         self.connector = connector
 
@@ -156,11 +163,13 @@ class _ValidatingClientView:
         return getattr(self._cja, name)
 
 
-def _native_cjapy_method(cja: Any, method_name: str) -> Callable[..., Any] | None:
+def _native_cjapy_method(cja: object, method_name: str) -> Callable[..., Any] | None:
     """Return cjapy's own (unpatched) method function when ``cja`` is a real client."""
     native_cls = getattr(cjapy, "CJA", None)
-    native_func = getattr(native_cls, method_name, None) if isinstance(native_cls, type) else None
-    if native_func is None or not isinstance(cja, native_cls):
+    if not isinstance(native_cls, type) or not isinstance(cja, native_cls):
+        return None
+    native_func: Callable[..., Any] | None = getattr(native_cls, method_name, None)
+    if native_func is None:
         return None
     bound = getattr(cja, method_name, None)
     if getattr(bound, "__func__", None) is not native_func:
@@ -182,7 +191,7 @@ def start_background_call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> 
     def _run() -> None:
         try:
             future.set_result(fn(*args, **kwargs))
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001 - the future carries every error to its reader
             future.set_exception(exc)
 
     threading.Thread(target=_run, name="cja-background-call", daemon=True).start()
@@ -190,14 +199,14 @@ def start_background_call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> 
 
 
 def fetch_component_payload(
-    cja: Any,
+    cja: cjapy.CJA,
     component: str,
     data_view_id: str,
     *,
     inclType: Any = True,
     full: bool = True,
     expansion: str | None = None,
-) -> Any:
+) -> pd.DataFrame | ComponentFetchFailure:
     """Fetch metrics or dimensions, surfacing API error bodies as failures.
 
     For a real ``cjapy.CJA`` client this runs cjapy's own method (same params,
@@ -223,7 +232,8 @@ def fetch_component_payload(
 
     native_func = _native_cjapy_method(cja, method_name)
     if native_func is None:
-        return getattr(cja, method_name)(data_view_id, inclType=inclType, full=full)
+        payload: pd.DataFrame = getattr(cja, method_name)(data_view_id, inclType=inclType, full=full)
+        return payload
 
     view = _ValidatingClientView(
         cja,
@@ -231,7 +241,8 @@ def fetch_component_payload(
     )
     try:
         if expansion is None:
-            return native_func(view, data_view_id, inclType=inclType, full=full)
+            rows: pd.DataFrame = native_func(view, data_view_id, inclType=inclType, full=full)
+            return rows
         return _fetch_component_pages(view, component, data_view_id, inclType=inclType, expansion=expansion)
     except _ComponentPageError as exc:
         return exc.failure
@@ -252,6 +263,7 @@ def _fetch_component_pages(
         params["includeType"] = "hidden"
     rows: list[Any] = []
     while True:
+        # cja-rule: allow CJA001 make_api_call_with_retry wraps the whole component call
         page = view.connector.getData(path, params=dict(params))
         rows += page.get("content", [])
         # Same stop rule as cjapy's loop: continue only on an explicit ``lastPage: false``.
@@ -365,7 +377,7 @@ class ParallelAPIFetcher:
     def __init__(
         self,
         cja: cjapy.CJA,
-        logger: logging.Logger,
+        logger: AnyLogger,
         perf_tracker: PerformanceTracker,
         max_workers: int = 3,
         quiet: bool = False,
@@ -431,7 +443,7 @@ class ParallelAPIFetcher:
         with self._fetch_status_lock:
             return dict(self._last_fetch_statuses)
 
-    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, DataViewPayload | dict[str, Any]]:
         """
         Fetch metrics, dimensions, and data view info in parallel
 
@@ -442,19 +454,19 @@ class ParallelAPIFetcher:
         self.perf_tracker.start("Parallel API Fetch")
         self._reset_fetch_statuses()
 
-        results = {"metrics": None, "dimensions": None, "dataview": None}
+        results: dict[str, Any] = {"metrics": None, "dimensions": None, "dataview": None}
 
-        errors = {}
+        errors: dict[str, str] = {}
 
         # Define fetch tasks
-        tasks = {
+        tasks: dict[str, Callable[[], Any]] = {
             "metrics": lambda: self._fetch_metrics(data_view_id),
             "dimensions": lambda: self._fetch_dimensions(data_view_id),
             "dataview": lambda: self._fetch_dataview_info(data_view_id),
         }
 
         # Execute tasks in parallel using ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+        with cancel_on_error(ThreadPoolExecutor(max_workers=self.max_workers)) as executor:
             # Submit all tasks
             future_to_name = {executor.submit(task): name for name, task in tasks.items()}
 
@@ -483,7 +495,7 @@ class ParallelAPIFetcher:
                         else:
                             pbar.set_postfix_str(f"\u2713 {task_name}", refresh=True)
                             self.logger.info("\u2713 %s fetch completed", task_name.capitalize())
-                    except Exception as e:  # Intentional: per-task boundary for heterogeneous worker failures
+                    except Exception as e:  # noqa: BLE001 - per-task boundary for heterogeneous worker failures
                         errors[task_name] = str(e)
                         self._record_fetch_status(
                             task_name,
@@ -521,7 +533,7 @@ class ParallelAPIFetcher:
 
         return metrics_result, dimensions_result, dataview_result
 
-    def _timed_api_call(self, api_func: Callable, *args, operation_name: str, **kwargs) -> Any:
+    def _timed_api_call(self, api_func: Callable[[], T], *args: Never, operation_name: str, **kwargs: Never) -> T:
         """
         Execute an API call with timing for auto-tuning.
 
@@ -590,12 +602,7 @@ class ParallelAPIFetcher:
 
             # Use retry for transient network errors with circuit breaker support
             metrics = self._timed_api_call(
-                fetch_component_payload,
-                self.cja,
-                "metrics",
-                data_view_id,
-                inclType=True,
-                full=True,
+                partial(fetch_component_payload, self.cja, "metrics", data_view_id, inclType=True, full=True),
                 operation_name="getMetrics",
             )
 
@@ -614,6 +621,7 @@ class ParallelAPIFetcher:
                 error_message=e.message,
             )
             return pd.DataFrame()
+        # cja-rule: allow CJA017 the error is logged and the fetch is recorded as failed
         except AttributeError as e:
             self.logger.error("API method error - getMetrics may not be available: %s", e)
             self._record_fetch_status(
@@ -623,7 +631,7 @@ class ParallelAPIFetcher:
                 error_message=str(e),
             )
             return pd.DataFrame()
-        except Exception as e:  # Intentional: preserve resilient fallback-to-empty contract for metrics fetch
+        except Exception as e:  # noqa: BLE001 - preserve resilient fallback-to-empty contract for metrics fetch
             self.logger.error("Failed to fetch metrics: %s", e)
             self._record_fetch_status("metrics", "failed", reason="exception", error_message=str(e))
             return pd.DataFrame()
@@ -635,12 +643,7 @@ class ParallelAPIFetcher:
 
             # Use retry for transient network errors with circuit breaker support
             dimensions = self._timed_api_call(
-                fetch_component_payload,
-                self.cja,
-                "dimensions",
-                data_view_id,
-                inclType=True,
-                full=True,
+                partial(fetch_component_payload, self.cja, "dimensions", data_view_id, inclType=True, full=True),
                 operation_name="getDimensions",
             )
 
@@ -659,6 +662,7 @@ class ParallelAPIFetcher:
                 error_message=e.message,
             )
             return pd.DataFrame()
+        # cja-rule: allow CJA017 the error is logged and the fetch is recorded as failed
         except AttributeError as e:
             self.logger.error("API method error - getDimensions may not be available: %s", e)
             self._record_fetch_status(
@@ -668,18 +672,20 @@ class ParallelAPIFetcher:
                 error_message=str(e),
             )
             return pd.DataFrame()
-        except Exception as e:  # Intentional: preserve resilient fallback-to-empty contract for dimensions fetch
+        except Exception as e:  # noqa: BLE001 - preserve resilient fallback-to-empty contract for dimensions fetch
             self.logger.error("Failed to fetch dimensions: %s", e)
             self._record_fetch_status("dimensions", "failed", reason="exception", error_message=str(e))
             return pd.DataFrame()
 
-    def _fetch_dataview_info(self, data_view_id: str) -> dict:
+    def _fetch_dataview_info(self, data_view_id: str) -> DataViewPayload | dict[str, Any]:
         """Fetch data view information with error handling and retry"""
         try:
             self.logger.debug("Fetching data view information for %s", data_view_id)
 
             # Use retry for transient network errors with circuit breaker support
-            lookup_data = self._timed_api_call(self.cja.getDataView, data_view_id, operation_name="getDataView")
+            lookup_data = self._timed_api_call(
+                partial(self.cja.getDataView, data_view_id), operation_name="getDataView"
+            )
 
             assessment = assess_dataview_lookup_payload(lookup_data, expected_data_view_id=data_view_id)
             if not assessment.is_valid:
@@ -702,7 +708,7 @@ class ParallelAPIFetcher:
                 )
 
             validated_payload = assessment.payload or {}
-            self.logger.info("Successfully fetched data view info: %s", validated_payload.get("name", "Unknown"))
+            self.logger.info("Successfully fetched data view info: %s", validated_payload.get("name") or "Unknown")
             self._record_fetch_status("dataview", "success")
             return validated_payload
 
@@ -720,7 +726,7 @@ class ParallelAPIFetcher:
                 error_message=e.message,
                 circuit_breaker_open=True,
             )
-        except Exception as e:  # Intentional: preserve resilient lookup-failure payload contract
+        except Exception as e:  # noqa: BLE001 - preserve resilient lookup-failure payload contract
             self.logger.error("Failed to fetch data view information: %s", e)
             self._record_fetch_status("dataview", "failed", reason="exception", error_message=str(e))
             return self._build_lookup_failure_payload(
