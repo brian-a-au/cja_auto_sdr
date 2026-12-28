@@ -67,6 +67,7 @@ VARIANTS = {
     "json": ("--format", "json"),
     "csv": ("--format", "csv"),
     "stdout": ("--output", "-"),
+    "console to stdout": ("--format", "console", "--output", "-"),
     "json to stdout": JSON_STDOUT,
     "csv to stdout": ("--format", "csv", "--output", "-"),
     "quiet json": ("--quiet", "--format", "json"),
@@ -213,11 +214,14 @@ def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace:
         # The run with JSON output also covers the lookup by name, and the inventories where the mode takes them.
         argv = (*by_name(mode.argv), *options)
         with_inventory = (*argv, "--include-segments", "--include-calculated")
-        if run_cli(with_inventory, workspace, org=org).exit_code != 1:
+        attempt = run_cli(with_inventory, workspace, org=org)
+        if attempt.exit_code != 1:
             argv = with_inventory
     healthy = run_cli(argv, workspace, org=org)
     streams_json = bool(options) and json_document(healthy.stdout) is not None
     problems = {}
+    if options and attempt.exit_code == 1:
+        problems["the inventory options json"] = error_report_problems(attempt, json_expected=streams_json)
     for path in endpoints(healthy):
         for number, (fault, answer) in enumerate(API_FAULTS.items()):
             if number % 2 == bool(options) and fault not in ("HTTP 500", "ConnectionError"):
@@ -418,6 +422,10 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
         healthy = run_cli(argv, workspace)
         deletes = bool(inputs - set(workspace.root.rglob("*")))
         made = [path for path in healthy.written if path.startswith(TARGET)]
+        if not made and healthy.exit_code == 1:
+            (workspace.root / TARGET_PARENT).mkdir(exist_ok=True)
+            if any(path.startswith(TARGET) for path in run_cli(argv, workspace).written):
+                problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
         if not made:
             continue
         folder = (workspace.root / TARGET).is_dir()

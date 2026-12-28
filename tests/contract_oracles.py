@@ -98,9 +98,12 @@ def stream_problems(result: CliResult) -> list[str]:
             problems.append("stdout is not one JSON document")
         if document == "csv" and json_document(result.stdout) is None and (problem := _csv_problem(result.stdout)):
             problems.append(problem)
-    if document and result.exit_code != 1 and not result.stdout.strip() and not report_files(result):
+    to_stdout = document or args.output in STDOUT_NAMES
+    if to_stdout and result.exit_code in (0, 2, 3) and not result.stdout.strip() and not report_files(result):
         problems.append("the run succeeded, but the document is neither on stdout nor in a file")
 
+    if result.exit_code == 1 and FAILURE_WORDS.search(result.stdout) and not FAILURE_WORDS.search(result.stderr):
+        problems.append("exit 1, but the error message is on stdout and not on stderr")
     if args.log_format == "json" and (
         records := [line for line in out_lines + err_lines if TEXT_LOG_RECORD.match(line)]
     ):
@@ -183,7 +186,10 @@ def error_report_problems(result: CliResult, *, json_expected: bool) -> list[str
         problems.append(f"exit 1, but the output claims success: {claim[0].strip()!r}")
     if doubled := re.search(r"(\b\w[^:\n]{7,}: )\1", console):
         problems.append(f"the error message repeats its prefix: {doubled[0]!r}")
-    if json_expected and wants_json_errors(parsed(result.argv)):
+    wants_json = wants_json_errors(parsed(result.argv))
+    if not wants_json and (lines := json_errors(result)):
+        problems.append(f"nobody asked for JSON, but this error line is JSON: {lines[0]!r}")
+    if json_expected and wants_json:
         if not json_errors(result):
             problems.append('exit 1 with machine output, but stderr has no line {"error": ..., "error_type": ...}')
         plain = [line for line in result.stderr.splitlines() if re.match(r"\W*(ERROR|FAILED)\b(?! - )", line)]
