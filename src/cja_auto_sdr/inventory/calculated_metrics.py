@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -555,6 +556,8 @@ class CalculatedMetricsInventoryBuilder:
         polarity = self._coerce_display_text(metric_data.get("polarity", "positive"))
         metric_type = self._coerce_display_text(metric_data.get("type", "decimal"))
         precision = metric_data.get("precision", 0)
+        if isinstance(precision, float) and not math.isfinite(precision):
+            precision = None  # JSON output cannot hold an infinite number
 
         # Extract governance fields
         approved = bool(metric_data.get("approved", False))

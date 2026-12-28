@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 
 from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
-from cja_auto_sdr.inventory.derived_fields import DerivedFieldInventoryBuilder
+from cja_auto_sdr.inventory.derived_fields import FUNCTION_DISPLAY_NAMES, DerivedFieldInventoryBuilder
 from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
 
 QUIET = logging.getLogger("contract_inventory_parsers")
@@ -207,8 +207,26 @@ def test_random_formulas_keep_all_metrics_and_their_meaning():
 # ---------------------------------------------------------------------------
 
 MISSING = object()
-WRONG_VALUES = (None, MISSING, 0, 1.5, True, "", "text", [], {}, ["a"], [None], {"func": "x"}, {"a": {"b": 1}})
-"""What JSON can hold in place of the expected value. ``MISSING`` removes the key."""
+WRONG_VALUES = (
+    None,
+    MISSING,
+    0,
+    1.5,
+    float("inf"),
+    True,
+    "",
+    "text",
+    [],
+    {},
+    ["a"],
+    [None],
+    {"func": "x"},
+    {"a": {"b": 1}},
+)
+"""What JSON can hold in place of the expected value. ``MISSING`` removes the key.
+
+A number such as 1e999 is legal in JSON, and Python reads it as infinity.
+"""
 
 _COMMON = {
     "description": "Text",
@@ -300,6 +318,17 @@ DERIVED_ROW = {
 }
 
 
+def _derived_definitions() -> list[list[dict[str, Any]]]:
+    """A short definition for each function that the parser knows.
+
+    The summary describes the last function only, so each function must be the last one in one definition.
+    """
+    examples = {node["func"]: node for node in DERIVED_FUNCTIONS}
+    source = {"func": "raw-field", "id": "web.page", "label": "a"}
+    general = {"field": "a", "args": [{"func": "raw-field", "id": "web.name"}, "a"], "label": "b"}
+    return [[source, examples.get(name, {"func": name, **general})] for name in FUNCTION_DISPLAY_NAMES]
+
+
 def _paths(node: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
     if path:
         yield path
@@ -337,10 +366,14 @@ def test_a_damaged_definition_does_not_stop_the_inventory(kind):
     crashes: Counter[str] = Counter()
     examples: dict[str, str] = {}
     lost = []
-    for path in _paths(row):
+    samples = [(row, path) for path in _paths(row)]
+    if kind == "derived":
+        shorts = [row | {"fieldDefinition": definition} for definition in _derived_definitions()]
+        samples += [(short, path) for short in shorts for path in _paths(short) if path[:2] == ("fieldDefinition", 1)]
+    for sample, path in samples:
         for value in WRONG_VALUES:
             case = f"{'.'.join(map(str, path))} = {'<no key>' if value is MISSING else json.dumps(value)}"
-            for rows in _rows(kind, _damage(row, path, value), good):
+            for rows in _rows(kind, _damage(sample, path, value), good):
                 try:
                     inventory = _build(kind, rows)
                     inventory.get_dataframe()

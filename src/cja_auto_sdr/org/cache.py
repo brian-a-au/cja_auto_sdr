@@ -668,9 +668,10 @@ class OrgReportCache:
                 return None
 
             # An entry can hold more than this run asked for. Leave that out, as a fresh fetch does.
+            # "modified" stays, because it is also the token that shows whether the entry is stale.
             unwanted = {
                 "names": ("metric_names", "dimension_names"),
-                "metadata": ("owner", "owner_id", "created", "modified", "description", "has_description"),
+                "metadata": ("owner", "owner_id", "created", "description", "has_description"),
                 "component_types": (
                     "standard_metric_count",
                     "derived_metric_count",

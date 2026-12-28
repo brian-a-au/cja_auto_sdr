@@ -24,11 +24,13 @@ from cja_auto_sdr.diff.models import ChangeType, DataViewSnapshot, DiffResult
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
+    MODES,
     FakeOrg,
     Workspace,
     component,
     data_view,
     healthy_org,
+    hostile_org,
     run_cli,
     subprocess_environment,
 )
@@ -80,10 +82,13 @@ def _report(name: str, folder: str, workspace: Workspace, org: FakeOrg, *extra: 
         if key.startswith(folder) and not is_log(key)
     }
     documents["standard output"] = read_text("standard output", result.stdout)
-    return {
+    reports = {
         _clean(name)[0]: _clean(document.text.replace(str(workspace.root), "").replace(folder, ""))
         for name, document in documents.items()
     }
+    # Threads write to the log in any order.
+    reports["standard output"].sort()
+    return reports
 
 
 def write_reports(folder: str) -> None:
@@ -143,6 +148,42 @@ def test_the_order_of_the_api_rows_changes_no_value(name, tmp_path):
         if left != right:
             problems.append(f"{output}: {list((left - right).items())[:4]} and {list((right - left).items())[:4]}")
     assert not problems, "The order of the API rows changes these values:\n" + "\n".join(problems)
+
+
+# ---------------------------------------------------------------------------
+# The ways in which a value can be missing
+# ---------------------------------------------------------------------------
+
+MISSING = {"null": None, "absent": ..., "empty": "", "spaces": "  "}
+
+
+@pytest.mark.parametrize("name", REPORTS)
+def test_equal_ways_to_miss_a_description_give_equal_reports(name, tmp_path):
+    """An absent key says the same as a null, and spaces say the same as an empty text."""
+    workspace = Workspace.create(tmp_path)
+    reports = {}
+    for kind, value in MISSING.items():
+        org = _wide_org()
+        rows = [row for table in (org.metrics, org.dimensions) for dv_id in table for row in table[dv_id][::2]]
+        for row in (*rows, *org.calculated_metrics[::2], *org.segments[::2], *org.data_views[::2]):
+            row["description"] = value
+            if value is ...:
+                del row["description"]
+        # The columns can have another order when the first row has no such key, so only the values count.
+        # The table of the data view has one row for each key of the API, so the word "description" can be absent.
+        reports[kind] = {
+            output: Counter(word for line in lines for word in line.split() if word != "description")
+            for output, lines in _report(name, f"out/{kind}", workspace, org).items()
+        }
+    problems = [
+        f"{one} and {other}, {output}: {words - reports[other][output]} and {reports[other][output] - words}"
+        for one, other in (("null", "absent"), ("empty", "spaces"))
+        for output, words in reports[one].items()
+        if words != reports[other][output]
+    ]
+    assert not problems, "Normalize a missing description before you use it. These outputs differ:\n" + "\n".join(
+        problems
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +267,31 @@ def test_a_notion_page_from_a_json_file_equals_a_direct_one(tmp_path):
         "The page from the JSON file differs from the page of a direct run. Read the missing part in "
         f"_push_to_notion_from_json.\nOnly direct: {direct - pushed}\nOnly from JSON: {pushed - direct}"
     )
+
+
+# ---------------------------------------------------------------------------
+# The name and the ID of a data view
+# ---------------------------------------------------------------------------
+
+
+def test_the_name_of_a_data_view_works_like_its_id(tmp_path):
+    """Every mode that takes an ID also takes the name, also when other data views have no usable name."""
+    org = hostile_org()
+    names = {row["id"]: row["name"] for row in org.data_views[:2]}
+    problems = []
+    for mode in MODES:
+        if mode.subprocess_only or not set(names) & set(mode.argv):
+            continue
+        outcomes = []
+        for index, argv in enumerate((mode.argv, tuple(names.get(argument, argument) for argument in mode.argv))):
+            result = run_cli(argv, Workspace.create(tmp_path / f"{mode.name}_{index}"), org=org)
+            files = sorted(_clean(name)[0] for name in result.written if not is_log(name))
+            outcomes.append(f"exit {result.exit_code}, wrote {files}")
+        if outcomes[0] != outcomes[1]:
+            problems.append(
+                f"{mode.name}: {outcomes[0]} with the ID, {outcomes[1]} with the name. {result.stderr[-300:]}"
+            )
+    assert not problems, "Resolve the name before the mode starts:\n" + "\n".join(problems)
 
 
 # ---------------------------------------------------------------------------

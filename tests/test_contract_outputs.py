@@ -18,6 +18,7 @@ from cja_auto_sdr.core.constants import EXTENSION_TO_FORMAT
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
+    HOSTILE_TEXTS,
     MODES,
     CliResult,
     FakeOrg,
@@ -65,6 +66,10 @@ TEXT_ONLY = {
 }
 """Pairs of mode and format that print text for people although the format is a machine format."""
 
+NOTHING_TO_REPORT = "The run stops with a message, because the data view has no metrics and no dimensions."
+REFUSES_EMPTY = dict.fromkeys(("sdr", "quality_report", "batch"), NOTHING_TO_REPORT)
+"""Modes that exit 1 when the data views hold no component -> the reason."""
+
 PLACEHOLDERS = re.compile(r"(?<![\w/])(N/A|Unknown|unknown)(?![\w/])")
 KNOWN_PLACEHOLDERS = {
     (
@@ -88,7 +93,7 @@ def _hostile() -> FakeOrg:
         rows[:] = [row for row in rows if "nan_word" not in row["id"]]
     first, second = org.data_views[0], org.data_views[1]
     first.update(name=COMPOUND, description=COMPOUND, owner={"name": COMPOUND})
-    second.update(name=None, description=None, owner=None)
+    second.update(name=None, description=None, owner={"name": None})
     return org
 
 
@@ -128,6 +133,17 @@ def _problems(
             yield f"{document.name} {problem}"
 
 
+def _changed_names(documents: list[Document]) -> Iterator[str]:
+    """HTML that shows an item with a hostile name must show each character of the name to the reader."""
+    for document in documents:
+        if not document.name.endswith(".html"):
+            continue
+        text = " ".join(" ".join(document.cells).split())
+        for key, name in {"html": HOSTILE_TEXTS["html"], "csv": HOSTILE_TEXTS["csv"]}.items():
+            if f"hostile_{key}" in text and name not in text:
+                yield f"{document.name} does not show the name {name!r}. Use html.escape() on it, one time."
+
+
 def _shape(result: CliResult) -> tuple:
     """What a run wrote, without times. Formats with the same shape take the same way through the code."""
     text = re.sub(r"\d[\d:.T+-]*", "0", result.stdout)
@@ -144,6 +160,7 @@ def test_output_is_valid_for_every_format_and_organization(mode, tmp_path):
     workspace = Workspace.create(tmp_path)
     problems, shapes = [], []
     unused = {key for key in (*KNOWN_PLACEHOLDERS, *TEXT_ONLY) if key[0] == mode.name}
+    unused |= {mode.name} & set(REFUSES_EMPTY)
 
     def known(cell: str) -> bool:
         used = {key for key in KNOWN_PLACEHOLDERS if key[0] == mode.name and re.search(key[1], cell)}
@@ -169,12 +186,21 @@ def test_output_is_valid_for_every_format_and_organization(mode, tmp_path):
             found += [
                 f"({name} organization) {text}" for text in _problems(mode, output_format, other, documents, unused)
             ]
+            if name == "hostile":
+                found += [f"(hostile organization) {text}" for text in _changed_names(documents)]
             if name == "hostile" and (result.exit_code == 1) != (other.exit_code == 1):
                 found.append(f"exit {other.exit_code} with the hostile organization: {other.stderr[-500:]}")
+            if name == "empty" and result.exit_code != 1 and other.exit_code == 1:
+                if mode.name in REFUSES_EMPTY:
+                    unused.discard(mode.name)
+                else:
+                    found.append(f"exit 1 with the empty organization: {other.stderr[-500:]}")
             if other.exit_code == 1 and not other.stderr.strip():
                 found.append(f"({name} organization) exit 1 without a message")
         problems += [f"[{output_format}] {problem}" for problem in dict.fromkeys(found)]
-    assert not unused, f"Nothing needs these entries of KNOWN_PLACEHOLDERS or TEXT_ONLY. Remove them: {unused}"
+    assert not unused, (
+        f"Nothing needs these entries of KNOWN_PLACEHOLDERS, TEXT_ONLY or REFUSES_EMPTY. Remove them: {unused}"
+    )
     assert not problems, (
         f"{len(problems)} problems in the output of {mode.name!r}. Escape or blank the value in the writer, "
         "with the shared helper of that format:\n" + "\n".join(problems[:25])
@@ -203,6 +229,7 @@ def test_data_views_with_equal_names_do_not_overwrite_each_other(command, tmp_pa
         one = run_cli((*ids[:1], *options, f"out/one_{output_format}"), workspace, org=org)
         every = run_cli((*ids, *options, f"out/all_{output_format}"), workspace, org=org)
         files = [name for name in one.written if not is_log(name)]
+        assert one.exit_code == 0 == every.exit_code, f"A long name breaks the run.\n{one.describe()}"
         expected = len(files) * len(ids)
         written = [name for name in every.written if not is_log(name)]
         assert len(written) == expected, (
@@ -212,6 +239,32 @@ def test_data_views_with_equal_names_do_not_overwrite_each_other(command, tmp_pa
         assert not [problem for name in written for problem in file_name_problems(Path(name).name)], written
 
 
+def test_a_report_in_a_file_has_no_terminal_codes(tmp_path):
+    """The screen gets color codes and a file gets plain text, in each format and each layout of the diff."""
+    workspace = Workspace.create(tmp_path)
+    problems, files = [], 0
+    for argv, layouts in (
+        (("--diff", DV_ID, DV_ID_2, "--diff-output"), ((), ("--side-by-side",), ("--group-by-field",))),
+        (("--org-report", "--output"), ((),)),
+        (("--list-dataviews", "--output"), ((),)),
+        ((DV_ID, "--stats", "--output"), ((),)),
+    ):
+        for layout in layouts:
+            for output_format in single_formats():
+                place = f"file_{len(list(workspace.root.iterdir()))}.txt"
+                command = (*argv, place, *layout, "--format", output_format)
+                run_cli(command, workspace, org=healthy_org(), env={"NO_COLOR": "", "FORCE_COLOR": "1"})
+                path = workspace.root / place
+                if path.is_file():
+                    files += 1
+                    if ANSI_CODE.search(path.read_bytes().decode("utf-8", "replace")):
+                        problems.append(" ".join(command))
+    assert files > 10, "The commands of this test write no files any more."
+    assert not problems, "Remove the color codes before the text goes into a file:\n" + "\n".join(problems)
+
+
+FOREIGN_FILE = "notes_of_the_user.txt"
+
 RERUNS = {
     "sdr": (DV_ID, "--include-all-inventory", "--output-dir", "{folder}"),
     "org_report": ("--org-report", "--include-names", "--include-metadata", "--output", "{file}"),
@@ -219,9 +272,14 @@ RERUNS = {
 }
 
 
+NAME_WITH_SIGNS = "Shop: A/B & 100%"
+"""A file name cannot hold this name, so a report that shows the name of the file shows a wrong name."""
+
+
 def _rich_org() -> FakeOrg:
     """Enough data for every optional file: a data view that fails, a duplicate, and names that break the rules."""
     org = healthy_org()
+    org.data_views[0]["name"] = NAME_WITH_SIGNS
     org.metrics[DV_ID] += [component("metrics", "old_orders_test", None), component("metrics", "twin", "Orders")]
     org.data_views += [data_view("dv_broken", "Broken"), data_view("dv_copy", "Copy")]
     org.metrics["dv_copy"], org.dimensions["dv_copy"] = org.metrics[DV_ID], org.dimensions[DV_ID]
@@ -233,10 +291,11 @@ def _without_times(text: str) -> str:
     return re.sub(r"\d{4}-\d\d-\d\d[T ][\d:.+Z-]+( [A-Z]{2,4})?|\b\d+\.\d+s?\b|\b[0-9a-f]{64}\b", "#", text)
 
 
-def _poor_org() -> FakeOrg:
-    """One data view with almost nothing. Reports about it need fewer files and rows."""
+def _poor_org(data_views: int) -> FakeOrg:
+    """Data views with almost nothing. Reports about them need fewer files and rows."""
     org = healthy_org()
-    org.data_views = org.data_views[:2]
+    org.data_views[0]["name"] = NAME_WITH_SIGNS
+    org.data_views = org.data_views[:data_views]
     for table in (org.metrics, org.dimensions):
         for dv_id in table:
             table[dv_id] = [row for row in table[dv_id] if "fieldDefinition" not in row][:1]
@@ -261,25 +320,34 @@ def test_second_run_leaves_nothing_of_the_first(name, tmp_path):
             result = run_cli(argv, workspace, org=org, env={"NO_COLOR": "", "FORCE_COLOR": "1"})
             assert result.exit_code in (0, 2), result.describe()
             root = workspace.root / place
-            documents = {str(path.relative_to(root)): read_document(path) for path in root.rglob("*") if path.is_file()}
+            files = {path for path in root.rglob("*") if path.is_file() and path.name != FOREIGN_FILE}
+            documents = {str(path.relative_to(root)): read_document(path) for path in files}
             problems = [
                 f"{key} {text}" for key, item in documents.items() for text in [*item.problems, *text_problems(item)]
             ]
             assert not problems, f"{result.command} wrote broken files:\n" + "\n".join(problems)
             for row in json.loads(summary.read_text(encoding="utf-8"))["results"]:
                 paths = [workspace.root / path for path in row["output_files"]]
-                files = [file for path in paths for file in (path.rglob("*") if path.is_dir() else [path])]
-                assert {str(file.relative_to(root)) for file in files} == set(documents), (
+                named = {file for path in paths for file in (path.rglob("*") if path.is_dir() else [path])}
+                assert {file for file in named if file.name != FOREIGN_FILE} == files, (
                     f"{result.command}: output_files in the run summary must name every file of the run.\n{row}"
                 )
                 assert row["output_file"] in row["output_files"], row
+                if name == "sdr":
+                    assert row["data_view_name"] == NAME_WITH_SIGNS, f"The run summary shows another name: {row}"
                 size = sum(file.stat().st_size for file in files)
                 assert row["file_size_bytes"] == size, f"{result.command} reports {row['file_size_bytes']}, not {size}"
             return result, {key: _without_times(document.text) for key, document in documents.items()}
 
         run(f"out/{output_format}_twice", _rich_org())
-        again, second = run(f"out/{output_format}_twice", _poor_org())
-        _, fresh = run(f"out/{output_format}_fresh", _poor_org())
+        folders = [path for path in (workspace.root / f"out/{output_format}_twice").rglob("*") if path.is_dir()]
+        for folder in folders:
+            (folder / FOREIGN_FILE).write_text("A file of the user.", encoding="utf-8")
+        poor = _poor_org(data_views=2 if name == "diff" else 1)
+        again, second = run(f"out/{output_format}_twice", poor)
+        _, fresh = run(f"out/{output_format}_fresh", poor)
+        for folder in folders:
+            assert (folder / FOREIGN_FILE).exists(), f"{again.command} removed a file that this tool did not write."
         assert set(second) == set(fresh), (
             f"{again.command} left {sorted(set(second) - set(fresh))} of an earlier run in the folder. "
             "Remove the files that this tool wrote before and does not write now."
