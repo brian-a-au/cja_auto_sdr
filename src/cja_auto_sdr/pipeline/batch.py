@@ -16,6 +16,7 @@ from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
 from cja_auto_sdr.core.error_output import errors_as_json, report_failed_result
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.pipeline.models import BatchConfig
 
 __all__ = ["BatchProcessor"]
@@ -274,12 +275,12 @@ class BatchProcessor:
 
                             if result.success:
                                 results["successful"].append(result)
-                                pbar.set_postfix_str(f"✓ {dv_id[:20]}", refresh=True)
+                                pbar.set_postfix_str(f"✓ {cut_text(dv_id, 20)}", refresh=True)
                                 self.logger.info("[%s] ✓ %s: SUCCESS (%.1fs)", self.batch_id, dv_id, result.duration)
                                 return False
 
                             results["failed"].append(result)
-                            pbar.set_postfix_str(f"✗ {dv_id[:20]}", refresh=True)
+                            pbar.set_postfix_str(f"✗ {cut_text(dv_id, 20)}", refresh=True)
                             self.logger.error("[%s] ✗ %s: FAILED - %s", self.batch_id, dv_id, result.error_message)
 
                             if not self.continue_on_error:

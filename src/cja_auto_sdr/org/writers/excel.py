@@ -325,6 +325,7 @@ def write_org_report_excel(
             worksheet.set_column("C:E", 18)
 
         # Sheet 5: Similarity Matrix
+        # cja-rule: allow CJA006 the section needs at least one pair
         if result.similarity_pairs:
             sim_data = []
             for pair in result.similarity_pairs:
@@ -353,6 +354,7 @@ def write_org_report_excel(
             worksheet.set_column("F:J", 15)
 
         # Sheet 5b: Drift Details (if enabled)
+        # cja-rule: allow CJA006 the section needs at least one pair
         if result.parameters.include_drift and result.similarity_pairs:
             drift_data: list[dict[str, Any]] = []
             drift_total = sum(len(pair.only_in_dv1) + len(pair.only_in_dv2) for pair in result.similarity_pairs)

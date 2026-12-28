@@ -17,6 +17,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.output.ossie.naming import assign_names, slugify
 
 __all__ = [
@@ -65,7 +66,7 @@ _DEFAULT_REASONS = {"dimensions": "excluded", "metrics": "excluded"}
 
 def canonical_json(value: Any) -> str:
     """Serialize a value as canonical JSON: sorted keys and no spaces."""
-    return json.dumps(_strict(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return dumps_json(_strict(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, reject_non_finite=True)
 
 
 def _canonical_definition(definition: Any) -> str:

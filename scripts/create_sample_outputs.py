@@ -5,7 +5,6 @@ Create sample output files to demonstrate all formats
 This creates mock outputs without requiring CJA credentials
 """
 
-import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +13,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from cja_auto_sdr.core.json_io import write_json_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 
 # Create sample data
@@ -144,8 +144,7 @@ def create_json_output():
     }
 
     output_file = output_dir / "sample_sdr.json"
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(output_data, f, indent=2, ensure_ascii=False)
+    write_json_atomic_compatible(output_file, output_data, indent=2, ensure_ascii=False, trailing_newline=False)
 
     print(f"   ✓ Created {output_file}")
 
@@ -465,7 +464,7 @@ def create_excel_output():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     output_file = output_dir / "sample_sdr.xlsx"
-    workbook = xlsxwriter.Workbook(output_file)
+    workbook = xlsxwriter.Workbook(output_file)  # noqa: TID251 - sample data, no API text
 
     # Define formats
     header_format = workbook.add_format({"bold": True, "bg_color": "#4a5568", "font_color": "white", "border": 1})

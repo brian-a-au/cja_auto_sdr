@@ -53,6 +53,7 @@ Run these before you open a pull request. CI runs the same checks.
 ```bash
 uv run ruff check src/ tests/ scripts/ examples/
 uv run ruff format --check src/ tests/ scripts/ examples/
+uv run python scripts/check_code_rules.py
 uv run mypy
 uv run mypy --platform win32
 uv run pytest tests/ -x -q
@@ -64,6 +65,31 @@ accepted errors. When it reports one, correct the type or handle the `None`. Use
 same line or on the line above. cjapy ships no types, so the methods that the
 tool calls are described in `typings/cjapy/`. Add a method there before you use
 it. The second command checks the code paths for Windows.
+
+### Code rules
+
+Many past bugs had the same cause: new code did not use a helper that already
+existed. `scripts/check_code_rules.py` finds this kind of mistake in `src/`. Each
+rule has a code, e.g., `CJA002`. Run the script with `--list` to read the reason
+of each rule and what to use instead. Ruff does the same for single functions,
+e.g., `json.dumps` and `os.replace`. The banned functions and their replacements
+are in `pyproject.toml` under `banned-api`.
+
+If a rule does not apply to a line, add a comment with the code and the reason,
+on the same line or on the line above:
+
+```python
+# cja-rule: allow CJA002 the file is a log that grows
+```
+
+A comment without a reason is an error. A comment that is no longer needed is an
+error too, so remove it. For a ruff rule, use `# noqa: TID251 - reason`.
+
+To add a rule, write one function with `@rule("CJA0NN")` and a docstring in the
+script. Then add one bad and one good example to
+`tests/test_check_code_rules.py`, and the row that
+`scripts/check_code_rules.py --table` prints to the table in `CLAUDE.md`. Add a
+rule only when it finds a real past bug and reports few correct lines.
 
 The unit suite must keep at least 95% coverage. Add tests for new behavior and
 for each bug you fix.

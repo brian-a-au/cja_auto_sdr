@@ -10,7 +10,6 @@ command line asked for, so ``generator._main_impl`` sets it here once per run.
 from __future__ import annotations
 
 import functools
-import json
 import logging
 import os
 import sys
@@ -20,6 +19,7 @@ from typing import Any, ParamSpec, TextIO, TypeVar
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import api_connection_hint
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.logging import JSONFormatter
 
 _ERRORS_AS_JSON: ContextVar[bool] = ContextVar("cja_auto_sdr_errors_as_json", default=False)
@@ -56,7 +56,7 @@ class _LastResortHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             print(self.format(record), file=sys.stderr)
-        except Exception:  # A logging handler must never stop the run.
+        except Exception:  # noqa: BLE001 - a logging handler must never stop the run
             self.handleError(record)
 
 
@@ -107,7 +107,7 @@ def report_error(
         hint = api_connection_hint(cause) if cause is not None else None
         if hint:
             payload["hint"] = hint
-        print(json.dumps(payload, default=str), file=sys.stderr)
+        print(dumps_json(payload, default=str), file=sys.stderr)
         return
     print(ConsoleColors.error(f"{label}: {message}"), file=file or sys.stderr)
 

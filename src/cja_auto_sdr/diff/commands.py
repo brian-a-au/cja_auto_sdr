@@ -90,12 +90,13 @@ def _write_diff_report(
         staging_dir = Path(tempfile.mkdtemp(prefix=".diff-", dir=destination.parent))
         try:
             render(staging_dir)
-            rendered = [path for path in staging_dir.iterdir() if path.is_file()]
+            rendered = [path for path in staging_dir.iterdir() if os.path.isfile(path)]
             if len(rendered) != 1:
                 raise OutputError(f"Expected one {output_format} diff report, found {len(rendered)}")
             if previous_mode is not None:
+                # cja-rule: allow CJA002 the staged file gets the mode of the old report before the move
                 rendered[0].chmod(previous_mode)
-            os.replace(rendered[0], destination)
+            os.replace(rendered[0], destination)  # noqa: TID251 - checked by prepare_staged_destination above
         finally:
             shutil.rmtree(staging_dir, ignore_errors=True)
         if not quiet:
@@ -189,7 +190,7 @@ def _sign_in() -> Any:
     """Create the CJA client, which signs in, and mark a failure as one of the sign-in."""
     try:
         return generator.cjapy.CJA()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - marked and raised again
         raise _annotate_snapshot_failure(exc, stage="sign_in") from None
 
 

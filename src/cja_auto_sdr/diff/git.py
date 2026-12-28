@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import stat
@@ -11,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.error_policies import RECOVERABLE_GIT_SUBPROCESS_EXCEPTIONS
-from cja_auto_sdr.core.json_io import replace_non_finite
+from cja_auto_sdr.core.json_io import write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.diff.models import DataViewSnapshot, DiffResult
 
@@ -34,6 +33,7 @@ def _snapshot_pathspecs_for_data_view(snapshot_dir: Path, data_view_id: str) -> 
         return sorted(
             child.name for child in snapshot_dir.iterdir() if os.path.isdir(child) and child.name.endswith(suffix)
         )
+    # cja-rule: allow CJA033 a folder that cannot be listed has no snapshot to commit
     except OSError:
         return []
 
@@ -56,7 +56,7 @@ def _run_git_command(
     if env is not None:
         run_kwargs["env"] = env
     try:
-        return subprocess.run(args, **run_kwargs), None
+        return subprocess.run(args, check=False, **run_kwargs), None
     except RECOVERABLE_GIT_SUBPROCESS_EXCEPTIONS as exc:
         return None, exc
 
@@ -136,6 +136,10 @@ def git_get_user_info() -> tuple[str, str]:
     return name, email
 
 
+def _write_snapshot_part(path: Path, payload: Any) -> None:
+    write_json_atomic_compatible(path, payload, indent=2, ensure_ascii=False, default=str, trailing_newline=False)
+
+
 def save_git_friendly_snapshot(
     snapshot: DataViewSnapshot,
     output_dir: Path,
@@ -146,6 +150,7 @@ def save_git_friendly_snapshot(
     logger = logger or logging.getLogger(__name__)
 
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in api_text(snapshot.data_view_name))
+    # cja-rule: allow CJA012 a folder name, and the ID after it makes it unique
     safe_name = safe_name[:50] if safe_name else snapshot.data_view_id
     dv_dir = output_dir / f"{safe_name}_{snapshot.data_view_id}"
     dv_dir.mkdir(parents=True, exist_ok=True)
@@ -154,15 +159,13 @@ def save_git_friendly_snapshot(
 
     metrics_sorted = sorted(snapshot.metrics, key=lambda x: api_text(x.get("id")))
     metrics_file = dv_dir / "metrics.json"
-    with open(metrics_file, "w", encoding="utf-8") as f:
-        f.write(json.dumps(replace_non_finite(metrics_sorted), indent=2, ensure_ascii=False, default=str))
+    _write_snapshot_part(metrics_file, metrics_sorted)
     saved_files["metrics"] = metrics_file
     logger.debug(f"Saved {len(metrics_sorted)} metrics to {metrics_file}")
 
     dimensions_sorted = sorted(snapshot.dimensions, key=lambda x: api_text(x.get("id")))
     dimensions_file = dv_dir / "dimensions.json"
-    with open(dimensions_file, "w", encoding="utf-8") as f:
-        f.write(json.dumps(replace_non_finite(dimensions_sorted), indent=2, ensure_ascii=False, default=str))
+    _write_snapshot_part(dimensions_file, dimensions_sorted)
     saved_files["dimensions"] = dimensions_file
     logger.debug(f"Saved {len(dimensions_sorted)} dimensions to {dimensions_file}")
 
@@ -172,16 +175,14 @@ def save_git_friendly_snapshot(
             key=lambda x: x.get("id", x.get("metric_id", "")),
         )
         calc_metrics_file = dv_dir / "calculated-metrics.json"
-        with open(calc_metrics_file, "w", encoding="utf-8") as f:
-            f.write(json.dumps(replace_non_finite(calc_metrics_sorted), indent=2, ensure_ascii=False, default=str))
+        _write_snapshot_part(calc_metrics_file, calc_metrics_sorted)
         saved_files["calculated_metrics"] = calc_metrics_file
         logger.debug(f"Saved {len(calc_metrics_sorted)} calculated metrics to {calc_metrics_file}")
 
     if snapshot.segments_inventory is not None:
         segments_sorted = sorted(snapshot.segments_inventory, key=lambda x: x.get("id", x.get("segment_id", "")))
         segments_file = dv_dir / "segments.json"
-        with open(segments_file, "w", encoding="utf-8") as f:
-            f.write(json.dumps(replace_non_finite(segments_sorted), indent=2, ensure_ascii=False, default=str))
+        _write_snapshot_part(segments_file, segments_sorted)
         saved_files["segments"] = segments_file
         logger.debug(f"Saved {len(segments_sorted)} segments to {segments_file}")
 
@@ -215,8 +216,7 @@ def save_git_friendly_snapshot(
         metadata["quality"] = {"total_issues": len(quality_issues), "by_severity": severity_counts}
 
     metadata_file = dv_dir / "metadata.json"
-    with open(metadata_file, "w", encoding="utf-8") as f:
-        f.write(json.dumps(replace_non_finite(metadata), indent=2, ensure_ascii=False, default=str))
+    _write_snapshot_part(metadata_file, metadata)
     saved_files["metadata"] = metadata_file
     logger.debug(f"Saved metadata to {metadata_file}")
 
@@ -473,11 +473,13 @@ def git_init_snapshot_repo(directory: Path, logger: AnyLogger | None = None) -> 
         # Never overwrite files the user already keeps in the directory.
         gitignore = directory / ".gitignore"
         if not os.path.exists(gitignore):
-            gitignore.write_text("# CJA SDR Snapshots\n*.log\n*.tmp\n.DS_Store\n")
+            write_text_atomic_compatible(gitignore, "# CJA SDR Snapshots\n*.log\n*.tmp\n.DS_Store\n")
 
         readme = directory / "README.md"
         if not os.path.exists(readme):
-            readme.write_text(f"""# CJA SDR Snapshots
+            write_text_atomic_compatible(
+                readme,
+                f"""# CJA SDR Snapshots
 
 This repository contains Solution Design Reference (SDR) snapshots from Adobe Customer Journey Analytics.
 
@@ -504,7 +506,8 @@ git diff HEAD~1 HEAD -- <data_view_dir>/metrics.json
 
 ---
 Generated by CJA SDR Generator v{__version__}
-""")
+""",
+            )
 
         result, error = _run_git_command(
             ["git", "add", "--", *_SNAPSHOT_REPO_SCAFFOLD_FILES],

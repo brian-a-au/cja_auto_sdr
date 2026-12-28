@@ -41,6 +41,7 @@ _SUPPORTED_SHELLS = frozenset({"bash", "zsh", "fish"})
 _COMPLETION_SCRIPT_TEMPLATES: dict[str, str] = {
     "bash": 'eval "$(register-python-argcomplete {command})"',
     "zsh": ('autoload -U bashcompinit && bashcompinit\neval "$(register-python-argcomplete {command})"'),
+    # cja-rule: allow CJA038 an option of argcomplete
     "fish": "register-python-argcomplete --shell fish {command} | source",
 }
 
@@ -457,7 +458,7 @@ def _render_completion_script(shell: str, command_name: str) -> str:
 # Backward-compatible default snippets for tests and static validation.
 # Nothing in this module reads them, so they are listed in __all__.
 _COMPLETION_SCRIPTS: dict[str, str] = {
-    shell: _render_completion_script(shell, _DEFAULT_COMPLETION_COMMAND) for shell in _SUPPORTED_SHELLS
+    shell: _render_completion_script(shell, _DEFAULT_COMPLETION_COMMAND) for shell in sorted(_SUPPORTED_SHELLS)
 }
 
 
@@ -538,7 +539,7 @@ def _sigterm_as_exit() -> Iterator[None]:
     def _handler(signum: int, _frame: object) -> None:
         if os.getpid() != owner:  # A forked worker inherits the handler, but it must just stop.
             signal.signal(signum, signal.SIG_DFL)
-            os.kill(os.getpid(), signum)
+            signal.raise_signal(signum)
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, _handler)

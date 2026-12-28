@@ -9,6 +9,7 @@ from typing import Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import FORMAT_ALIASES
+from cja_auto_sdr.core.json_io import dumps_json
 
 
 def threshold_percent(fraction: float) -> str:
@@ -42,7 +43,7 @@ def _render_distribution_bar(count: int, total: int, width: int = 30) -> str:
         return "░" * width + "  0%"
 
     pct = count / total
-    filled = int(pct * width)
+    filled = count * width // total
     bar = "█" * filled + "░" * (width - filled)
     return f"{bar} {pct * 100:>3.0f}%"
 
@@ -110,7 +111,7 @@ def _normalize_recommendation_for_json(raw_rec: Any) -> dict[str, Any]:
     if context_entries:
         rec["context"] = [{"label": label, "value": value} for label, value in context_entries]
     # Ensure output is JSON-serializable even if recommendations include odd values.
-    normalized = json.loads(json.dumps(rec, ensure_ascii=False, default=str))
+    normalized = json.loads(dumps_json(rec, ensure_ascii=False, default=str))
     return normalized if isinstance(normalized, dict) else {"type": "unknown", "reason": str(normalized)}
 
 
@@ -156,7 +157,7 @@ def _flatten_recommendation_for_tabular(rec: dict[str, Any]) -> dict[str, Any]:
         "Count": rec.get("count", ""),
         "Drift Count": rec.get("drift_count", ""),
         "Modified": rec.get("modified", ""),
-        "Extra Details": json.dumps(extra_details, sort_keys=True, default=str) if extra_details else "",
+        "Extra Details": dumps_json(extra_details, sort_keys=True, default=str) if extra_details else "",
     }
 
 

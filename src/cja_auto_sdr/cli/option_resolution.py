@@ -32,6 +32,19 @@ def resolve_long_option_token(option_text: str, known_long_options: frozenset[st
     return LongOptionResolution(canonical_option=None, is_ambiguous=False)
 
 
+def is_option_specified(option_name: str, tokens: list[str], known_long_options: frozenset[str]) -> bool:
+    """Return True when *tokens* hold the option, also as ``--flag=value`` or as an abbreviation of it."""
+    for token in tokens:
+        if token == option_name or token.startswith(f"{option_name}="):
+            return True
+        if (
+            option_name.startswith("--")
+            and resolve_long_option_token(token, known_long_options).canonical_option == option_name
+        ):
+            return True
+    return False
+
+
 def explicit_long_option_dests(
     argv: list[str] | None,
     *,
