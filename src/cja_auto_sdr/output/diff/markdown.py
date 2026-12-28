@@ -7,9 +7,9 @@ Extracted from generator.py. Provides:
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -22,6 +22,9 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _esc
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 def _format_markdown_side_by_side(diff: ComponentDiff, source_label: str, target_label: str) -> list[str]:
@@ -71,7 +74,7 @@ def write_diff_markdown_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
     side_by_side: bool = False,
 ) -> str:
@@ -212,11 +215,11 @@ def write_diff_markdown_output(
                 if calc_changes:
                     md_parts.append("| Status | ID | Name | Details |")
                     md_parts.append("| --- | --- | --- | --- |")
-                    for diff in calc_changes:
-                        symbol = _get_change_emoji(diff.change_type)
-                        detail = _get_inventory_change_detail(diff, truncate=False)
+                    for item in calc_changes:
+                        symbol = _get_change_emoji(item.change_type)
+                        detail = _get_inventory_change_detail(item, truncate=False)
                         md_parts.append(
-                            f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                            f"| {symbol} | `{_esc(item.id)}` | {_esc(_display_name(item.name))} | {_esc(detail)} |"
                         )
                 else:
                     md_parts.append("*No changes*")
@@ -229,11 +232,11 @@ def write_diff_markdown_output(
                 if seg_changes:
                     md_parts.append("| Status | ID | Name | Details |")
                     md_parts.append("| --- | --- | --- | --- |")
-                    for diff in seg_changes:
-                        symbol = _get_change_emoji(diff.change_type)
-                        detail = _get_inventory_change_detail(diff, truncate=False)
+                    for item in seg_changes:
+                        symbol = _get_change_emoji(item.change_type)
+                        detail = _get_inventory_change_detail(item, truncate=False)
                         md_parts.append(
-                            f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                            f"| {symbol} | `{_esc(item.id)}` | {_esc(_display_name(item.name))} | {_esc(detail)} |"
                         )
                 else:
                     md_parts.append("*No changes*")

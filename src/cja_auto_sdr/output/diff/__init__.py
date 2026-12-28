@@ -47,8 +47,7 @@ from cja_auto_sdr.output.diff.markdown import (
 from cja_auto_sdr.output.diff.pr_comment import write_diff_pr_comment_output
 
 if TYPE_CHECKING:
-    import logging
-
+    from cja_auto_sdr.core.logging import AnyLogger
     from cja_auto_sdr.diff.models import DiffResult
 
 
@@ -57,7 +56,7 @@ def write_diff_output(
     output_format: str,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
     summary_only: bool = False,
     side_by_side: bool = False,
