@@ -14,18 +14,22 @@ until the code uses the option or says that it does not.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 from functools import cache
+from pathlib import Path
 
 import pytest
 
+from cja_auto_sdr import generator
 from cja_auto_sdr.cli.option_scope import _COMMAND_FLAGS, _PREVIEWS, OPTION_COMMANDS, OPTION_NEEDS, SHARED_OPTIONS
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
 from tests.cli_lab import (
     ACTIONS,
     MODES,
     PARSER,
+    SAMPLE_VALUES,
     Lab,
     Mode,
     Outcome,
@@ -95,6 +99,15 @@ def _is_typed(argv: tuple[str, ...], dest: str) -> bool:
     return any(token.split("=")[0] in ACTIONS[dest].option_strings for token in argv)
 
 
+def _without_echo(effect: frozenset, action: argparse.Action) -> frozenset:
+    """Drop the lines on stdout that only repeat the option, such as "--include-all-inventory enabled"."""
+    lines = {fact for fact in effect if fact[0] == "stdout"}
+    echo = {fact for fact in lines if names_option(fact[-1], action)}
+    if echo and echo == lines:
+        return frozenset(fact for fact in effect if fact[0] not in ("stdout", "order of stdout"))
+    return effect
+
+
 def _effect(lab: Lab, mode: Mode, dest: str, choice: str | None) -> tuple[bool, Outcome]:
     """Run *mode* with the option. Return whether something changes or a message names the option, and the run.
 
@@ -109,7 +122,7 @@ def _effect(lab: Lab, mode: Mode, dest: str, choice: str | None) -> tuple[bool, 
         before = lab.baseline(start)[0].result
         after, effect = lab.effect(start, sample(action, choice))
         told = names_option(after.result.stderr, action) and not names_option(before.stderr, action)
-        if effect or told or after.result.escaped is not None:
+        if _without_echo(effect, action) or told or after.result.escaped is not None:
             return True, after
     return False, after
 
@@ -269,12 +282,34 @@ def test_output_works_with_every_format_or_is_named(mode, target, lab):
         if lab.baseline(start)[0].result.exit_code == 1:
             continue  # The command rejects this format.
         after, effect = lab.effect(start, ["--output", target])
-        # With "-" nothing changes when the report was on stdout before. A file is not on stdout.
-        wrote_no_file = target == "-" and not [name for name in after.result.written if not name.startswith("logs")]
-        silent = not effect and not names_option(after.result.stderr, ACTIONS["output"])
-        if after.result.escaped is not None or (silent and not wrote_no_file):
+        # With "-" the report belongs on stdout, so a file means that the option was not followed.
+        files = [name for name in after.result.written if not name.startswith("logs")]
+        ignored = bool(files) if target == "-" else not effect
+        if after.result.escaped is not None or (ignored and not names_option(after.result.stderr, ACTIONS["output"])):
             problems.append(after.result.describe())
     assert not problems, "--output is ignored in silence, or crashes:\n" + "\n\n".join(problems)
+
+
+@pytest.mark.parametrize("mode", MODES, ids=MODE_IDS)
+def test_a_group_of_formats_writes_each_format_of_the_group(mode, lab):
+    """``--format reports`` writes the files that ``--format excel`` and ``--format markdown`` write."""
+    if command_of(mode) not in OPTION_COMMANDS["format"] or _is_typed(mode.argv, "format"):
+        pytest.skip("the command has no choice of formats")
+
+    def kinds(choice: str) -> set[str]:
+        result = lab.baseline((*mode.argv, *sample(ACTIONS["format"], choice)))[0].result
+        return {Path(name).suffix for name in result.written if not name.startswith("logs")}
+
+    problems = []
+    for group in _choices("format"):
+        members = generator._resolve_requested_output_formats(group) - {group}
+        missing = set().union(*(kinds(member) for member in members)) - kinds(group) if members else set()
+        if missing:
+            problems.append(f"--format {group} writes no {sorted(missing)} file, and {sorted(members)} do")
+    assert not problems, (
+        "Compare with _resolve_requested_output_formats(args.format), never with args.format itself:\n"
+        + "\n".join(problems)
+    )
 
 
 @pytest.mark.parametrize("mode", MODES, ids=MODE_IDS)
@@ -293,7 +328,8 @@ def test_other_file_options_work_with_every_format(mode, lab):
             and command in OPTION_COMMANDS.get(dest, ())
             and not _exception(dest, None, command)
         ):
-            for start in starts:
+            # An option with a value of its own reads a file. Only a written file depends on the format.
+            for start in starts if dest not in SAMPLE_VALUES else starts[-1:]:
                 line = with_companions(start, dest)
                 if lab.baseline(line)[0].result.exit_code == 1:
                     continue  # The command rejects this format.

@@ -19,6 +19,12 @@ from tests.cli_lab import ACTIONS, Lab, home_argv, is_number, names_option, opti
 
 NUMBERS = ("nan", "inf", "-1", "0", "9" * 25)
 GARBAGE = ("", "((", "\u00b2x")
+EMPTY_PERIODS = ("0", "0d", "-1d")
+ZERO_DAYS_IS_FINE = {"org_report_keep_since": "zero days means every snapshot"}
+"""Options for which a period of zero days has a meaning -> why."""
+
+NEGATIVE_IS_FINE = {"explain_exit_code": "the text says that the code is unknown", "org_sample_seed": "any seed works"}
+"""Numeric options for which -1 is a value like any other -> why."""
 
 ANY_TEXT: dict[str, str] = {
     "config_file": "a path",
@@ -67,8 +73,9 @@ def _problem(outcome, action: argparse.Action, value: str, *, must_tell: bool) -
         return f"value {value[:12]!r} makes a traceback:\n{result.describe()}"
     # An error may name the bad value instead, as "Could not resolve data view: 'x'" does.
     # The discovery commands print their errors on stdout in the table format.
+    quoted = re.compile(rf"(?<![\w-]){re.escape(value)}(?!\w)")
     told = any(
-        names_option(text, action) or (len(value) > 1 and value in text)
+        names_option(text, action) or (len(value) > 1 and quoted.search(text))
         for text in (result.stderr, *re.findall(r"^ERROR: .*", result.stdout, re.MULTILINE))
     )
     if (must_tell or result.exit_code not in (0, 2, 3)) and not told:
@@ -82,7 +89,7 @@ def test_numbers_at_the_edge_of_the_range(dest, lab):
     action = ACTIONS[dest]
     problems = []
     for value in NUMBERS:
-        must_tell = value in ("nan", "inf")
+        must_tell = value in ("nan", "inf") or (value == "-1" and dest not in NEGATIVE_IS_FINE)
         outcome = lab.run((*home_argv(dest), option_flag(action), value))
         problems.append(_problem(outcome, action, value, must_tell=must_tell))
     problems = [problem for problem in problems if problem]
@@ -90,7 +97,9 @@ def test_numbers_at_the_edge_of_the_range(dest, lab):
 
 
 def _must_tell(action: argparse.Action, value: str) -> bool:
-    if not value or (value == "((" and action.metavar == "PATTERN"):
+    if action.dest in ZERO_DAYS_IS_FINE and value in ("0", "0d"):
+        return False
+    if not value or value in EMPTY_PERIODS or (value == "((" and action.metavar == "PATTERN"):
         return True  # An empty value does nothing, and "((" is not a regular expression.
     return action.dest not in ANY_TEXT
 
@@ -100,7 +109,7 @@ def test_text_that_means_nothing(dest, lab):
     """A period, a pattern, a field or a name that means nothing is reported and never ignored."""
     action = ACTIONS[dest]
     problems = []
-    for value in GARBAGE:
+    for value in (*GARBAGE, *EMPTY_PERIODS) if action.metavar == "PERIOD" else GARBAGE:
         # The = form, because argparse reads a separate empty or dashed value differently.
         outcome = lab.run((*home_argv(dest), f"{option_flag(action)}={value}"))
         problems.append(_problem(outcome, action, value, must_tell=_must_tell(action, value)))
@@ -114,6 +123,8 @@ def test_text_that_means_nothing(dest, lab):
 
 def test_the_exceptions_for_free_text_are_real_options():
     assert set(ANY_TEXT) <= set(TEXT), f"Remove from ANY_TEXT: {sorted(set(ANY_TEXT) - set(TEXT))}"
+    assert set(ZERO_DAYS_IS_FINE) <= set(TEXT)
+    assert set(NEGATIVE_IS_FINE) <= {action.dest for action in ACTIONS.values() if is_number(action)}
 
 
 # ---------------------------------------------------------------------------

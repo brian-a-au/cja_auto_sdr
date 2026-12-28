@@ -310,7 +310,7 @@ class FakeNotion:
 
     run = ""
     """Makes the IDs of the pages of one run differ from those of another run."""
-    pages = 0
+    calls = 0
 
     def __init__(self, path: str = "notion") -> None:
         self._path = path
@@ -320,11 +320,11 @@ class FakeNotion:
 
     def __call__(self, **arguments: Any) -> dict[str, Any]:
         print(f"{self._path} {json.dumps(arguments, sort_keys=True, default=str)}")
-        FakeNotion.pages += 1
+        FakeNotion.calls += 1
         listing = self._path.endswith((".list", ".query"))
         fields = {name: {"type": next(iter(entry), None)} for name, entry in DATABASE_SCHEMA.items()}
         return {
-            "id": hashlib.md5(f"{FakeNotion.run}{FakeNotion.pages}".encode(), usedforsecurity=False).hexdigest(),
+            "id": hashlib.md5(f"{FakeNotion.run}{FakeNotion.calls}".encode(), usedforsecurity=False).hexdigest(),
             "url": "https://notion.example/page",
             "results": [] if listing else None,
             "data_sources": [{"id": "d" * 32}],
@@ -429,7 +429,7 @@ class Lab:
         self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None
     ) -> CliResult:
         _reads.clear()
-        FakeNotion.pages = 0
+        FakeNotion.calls = 0
         # Without a handler, logging prints warnings on stderr. A handler of an earlier run or of pytest hides them.
         restore_logging_state(_FRESH_LOGGING)
         handlers, logging.root.handlers = logging.root.handlers, []
@@ -457,7 +457,10 @@ class Lab:
         facts.update(("stdout", line) for line in _lines(result.stdout, self.folder))
         # The order of the lines, without the log lines, which come from several threads.
         printed = [
-            line for line in _clean(result.stdout, self.folder).splitlines() if not re.search(r" - [A-Z]+ - ", line)
+            line
+            for line in _clean(result.stdout, self.folder).splitlines()
+            # The performance summary is sorted by time.
+            if not re.search(r" - [A-Z]+ - |<percent>", line)
         ]
         facts.add(("order of stdout", *printed))
         facts.update(("stderr", line) for line in _lines(result.stderr, self.folder))
