@@ -165,6 +165,8 @@ def block_network_for_child_processes(environ: dict[str, str] | os._Environ[str]
         environ[name] = "http://127.0.0.1:9"
     environ.pop("no_proxy", None)
     environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
+    # `uv run` would otherwise first install or remove packages in the environment that runs the tests.
+    environ["UV_NO_SYNC"] = environ["UV_OFFLINE"] = "1"
 
 
 def root_entries() -> set[str]:
