@@ -23,6 +23,7 @@ import itertools
 import json
 import os
 import socket
+import sys
 import time
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
@@ -631,6 +632,7 @@ def test_a_file_system_without_flock_uses_the_other_backend(error, tmp_path):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not remove the lock file of a live holder")
 @pytest.mark.parametrize(("old", "new"), PAIRS)
 @pytest.mark.parametrize("action", ["release", "heartbeat"])
 def test_an_old_holder_does_not_touch_the_new_lock(old, new, action, tmp_path):

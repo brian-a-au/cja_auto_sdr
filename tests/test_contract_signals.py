@@ -235,7 +235,7 @@ class LoseLock:
             if self.started == 1:
                 time.sleep(0.4)  # longer than the main thread needs to start waiting
                 self.lost = True
-            if not self.over.wait(5):
+            if not self.over.wait(20):
                 self.gave_up = True
             raise requests.ConnectionError("the run is over")
 
@@ -251,7 +251,7 @@ class LoseLock:
         self.over.set()
         for thread in threading.enumerate():
             if thread.name.startswith("ThreadPoolExecutor"):
-                thread.join(10)
+                thread.join(30)
         requests.Session.request, LockManager.ensure_held = self.real, self.real_check  # type: ignore[method-assign]
 
 

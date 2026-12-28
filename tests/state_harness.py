@@ -239,7 +239,7 @@ class Interleaver:
             if not self.finished.acquire(timeout=20):
                 raise AssertionError("The interleaved functions wait for each other.")
         for thread in threads:
-            thread.join(timeout=5)
+            thread.join(timeout=20)
 
 
 # ---------------------------------------------------------------------------

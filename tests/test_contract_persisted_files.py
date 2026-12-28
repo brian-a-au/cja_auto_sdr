@@ -540,8 +540,8 @@ def test_a_damaged_registry_is_never_overwritten(damage, tmp_path):
     ):
         function(path, *arguments)
     assert notion_registry.lookup_page_id(path, "dv_new") == "page-9"
-    kept = content in files_below(tmp_path).values()
-    assert kept or content == b"{}", "The damaged registry was overwritten, and its page IDs are lost."
+    lost = content not in files_below(tmp_path).values() and content != b"{}"  # an empty registry holds no IDs
+    assert not lost, "The damaged registry was overwritten, and its page IDs are lost."
 
 
 # ---------------------------------------------------------------------------
