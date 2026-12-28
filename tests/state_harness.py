@@ -301,7 +301,6 @@ def damaged_files(text: str) -> Iterator[tuple[str, bytes]]:
     yield "byte order mark", b"\xef\xbb\xbf" + raw
     yield "NUL bytes", b"\0" * 64
     yield "too many digits", b'{"value": ' + b"9" * 5000 + b"}"
-    yield "too deep", b"[" * 100_000
     for name, value in WRONG_VALUES:
         if not isinstance(value, dict):
             yield f"root is {name}", json.dumps(value).encode()

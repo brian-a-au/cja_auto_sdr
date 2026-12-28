@@ -143,6 +143,13 @@ tests/
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── state_harness.py                 # Failing file calls, damaged files and thread interleaving for the tests below
+├── test_contract_locks.py           # Org lock promises for every backend, leftover file and failing OS call
+├── test_contract_persisted_files.py # Every stored JSON file when it is damaged, cut, or written by two runs
+├── test_contract_cache_keys.py      # Every cache gives the same result as a run with no cache
+├── test_contract_credentials.py     # Every command finds the same credential in every source
+├── test_contract_secrets.py         # No output, log or temporary file holds the secret or the token
+├── test_contract_signals.py         # --watch stops at every line, and signal handlers share no lock
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -334,6 +341,12 @@ tests/
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_locks.py` | 0 | Org lock promises for every backend, leftover file and failing OS call |
+| `test_contract_persisted_files.py` | 0 | Every stored JSON file when it is damaged, cut, or written by two runs |
+| `test_contract_cache_keys.py` | 0 | Every cache gives the same result as a run with no cache |
+| `test_contract_credentials.py` | 0 | Every command finds the same credential in every source |
+| `test_contract_secrets.py` | 0 | No output, log or temporary file holds the secret or the token |
+| `test_contract_signals.py` | 0 | --watch stops at every line, and signal handlers share no lock |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

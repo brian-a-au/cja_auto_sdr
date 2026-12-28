@@ -46,6 +46,7 @@ CREDENTIALS = {
     "secret": "p8e-contract-test-value",
     "scopes": "openid,AdobeID,read_organizations,additional_info.projectedProductContext",
 }
+ACCESS_TOKEN = "contract-token-4f1e9c"
 DV_ID = "dv_contract_one"
 DV_ID_2 = "dv_contract_two"
 ORG_FILE_VARIABLE = "CJA_CONTRACT_ORG_FILE"
@@ -353,6 +354,10 @@ class FakeAdobe:
     def __init__(self, org: FakeOrg):
         self.org = org
         self.requests: list[tuple[str, str]] = []
+        self.sign_ins: list[dict[str, str]] = []
+        """The credential of each token request, as Adobe gets it."""
+        self.org_ids: set[str] = set()
+        """The organization IDs in the headers of the API calls."""
         self._lock = threading.Lock()
 
     def _page(self, rows: list[dict[str, Any]], params: dict[str, Any]) -> dict[str, Any]:
@@ -373,7 +378,7 @@ class FakeAdobe:
     def _route(self, path: str, params: dict[str, Any]) -> tuple[int, Any]:
         org = self.org
         if path.endswith("/ims/token/v3"):
-            return 200, {"access_token": "contract-token", "expires_in": 86399, "token_type": "bearer"}
+            return 200, {"access_token": ACCESS_TOKEN, "expires_in": 86399, "token_type": "bearer"}
         if match := re.search(r"/data/dataviews/([^/]+)/(metrics|dimensions)$", path):
             dv_id, kind = match.groups()
             table = getattr(org, kind)
@@ -409,9 +414,22 @@ class FakeAdobe:
         for pattern, answer in self.org.failures.items():
             if re.search(pattern, path):
                 if error := answer.get("raise"):
-                    raise getattr(requests.exceptions, error)(f"contract test: {error}")
+                    text = answer.get("text", f"contract test: {error}")
+                    raise getattr(requests.exceptions, error)(text)
                 return self._response(url, int(answer["status"]), answer.get("body"))
         return self._response(url, *self._route(path, params or {}))
+
+    def credentials(self) -> list[dict[str, str]]:
+        """Each different credential of this run. The organization ID is there once an API call was made."""
+        names = {"client_id": "client_id", "client_secret": "secret", "scope": "scopes"}
+        found: list[dict[str, str]] = []
+        for request in self.sign_ins:
+            used = {name: request[field] for field, name in names.items() if field in request}
+            if len(self.org_ids) == 1:
+                used["org_id"] = next(iter(self.org_ids))
+            if used not in found:
+                found.append(used)
+        return found
 
     @staticmethod
     def _response(url: str, status: int, body: Any) -> requests.Response:
@@ -429,6 +447,11 @@ class FakeAdobe:
         fake = self
 
         def _request(_session: requests.Session, method: str, url: str, **kwargs: Any) -> requests.Response:
+            if isinstance(data := kwargs.get("data"), dict) and "client_secret" in data:
+                fake.sign_ins.append(dict(data))
+            for headers in (_session.headers, kwargs.get("headers") or {}):
+                if org_id := headers.get("x-gw-ims-org-id"):
+                    fake.org_ids.add(str(org_id))
             return fake.request(method, url, kwargs.get("params"))
 
         with patch.object(requests.Session, "request", _request):
@@ -520,7 +543,7 @@ MODES: tuple[Mode, ...] = (
     Mode("notion_repair_database", "notion_repair_database", ("--notion-repair-database",)),
     Mode("notion_prune_orphans", "notion_prune_orphans", ("--notion-prune-orphans",)),
     Mode("push_to_notion", "push_to_notion", ("--push-to-notion", "{sdr_json}")),
-    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "60s"), subprocess_only=True),
+    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "1h"), subprocess_only=True),
 )
 
 MODES_BY_NAME = {mode.name: mode for mode in MODES}
@@ -546,6 +569,8 @@ class CliResult:
     written: dict[str, Path]
     """Files that are new or changed, as relative path -> absolute path."""
     requests: list[tuple[str, str]] = field(default_factory=list)
+    credentials: list[dict[str, str]] = field(default_factory=list)
+    """Each different credential that reached Adobe, with the field names of ``CREDENTIALS``."""
     escaped: BaseException | None = None
     """An exception that left ``main()``. A user sees it as a traceback."""
 
@@ -684,7 +709,8 @@ def run_cli(
     code, escaped = 0, None
     old_cwd = Path.cwd()
 
-    def _token(_fields: Any) -> tuple[int, Any]:
+    def _token(fields: Any) -> tuple[int, Any]:
+        fake.sign_ins.append(dict(fields))
         response = fake.request("POST", sign_in.IMS_SIGN_IN_URL)
         return response.status_code, response.json()
 
@@ -718,7 +744,8 @@ def run_cli(
         os.chdir(old_cwd)
     after = _snapshot_tree(workspace.root)
     written = {name: workspace.root / name for name, state in after.items() if before.get(name) != state}
-    result = CliResult(arguments, code, out.getvalue(), err.getvalue(), written, fake.requests, escaped)
+    used = fake.credentials()
+    result = CliResult(arguments, code, out.getvalue(), err.getvalue(), written, fake.requests, used, escaped)
     if not allow_network and fake.requests:
         raise AssertionError(f"This mode is marked as offline but called Adobe: {fake.requests}\n{result.describe()}")
     return result

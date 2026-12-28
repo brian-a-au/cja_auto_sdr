@@ -62,6 +62,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
+from cja_auto_sdr.core.logging import redact_text
 
 # ---------------------------------------------------------------------------
 # Exception classes
@@ -350,6 +351,7 @@ def _emit_discovery_error(
     human_to_stderr: bool = False,
 ) -> None:
     """Emit discovery/inspection errors in machine or human-readable form."""
+    message = redact_text(message)
     if is_machine_readable:
         payload: dict[str, Any] = {"error": message, "error_type": error_type}
         if additional_fields:

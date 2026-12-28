@@ -272,6 +272,10 @@ def validate_config_file(config_file: str | Path, logger: logging.Logger) -> boo
             )
             logger.error("\n" + error_msg)
             return False
+        except ValueError as e:
+            # Not a UTF-8 file, or a number with more digits than Python converts.
+            logger.error("'%s' cannot be read: %s", config_file, e)
+            return False
 
         # Validate it's a dictionary
         if not isinstance(config_data, dict):

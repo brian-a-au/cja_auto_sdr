@@ -568,6 +568,9 @@ def _push_to_notion_from_json(
         _exit_error(f"--push-to-notion: invalid JSON in {json_file}: {exc}")
     except UnicodeDecodeError as exc:
         _exit_error(f"--push-to-notion: {json_file} is not a UTF-8 text file: {exc}")
+    except ValueError as exc:
+        # For example a number with more digits than Python converts.
+        _exit_error(f"--push-to-notion: cannot read the values in {json_file}: {exc}")
     except OSError as exc:
         _exit_error(f"--push-to-notion: failed to read {json_file}: {exc}")
 
@@ -2761,6 +2764,7 @@ from cja_auto_sdr.core.logging import (
     JSONFormatter,
     _collect_dependency_versions,
     flush_logging_handlers,
+    redact_text,
     setup_logging,
     with_log_context,
 )
@@ -3251,16 +3255,19 @@ def process_inventory_summary(
     try:
         raw_lookup = cja.getDataView(data_view_id)
     except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
-        print(ConsoleColors.error(f"ERROR: Failed to fetch data view: {e}"), file=sys.stderr)
+        print(ConsoleColors.error(f"ERROR: Failed to fetch data view: {redact_text(str(e))}"), file=sys.stderr)
         _print_api_hint(e, context="data_view_lookup")
-        return {"error": str(e)}
+        return {"error": redact_text(str(e))}
     except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
         if isinstance(e, SystemError):
             raise
-        print(ConsoleColors.error(f"ERROR: Failed to fetch data view (unexpected): {e}"), file=sys.stderr)
+        print(
+            ConsoleColors.error(f"ERROR: Failed to fetch data view (unexpected): {redact_text(str(e))}"),
+            file=sys.stderr,
+        )
         _print_api_hint(e, context="data_view_lookup")
         logger.debug("Unexpected error fetching data view", exc_info=True)
-        return {"error": str(e)}
+        return {"error": redact_text(str(e))}
 
     lookup_assessment = _assess_dataview_lookup_payload(raw_lookup, expected_data_view_id=data_view_id)
     tolerated_legacy_lookup = (
@@ -3273,7 +3280,9 @@ def process_inventory_summary(
     if not lookup_assessment.is_valid and not tolerated_legacy_lookup and not tolerated_legacy_non_mapping:
         detail = ""
         if isinstance(raw_lookup, dict):
-            detail = str(raw_lookup.get("message") or raw_lookup.get("error") or raw_lookup.get("statusCode") or "")
+            detail = redact_text(
+                str(raw_lookup.get("message") or raw_lookup.get("error") or raw_lookup.get("statusCode") or "")
+            )
         error_message = (
             f"Data view lookup returned {lookup_assessment.kind.value} payload "
             f"({lookup_assessment.reason}): {detail}".rstrip(": ")
@@ -4771,7 +4780,7 @@ def run_dry_run(
 
     def _dry_run_error_text(error: Exception) -> str:
         """Return a stable non-empty error string for user-facing dry-run output."""
-        text = str(error).strip()
+        text = redact_text(str(error).strip())
         return text or error.__class__.__name__
 
     def _fail_dry_run_api_connection(error: Exception) -> bool:
@@ -6714,7 +6723,7 @@ def run_org_report(
         return not (governance_evaluation_failed or comparison_failed or every_fetch_failed), result.thresholds_exceeded
 
     except ConcurrentOrgReportError as e:
-        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))
+        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {redact_text(str(e))}"))
         logger.exception("Org report error")
         copied_from_state = _copy_org_report_lock_runtime_details_from_state(
             runtime_details,
@@ -6764,7 +6773,7 @@ def run_org_report(
         raise
 
     except RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))
+        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {redact_text(str(e))}"))
         _print_api_hint(e, file=status_stream)
         if isinstance(e, RECOVERABLE_ORG_REPORT_EXCEPTIONS):
             logger.exception("Org report error")

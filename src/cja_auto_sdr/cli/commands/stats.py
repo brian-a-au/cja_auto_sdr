@@ -12,6 +12,7 @@ from typing import Any
 import cjapy
 
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
+from cja_auto_sdr.core.logging import redact_text
 
 __all__ = [
     "_build_inspection_name_resolution_logger",
@@ -303,7 +304,7 @@ def _stats_error_row(data_view_id: str, error: Exception) -> dict[str, Any]:
         "metrics": 0,
         "dimensions": 0,
         "total_components": 0,
-        "description": f"Error: {error!s}",
+        "description": f"Error: {redact_text(str(error))}",
     }
 
 

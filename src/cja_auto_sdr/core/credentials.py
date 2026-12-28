@@ -146,7 +146,7 @@ class CredentialLoader(ABC):
             if creds:
                 return filter_credentials(creds)
             return None
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, ValueError) as e:  # ValueError covers invalid JSON and invalid UTF-8
             logger.debug("Failed to load credentials from %s: %s", self.source_name, e)
             return None
 

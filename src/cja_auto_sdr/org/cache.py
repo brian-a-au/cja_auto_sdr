@@ -42,6 +42,19 @@ from cja_auto_sdr.org.snapshot_utils import (
 DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST = 25
 
 
+# The entry fields that a run fills only with the flag.
+_FIELDS_BY_FLAG: dict[str, tuple[str, ...]] = {
+    "include_names": ("metric_names", "dimension_names"),
+    "include_metadata": ("owner", "owner_id", "created", "modified", "description", "has_description"),
+    "include_component_types": (
+        "standard_metric_count",
+        "derived_metric_count",
+        "standard_dimension_count",
+        "derived_dimension_count",
+    ),
+}
+
+
 class OrgReportLock:
     """Cross-process lock to prevent concurrent org-report runs for one org.
 
@@ -656,6 +669,15 @@ class OrgReportCache:
                 return None
             if include_component_types and not entry.get("include_component_types", False):
                 return None
+
+            # Fields that the earlier run asked for and this run did not must not show in this report.
+            not_asked = {
+                field
+                for flag, fields in _FIELDS_BY_FLAG.items()
+                if entry.get(flag) and required_flags.get(flag) is False
+                for field in fields
+            }
+            entry = {field: value for field, value in entry.items() if field not in not_asked}
 
         # Reconstruct DataViewSummary from cached data
         try:

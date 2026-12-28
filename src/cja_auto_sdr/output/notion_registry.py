@@ -100,6 +100,11 @@ def _exclusive_registry_lock(registry_path: Path):
         fd.close()
 
 
+def _text_or_none(value: object) -> str | None:
+    """Return an ID that is text. Any other value is damage, and Notion would reject it."""
+    return value if isinstance(value, str) and value else None
+
+
 def _coerce_entry(raw: object) -> RegistryEntry:
     """Read v1 string entries OR dict entries; always return a current RegistryEntry."""
     if isinstance(raw, str):
@@ -107,12 +112,12 @@ def _coerce_entry(raw: object) -> RegistryEntry:
     if isinstance(raw, dict):
         orphans = raw.get("orphaned_page_ids")
         entry: RegistryEntry = {
-            "page_id": raw.get("page_id"),
-            "database_row_id": raw.get("database_row_id"),
-            "orphaned_page_ids": [str(p) for p in orphans] if isinstance(orphans, list) else [],
+            "page_id": _text_or_none(raw.get("page_id")),
+            "database_row_id": _text_or_none(raw.get("database_row_id")),
+            "orphaned_page_ids": [p for p in orphans if isinstance(p, str)] if isinstance(orphans, list) else [],
         }
-        if raw.get("data_source_id"):
-            entry["data_source_id"] = raw["data_source_id"]
+        if data_source_id := _text_or_none(raw.get("data_source_id")):
+            entry["data_source_id"] = data_source_id
         return entry
     return _default_entry()
 
