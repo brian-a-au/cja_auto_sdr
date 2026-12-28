@@ -682,6 +682,15 @@ def _run_batch_mode(
     }
 
 
+def _component_counts_line(result: ProcessingResult) -> str:
+    """The counts of a run. With --allow-partial, a request that failed is unknown and not 0."""
+    reasons = (reason.partition(":") for reason in result.partial_reasons)
+    failed = {name for kind, _, names in reasons if kind == "required_endpoints_failed" for name in names.split(",")}
+    metrics = "unavailable" if "metrics" in failed else result.metrics_count
+    dimensions = "unavailable" if "dimensions" in failed else result.dimensions_count
+    return f"  Metrics: {metrics}, Dimensions: {dimensions}"
+
+
 def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> int | str:
     return "unavailable" if statuses.get(inv_type) == "failed" else count
 
@@ -948,7 +957,7 @@ def _run_single_mode(
             _summary(
                 generator.ConsoleColors.success(f"SUCCESS: Quality validation completed for {result.data_view_name}")
             )
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(_component_counts_line(result))
             _summary(f"  Data Quality Issues: {result.dq_issues_count}")
         else:
             _summary(generator.ConsoleColors.success(f"SUCCESS: SDR generated for {result.data_view_name}"))
@@ -959,7 +968,7 @@ def _run_single_mode(
             else:
                 _summary(f"  Output: {result.output_file}")
             _summary(f"  Size: {result.file_size_formatted}")
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(_component_counts_line(result))
             if result.dq_issues_count > 0:
                 _summary(generator.ConsoleColors.warning(f"  Data Quality Issues: {result.dq_issues_count}"))
 

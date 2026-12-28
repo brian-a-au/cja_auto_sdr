@@ -4004,6 +4004,11 @@ def process_single_dataview(
             if payload is None:
                 inventory_statuses[key] = INVENTORY_STATUS_FAILED
                 return
+            if key == "derived" and payload[1].empty and component_failures:
+                # The rows that could hold a derived field were not read, so the number of them is not known.
+                logger.warning("Derived fields are unavailable, because metrics or dimensions could not be read.")
+                inventory_statuses[key] = INVENTORY_STATUS_FAILED
+                return
             inventory_statuses[key] = INVENTORY_STATUS_COMPLETED
             if key == "derived":
                 derived_inventory_obj, derived_inventory_df = payload
@@ -4526,8 +4531,9 @@ def process_single_dataview(
             logger.info("EXECUTION SUMMARY")
             logger.info("=" * BANNER_WIDTH)
             logger.info(f"Data View: {dv_name} ({data_view_id})")
-            logger.info(f"Metrics: {len(metrics)}")
-            logger.info(f"Dimensions: {len(dimensions)}")
+            for endpoint, frame in (("metrics", metrics), ("dimensions", dimensions)):
+                failed = any(failure.startswith(f"{endpoint}:") for failure in component_failures)
+                logger.info(f"{endpoint.title()}: {'unavailable' if failed else len(frame)}")
             logger.info(f"Data Quality Validation: {validation_status.title()}")
             if validation_status == "completed":
                 logger.info(f"Data Quality Issues: {len(dq_issues)}")

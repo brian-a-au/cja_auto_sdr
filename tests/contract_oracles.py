@@ -480,6 +480,14 @@ def cut_problems(text: str, tail: str) -> list[str]:
 # Tables on the console
 # ---------------------------------------------------------------------------
 
+_LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ - .*\n?", re.MULTILINE)
+
+
+def printed_text(stdout: str) -> str:
+    """What a command printed for a person, without color codes and log lines."""
+    return _LOG_LINE.sub("", ANSI_CODE.sub("", stdout))
+
+
 _CELL = re.compile(r"\S+(?: \S+)*")
 _RULE = re.compile(r"[\s=\-\u2500\u2550+|]*")
 

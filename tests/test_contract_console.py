@@ -13,7 +13,6 @@ import pytest
 from tests.contract_harness import (
     DV_ID,
     MODES,
-    CliResult,
     FakeOrg,
     Mode,
     Workspace,
@@ -23,7 +22,7 @@ from tests.contract_harness import (
     run_cli,
 )
 from tests.contract_notion import NOTION_ENV, FakeNotion
-from tests.contract_oracles import ANSI_CODE, table_problems, word_problems
+from tests.contract_oracles import printed_text, table_problems, word_problems
 
 NO_TABLE = {
     "completion": "It prints a program for the shell.",
@@ -43,7 +42,6 @@ FULL_ORG_REPORT = Mode(
 """The org report with each of its optional sections."""
 
 CONSOLE_MODES = [mode for mode in (*MODES, FULL_ORG_REPORT) if not mode.subprocess_only and mode.name not in NO_TABLE]
-LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ - .*\n?", re.MULTILINE)
 SHORT, LONG = (0, 4), (3, 18, 60)
 """Lengths of the values. The long ones do not fit into any column, so they push the next column to the side."""
 
@@ -88,11 +86,6 @@ def _org_of_words(words: _Words, *, new_ids: bool) -> FakeOrg:
     return org
 
 
-def _printed(result: CliResult) -> str:
-    """What the run printed for a person, without log lines."""
-    return LOG_LINE.sub("", ANSI_CODE.sub("", result.stdout))
-
-
 def _stable(text: str) -> list[str]:
     """The lines without times and sizes. The lines of threads come in any order."""
     return sorted(re.sub(r"\d[\d:.T+-]*", "0", line).strip() for line in text.splitlines())
@@ -124,7 +117,7 @@ def test_a_printed_table_keeps_its_columns_and_its_values(mode, tmp_path):
         for _ in range(3 if "--trending-window" in argv else 1):  # A trend needs reports from before.
             result = run_cli(argv, workspace, org=org, env={**NOTION_ENV, **env}, patches=[FakeNotion().patcher])
         assert result.exit_code in (0, 2), result.describe()
-        text = _printed(result)
+        text = printed_text(result.stdout)
         texts.append(_stable(text.replace(str(tmp_path / name), "")))
         found = word_problems(text, words.known, int(env.get("COLUMNS", 120)))
         found += table_problems(text) if sizes == SHORT else []
