@@ -310,13 +310,14 @@ def test_no_command_has_a_lookup_of_its_own(source, tmp_path):
 @pytest.mark.parametrize("option", ["--config-file", "--profile"])
 def test_a_source_that_does_not_exist_is_named(option, tmp_path):
     """The user gave the name, so no other source is used, and the message says which name is wrong."""
-    workspace, env = _workspace(tmp_path, SOURCES[0])
     wrong = []
-    for name, mode in NETWORK_MODES.items():
+    for (name, mode), alone in itertools.product(NETWORK_MODES.items(), (False, True)):
+        workspace, env = _workspace(tmp_path / f"{name}_{alone}", SOURCES[0], alone=alone)
         result = run_cli([*_argv(mode, tmp_path), option, "not_there"], workspace, env=env)
-        wrong += [f"{name}: {problem}" for problem in _problems_of_run(result, good=False)]
+        where = f"{name}, no other source" if alone else name
+        wrong += [f"{where}: {problem}" for problem in _problems_of_run(result, good=False)]
         if "not_there" not in result.stdout + result.stderr:
-            wrong.append(f"{name}: no message names it")
+            wrong.append(f"{where}: no message names it")
     assert not wrong, f"With {option} not_there:\n" + "\n".join(wrong)
 
 

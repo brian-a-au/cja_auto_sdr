@@ -23,12 +23,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import write_json_atomic, write_json_atomic_compatible
 
 REGISTRY_FILENAME = ".notion_pages.json"
 _LOCK_SUFFIX = ".lock"
@@ -183,6 +184,12 @@ def _move_damaged_registry_aside(path: Path) -> Path:
 
 
 def save_registry(path: Path, registry: dict[str, RegistryEntry]) -> None:
+    """Write the registry. A run that stops here leaves the old or the new file, and no cut one."""
+    target = Path(os.path.realpath(path))
+    if os.path.isfile(target):
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+        write_json_atomic(target, registry, indent=2, ensure_ascii=False, file_mode=mode, trailing_newline=False)
+        return
     write_json_atomic_compatible(
         path,
         registry,

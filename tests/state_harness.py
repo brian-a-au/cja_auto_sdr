@@ -123,6 +123,10 @@ class OsCalls:
             result = real(*args, **kwargs)
             if name == "open":
                 self.open_fds[result] = path
+            if name == "open()" and set("wax+") & set(kwargs.get("mode") or (args[1] if len(args) > 1 else "r")):
+                # The file object writes without a call that can be seen here. So the point after open() stands for it.
+                self.seen.append("write()")
+                self.before("write()")
             return result
 
         return call
