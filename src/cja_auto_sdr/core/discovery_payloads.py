@@ -328,9 +328,20 @@ def _is_diagnostic_only_dataview_payload(normalized_items: Mapping[str, Any]) ->
     return not _has_minimum_dataview_lookup_metadata(normalized_items)
 
 
+def _is_error_text_without_data_view(normalized_items: Mapping[str, Any]) -> bool:
+    """Return True for ``{"error": ...}`` alone, which cjapy returns when the answer is no JSON, e.g. a gateway page."""
+    return (
+        _lookup_field_is_present(normalized_items.get("error"))
+        and not has_identity_value(normalized_items, ("id", "name"))
+        and not _has_minimum_dataview_lookup_metadata(normalized_items)
+    )
+
+
 def is_dataview_error_payload(payload: Mapping[str, Any]) -> bool:
     """Return True when getDataView payload appears to be an API error object."""
     normalized_payload = normalize_lookup_items(payload)
+    if _is_error_text_without_data_view(normalized_payload):
+        return True
     if looks_like_error_payload(
         normalized_payload,
         identity_keys=("id", "name"),

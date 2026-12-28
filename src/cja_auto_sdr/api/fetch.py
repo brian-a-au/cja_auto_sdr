@@ -465,7 +465,7 @@ class ParallelAPIFetcher:
                 unit="item",
                 bar_format=TQDM_BAR_FORMAT,
                 leave=False,
-                disable=self.quiet,
+                disable=self.quiet or None,  # None: no bar when the stream is not a terminal
             ) as pbar:
                 for future in as_completed(future_to_name):
                     task_name = future_to_name[future]

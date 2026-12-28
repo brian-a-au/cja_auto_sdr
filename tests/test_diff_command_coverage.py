@@ -1330,7 +1330,12 @@ class TestDiffOutputDestinationMessage:
         )
         err = capsys.readouterr().err
         assert code == 1
-        assert "ERROR: Cannot write --diff-output:" in err
+        if output_format == "json":
+            error = json.loads(err)
+            assert error["error_type"] == "output_error"
+            assert error["error"].startswith("Cannot write --diff-output:")
+        else:
+            assert "ERROR: Cannot write --diff-output:" in err
         assert "Failed to compare" not in err
 
     def test_diff_snapshot(self, tmp_path, monkeypatch, capsys):

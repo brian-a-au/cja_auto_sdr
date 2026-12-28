@@ -1,0 +1,338 @@
+"""Streams, exit codes and failures of every mode of the CLI, against a fake Adobe API.
+
+The modes come from ``MODES`` of the harness, the endpoints from the requests of a healthy
+run, and the options that take a path from the real parser. The rules are in
+``contract_oracles``. A new mode, endpoint or option is therefore covered with no edit here.
+Runs that need real processes are in ``test_contract_faults_e2e.py``.
+"""
+
+from __future__ import annotations
+
+import errno
+import io
+import os
+import re
+import shutil
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from tests.contract_harness import MODES, CliResult, FakeOrg, Mode, Workspace, healthy_org, mode_ids, run_cli
+from tests.contract_oracles import (
+    Accepted,
+    error_report_problems,
+    hidden_failure_problems,
+    json_document,
+    settle,
+    stream_problems,
+    traceback_problems,
+    zero_problems,
+)
+
+IN_PROCESS = [mode for mode in MODES if not mode.subprocess_only]
+ONLINE = [mode for mode in IN_PROCESS if mode.network]
+JSON_STDOUT = ("--format", "json", "--output", "-")
+
+# ---------------------------------------------------------------------------
+# 1. Streams
+# ---------------------------------------------------------------------------
+
+VARIANTS = {
+    "plain": (),
+    "quiet": ("--quiet",),
+    "json": ("--format", "json"),
+    "csv": ("--format", "csv"),
+    "stdout": ("--output", "-"),
+    "json to stdout": JSON_STDOUT,
+    "csv to stdout": ("--format", "csv", "--output", "-"),
+    "quiet json": ("--quiet", "--format", "json"),
+    "agent mode": ("--agent-mode",),
+    "json logs": ("--log-format", "json"),
+    "run summary to stdout": ("--run-summary-json", "-"),
+}
+
+STREAM_RULE = (
+    "Why: programs read stdout, and a log line, a banner or a progress bar in it breaks them. With --quiet a cron "
+    "job must stay silent.\nFix: send logs and progress to stderr, print through the quiet check, and do not log "
+    "and print the same message. If the behaviour is documented, add an Accepted entry with the reason."
+)
+
+_TO_STDOUT = "(json|csv) to stdout|agent mode"
+_NO_DOCUMENT = "not one (JSON document|CSV table)"
+ACCEPTED_STREAMS = (
+    *(
+        Accepted(
+            name, _TO_STDOUT, _NO_DOCUMENT, "The mode prints text for people in every format. The docs name no JSON."
+        )
+        for name in (
+            *("dry_run", "sample_config", "profile_import", "git_init"),
+            *("exit_codes", "explain_exit_code", "notion_print_schema"),
+        )
+    ),
+    Accepted(
+        "config_status", _TO_STDOUT, _NO_DOCUMENT, "docs/AGENT_AUTOMATION.md: use --config-json or --show-config."
+    ),
+    Accepted("validate_config", _TO_STDOUT, _NO_DOCUMENT, "docs/AGENT_AUTOMATION.md: callers read the exit code."),
+    Accepted("profile_show", _TO_STDOUT, _NO_DOCUMENT, "The JSON form of this view is --show-config --profile NAME."),
+    *(
+        Accepted(name, "csv to stdout", _NO_DOCUMENT, "JSON is the only machine format, and a warning says so.")
+        for name in ("show_config", "profile_list", "profile_test")
+    ),
+    Accepted("notion_prune_orphans", _TO_STDOUT, "neither on stdout nor in a file", "The mode has no document."),
+    *(
+        Accepted(name, "quiet( json)?", "--quiet and the result", "The text is the only answer of a setup command.")
+        for name in ("sample_config", "git_init")
+    ),
+    Accepted(
+        "batch",
+        "plain|json|csv",
+        "both a log record",
+        "The summary is for the terminal and for the log file of the run.",
+    ),
+)
+
+
+@pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
+def test_streams_hold_only_what_the_caller_asked_for(mode, tmp_path):
+    problems = {}
+    for number, (name, options) in enumerate(VARIANTS.items()):
+        workspace = Workspace.create(tmp_path / str(number))
+        result = run_cli((*mode.argv, *options), workspace, allow_network=mode.network)
+        problems[name] = [*traceback_problems(result), *stream_problems(result)]
+        problems[name] += error_report_problems(result, json_expected=False)
+    settle(mode.name, problems, ACCEPTED_STREAMS, STREAM_RULE)
+
+
+# ---------------------------------------------------------------------------
+# 2. API faults
+# ---------------------------------------------------------------------------
+
+
+def _error_body(status: int, code: str) -> dict:
+    body = {"statusCode": status, "errorCode": code, "errorId": "contract", "message": f"The service said {code}"}
+    return {"status": status, "body": body}
+
+
+API_FAULTS: dict[str, dict] = {
+    "HTTP 401": _error_body(401, "unauthorized"),
+    "HTTP 403": _error_body(403, "forbidden"),
+    "HTTP 404": _error_body(404, "resource_missing"),
+    "HTTP 429": _error_body(429, "too_many_requests"),
+    "HTTP 500": _error_body(500, "internal"),
+    "error body with HTTP 200": {**_error_body(500, "internal"), "status": 200},
+    "HTML": {"status": 502, "body": "<html><body>Bad gateway</body></html>"},
+    "null": {"status": 200, "body": None},
+    "empty object": {"status": 200, "body": {}},
+    "empty list": {"status": 200, "body": []},
+    "number": {"status": 200, "body": 5},
+    "ConnectionError": {"raise": "ConnectionError"},
+    "ReadTimeout": {"raise": "ReadTimeout"},
+    # Not from requests: cjapy itself raises these for an answer that it did not expect.
+    "KeyError": {"raise": "KeyError"},
+    "TypeError": {"raise": "TypeError"},
+    "RuntimeError": {"raise": "RuntimeError"},
+}
+MAY_BE_NOT_FOUND = {"HTTP 403", "HTTP 404", "null", "empty object", "empty list"}
+"""Only these answers can mean that the data view does not exist or is hidden."""
+
+API_RULE = (
+    "Why: a report made after a failed request looks complete, and a wrong error sends the user to the wrong place.\n"
+    "Fix: check the answer with classify_component_payload() or assess_dataview_lookup_payload(), catch errors of the "
+    "client in one of the RECOVERABLE_* groups, report with core.error_output.report_error(), and show 'N/A' or a "
+    "status for a part that is missing."
+)
+
+ACCEPTED_API: tuple[Accepted, ...] = ()
+
+
+def endpoint_kind(path: str) -> str:
+    """The word for what an endpoint returns, as reports write it."""
+    name = path.rstrip("/").rpartition("/")[2]
+    return {"calculatedmetrics": "calculated metrics"}.get(name, name)
+
+
+def endpoints(result: CliResult) -> list[str]:
+    return list(dict.fromkeys(path for _, path in result.requests))
+
+
+def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace: Workspace) -> dict[str, list[str]]:
+    healthy = run_cli((*mode.argv, *options), workspace, org=org)
+    streams_json = bool(options) and json_document(healthy.stdout) is not None
+    problems = {}
+    for path in endpoints(healthy):
+        for number, (fault, answer) in enumerate(API_FAULTS.items()):
+            if number % 2 == bool(options) and fault not in ("HTTP 500", "ConnectionError"):
+                continue  # Each fault runs with one of the two outputs, the two common ones with both.
+            result = run_cli((*mode.argv, *options), workspace, org=org.fail(re.escape(path) + "$", **answer))
+            found = [*traceback_problems(result), *hidden_failure_problems(result, healthy)]
+            found += error_report_problems(result, json_expected=streams_json)
+            found += zero_problems(result, healthy, endpoint_kind(path))
+            if '"error_type": "not_found"' in result.stderr and fault not in MAY_BE_NOT_FOUND:
+                found.append("error_type is not_found, but the service failed and nothing is known about the item")
+            if re.search(
+                r"no data views? (?:were )?(?:found|match)|not found or no access",
+                result.stdout + result.stderr,
+                re.IGNORECASE,
+            ):
+                if fault not in MAY_BE_NOT_FOUND:
+                    found.append("the output says that nothing was found, but the service failed")
+            problems[f"{path} {fault}" + (" json" if options else "")] = found
+    return problems
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+@pytest.mark.parametrize("mode", ONLINE, ids=mode_ids(ONLINE))
+def test_api_failure_is_reported(mode, output, tmp_path):
+    options = JSON_STDOUT if output == "json" else ()
+    problems = _api_problems(mode, healthy_org(), options, Workspace.create(tmp_path))
+    accepted = [entry for entry in ACCEPTED_API if entry.case.endswith("json") == bool(options)]
+    settle(mode.name, problems, accepted, API_RULE)
+
+
+# ---------------------------------------------------------------------------
+# 3. File system faults
+# ---------------------------------------------------------------------------
+
+TARGET_PARENT, TARGET = "made", "made/new"
+"""Every write case points its option at this path. Neither folder exists before the run."""
+
+OLD_TEXT = "old content of the user\n"
+
+
+class FullDisk:
+    """``open`` for the target path writes half of the first text and then fails, as on a full disk."""
+
+    def __init__(self, error: int = errno.ENOSPC, part: str = TARGET_PARENT):
+        self.error, self.part, self.hits = error, part, 0
+
+    def start(self) -> None:
+        real, disk = io.open, self
+
+        class File:
+            def __init__(self, file):
+                self.file = file
+
+            def write(self, data):
+                disk.hits += 1
+                self.file.write(data[: len(data) // 2])
+                raise OSError(disk.error, os.strerror(disk.error), str(self.file.name))
+
+            def writelines(self, lines):
+                for line in lines:
+                    self.write(line)
+
+            def __getattr__(self, name):
+                return getattr(self.file, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_details):
+                self.file.close()
+
+            def __iter__(self):
+                return iter(self.file)
+
+        def opened(path, mode="r", *args, **kwargs):
+            file = real(path, mode, *args, **kwargs)
+            writes = set(mode) & set("wax+") and not isinstance(path, int)
+            return File(file) if writes and disk.part in Path(os.fsdecode(path)).parts else file
+
+        self.patches = [patch("builtins.open", opened), patch("io.open", opened)]
+        for item in self.patches:
+            item.start()
+
+    def stop(self) -> None:
+        for item in self.patches:
+            item.stop()
+
+
+def _write_options(mode: Mode) -> dict[str, tuple[str, ...]]:
+    """Every way in which this mode may be told where to write. Those that write nothing are dropped later."""
+    from cja_auto_sdr.cli.parser import parse_arguments
+
+    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    formats = next(action.choices for action in parser._actions if "--format" in action.option_strings)
+    single = [name for name in formats if name not in ("notion", "all", "reports", "data", "ci")]
+    cases = {f"--output, {name}": ("--format", name, "--output", TARGET) for name in single}
+    cases["--output-dir"] = ("--output-dir", TARGET)
+    cases["--output-dir, json"] = ("--format", "json", "--output-dir", TARGET)
+    if mode.run_mode in ("diff", "diff_snapshot", "compare_snapshots"):
+        cases |= {f"--diff-output, {name}": ("--format", name, "--diff-output", TARGET) for name in single}
+        cases["--snapshot-dir"] = ("--auto-snapshot", "--snapshot-dir", TARGET)
+    if mode.name in ("snapshot", "git_init"):
+        cases["own target"] = ()
+    if mode.name in ("sdr", "batch"):
+        cases["--git-dir"] = ("--git-commit", "--git-dir", TARGET)
+        cases["--run-summary-json"] = ("--run-summary-json", TARGET)
+    return cases
+
+
+def _prepare_fault(fault: str, root: Path, *, folder: bool) -> None:
+    parent, target = root / TARGET_PARENT, root / TARGET
+    if fault == "parent is a file":
+        parent.write_text(OLD_TEXT)
+        return
+    parent.mkdir()
+    if fault == "target has the wrong type":
+        target.write_text(OLD_TEXT) if folder else target.mkdir()
+    elif fault == "parent is read-only":
+        parent.chmod(0o500)
+    elif not folder:
+        target.write_text(OLD_TEXT)
+
+
+FILE_FAULTS = ("target has the wrong type", "parent is a file", "parent is read-only", "disk is full")
+
+FILE_RULE = (
+    "Why: a user who gets exit 0, or a broken file in place of the old one, loses a report without knowing it.\n"
+    "Fix: write with core.json_io.write_*_atomic_compatible() or a staged writer, catch OSError at the command, and "
+    "report it with core.error_output.report_error(..., error_type='output_error') and the path."
+)
+
+ACCEPTED_FILES: tuple[Accepted, ...] = ()
+
+
+def _file_problems(result: CliResult, root: Path, fault: str, *, folder: bool) -> list[str]:
+    found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+    if result.exit_code != 1:
+        found.append(f"the file could not be written, but the run exits {result.exit_code}")
+    if TARGET_PARENT not in result.stderr + result.stdout:
+        found.append("no message names the path")
+    kept = {"parent is a file": root / TARGET_PARENT, "disk is full": root / TARGET}.get(fault)
+    if fault == "target has the wrong type" and folder:
+        kept = root / TARGET
+    if kept is not None and not (folder and fault == "disk is full") and kept.read_text() != OLD_TEXT:
+        found.append("the old file of the user is lost")
+    parent = root / TARGET_PARENT
+    if parent.is_dir():
+        left = [path.name for path in parent.iterdir() if path != root / TARGET]
+        if left:
+            found.append(f"a temporary file stays behind: {left}")
+    return found
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs file permissions that bind")
+@pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
+def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
+    problems = {}
+    for number, (name, options) in enumerate(_write_options(mode).items()):
+        argv = [TARGET if argument in ("new_snapshot.json", "git_snapshots") else argument for argument in mode.argv]
+        argv += options
+        workspace = Workspace.create(tmp_path / f"{number}")
+        healthy = run_cli(argv, workspace)
+        made = [path for path in healthy.written if path.startswith(TARGET)]
+        if not made:
+            continue
+        folder = (workspace.root / TARGET).is_dir()
+        if healthy.exit_code == 1:
+            problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
+        for fault in FILE_FAULTS:
+            shutil.rmtree(workspace.root / TARGET_PARENT, ignore_errors=True)
+            (workspace.root / TARGET_PARENT).unlink(missing_ok=True)
+            _prepare_fault(fault, workspace.root, folder=folder)
+            result = run_cli(argv, workspace, patches=[FullDisk] if fault == "disk is full" else [])
+            (workspace.root / TARGET_PARENT).chmod(0o700)
+            problems[f"{name} / {fault}"] = _file_problems(result, workspace.root, fault, folder=folder)
+    settle(mode.name, problems, ACCEPTED_FILES, FILE_RULE)

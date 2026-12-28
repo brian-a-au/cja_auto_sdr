@@ -15,6 +15,7 @@ from typing import Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
 from cja_auto_sdr.core.credential_notices import notion_setting
+from cja_auto_sdr.core.error_output import report_error, report_failed_result
 
 __all__ = [
     "dispatch_inventory_summary_mode",
@@ -194,10 +195,7 @@ def dispatch_inventory_summary_mode(
                 used_file_names=used_file_names,
             )
         except OSError as e:
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to write the inventory summary of {dv_id}: {e}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to write the inventory summary of {dv_id}: {e}", error_type="output_error")
             summary = {"error": str(e)}
         # A requested inventory that could not be read is a failure too: its numbers are missing.
         if isinstance(summary, dict) and (
@@ -384,30 +382,21 @@ def prepare_sdr_execution_context(
     )
     if not output_access_ok:
         if access_reason == "not_directory":
-            print(
-                generator.ConsoleColors.error(f"ERROR: Output directory {resolved_output_dir}: not a directory"),
-                file=sys.stderr,
-            )
+            report_error(f"Output directory {resolved_output_dir}: not a directory", error_type="output_error")
         elif access_reason == "parent_not_directory" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory",
+                error_type="output_error",
             )
         elif access_reason == "parent_not_writable" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable",
+                error_type="output_error",
             )
         else:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: not writable. Check permissions and try again"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: not writable. Check permissions and try again",
+                error_type="output_error",
             )
         sys.exit(1)
 
@@ -545,10 +534,7 @@ def _run_quality_report_mode(
         else:
             overall_failure = True
             processing_failures_detected = True
-            print(
-                generator.ConsoleColors.error(f"FAILED: {result.data_view_id} - {result.error_message}"),
-                file=sys.stderr,
-            )
+            report_failed_result(result, with_id=True)
             if not args.continue_on_error:
                 break
 
@@ -987,7 +973,7 @@ def _run_single_mode(
                 _handle_single_mode_open(args, result)
     else:
         successful_results = []
-        _note(generator.ConsoleColors.error(f"FAILED: {result.error_message}"))
+        report_failed_result(result, file=report_stream)
 
     _summary(generator.ConsoleColors.bold(f"Total runtime: {total_runtime:.1f}s"))
 

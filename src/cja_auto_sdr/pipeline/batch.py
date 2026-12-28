@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
+from cja_auto_sdr.core.error_output import errors_as_json, report_failed_result
 from cja_auto_sdr.core.logging import emit_diagnostic
 from cja_auto_sdr.pipeline.models import BatchConfig
 
@@ -244,7 +245,7 @@ class BatchProcessor:
                     desc="Processing data views",
                     unit="view",
                     bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",
-                    disable=self.quiet,
+                    disable=self.quiet or None,  # None: no bar when the stream is not a terminal
                 ) as pbar:
                     handled: set = set()
                     stop_warned: list[bool] = []
@@ -427,7 +428,11 @@ class BatchProcessor:
             _say()
             self.logger.info("")
 
-        if results["failed"]:
+        if results["failed"] and errors_as_json():
+            for result in results["failed"]:
+                report_failed_result(result)
+
+        if results["failed"] and not (self.quiet and errors_as_json()):
             print(generator.ConsoleColors.error("Failed Data Views:"), file=failure_stream)
             self.logger.info("Failed Data Views:")
             for result in results["failed"]:

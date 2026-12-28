@@ -20,6 +20,7 @@ only for output of worker processes, for hash seeds and for signals.
 
 from __future__ import annotations
 
+import builtins
 import copy
 import io
 import json
@@ -343,6 +344,15 @@ def empty_org() -> FakeOrg:
 # ---------------------------------------------------------------------------
 
 
+def exception_type(name: str) -> type[BaseException]:
+    """The exception class for a name in ``FakeOrg.failures``: one of ``requests``, else a built-in one.
+
+    A client does not raise only ``requests`` errors. The real ``cjapy`` raises ``KeyError``
+    or ``TypeError`` for an answer that it did not expect.
+    """
+    return getattr(requests.exceptions, name, None) or getattr(builtins, name)
+
+
 class UnroutedRequestError(AssertionError):
     """The CLI asked for a URL that the fake API does not know."""
 
@@ -409,7 +419,7 @@ class FakeAdobe:
         for pattern, answer in self.org.failures.items():
             if re.search(pattern, path):
                 if error := answer.get("raise"):
-                    raise getattr(requests.exceptions, error)(f"contract test: {error}")
+                    raise exception_type(error)(f"contract test: {error}")
                 return self._response(url, int(answer["status"]), answer.get("body"))
         return self._response(url, *self._route(path, params or {}))
 

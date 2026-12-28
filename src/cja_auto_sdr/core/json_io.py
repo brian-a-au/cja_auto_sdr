@@ -217,11 +217,22 @@ def _write_direct_text_compatible(
     file_mode: int | None = None,
     newline: str | None = None,
 ) -> None:
-    """Write directly to preserve inode-backed overwrite semantics."""
-    with open(path, "w", encoding=encoding, newline=newline) as f:
-        f.write(content)
-        f.flush()
-        os.fsync(f.fileno())
+    """Write directly to preserve inode-backed overwrite semantics.
+
+    ``open(path, "w")`` empties the file first. When the write then fails, e.g. on a full
+    disk, the previous content is put back, so that the user keeps the old file.
+    """
+    previous = path.read_bytes() if os.path.isfile(path) else None
+    try:
+        with open(path, "w", encoding=encoding, newline=newline) as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        if previous is not None:
+            with contextlib.suppress(OSError):
+                path.write_bytes(previous)
+        raise
 
     if file_mode is not None:
         os.chmod(path, file_mode)

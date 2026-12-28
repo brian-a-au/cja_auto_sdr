@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from cja_auto_sdr.core.exceptions import APIError
@@ -85,6 +86,35 @@ def extract_http_status_codes(error: Exception) -> set[int]:
                 if code is not None:
                     status_codes.add(code)
     return status_codes
+
+
+def is_service_failure_payload(payload: Any) -> bool:
+    """Return True when an API answer says that the request failed, not that the item is missing.
+
+    A data view that does not exist, or that the credentials cannot see, answers 404 or 403.
+    Any other error body, for example 401, 429 or 500, says nothing about the data view, so
+    the caller must not report "not found". The same holds for a bare text.
+    """
+    if isinstance(payload, str):
+        return True
+    if not isinstance(payload, Mapping):
+        return False
+    codes = {coerce_http_status_code(payload.get(key)) for key in _DATAVIEW_LOOKUP_STATUS_ATTRS} - {None}
+    if codes:
+        return not codes & _DATAVIEW_LOOKUP_NOT_FOUND_STATUS_CODES and any(code >= 400 for code in codes)
+    if "id" in payload or not (payload.get("error") or payload.get("errorCode")):
+        return False
+    text = payload_error_text(payload).casefold()
+    return not any(marker in text for marker in _DATAVIEW_LOOKUP_NOT_FOUND_MESSAGE_MARKERS)
+
+
+def payload_error_text(payload: Any) -> str:
+    """Return the status and the message of an API error body in one line."""
+    if not isinstance(payload, Mapping):
+        return f"unexpected answer of type {type(payload).__name__}"
+    parts = [payload.get(key) for key in ("statusCode", "status_code", "errorCode", "error", "message")]
+    texts = list(dict.fromkeys(str(part) for part in parts if part))
+    return "; ".join(texts) or "unexpected answer"
 
 
 def is_dataview_lookup_not_found_error(error: Exception) -> bool:

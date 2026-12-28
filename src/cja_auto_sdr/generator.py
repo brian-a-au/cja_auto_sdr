@@ -17,7 +17,7 @@ import sys
 import textwrap
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
@@ -29,6 +29,7 @@ from typing import Any, NoReturn, Protocol, TypeAlias, TypeVar, runtime_checkabl
 
 import cjapy
 import pandas as pd
+from requests.exceptions import RequestException
 from tqdm import tqdm
 from xlsxwriter.exceptions import XlsxWriterException
 
@@ -137,6 +138,7 @@ from cja_auto_sdr.core.discovery_payloads import (
 from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload as _assess_dataview_lookup_payload,
 )
+from cja_auto_sdr.core.error_output import errors_as_json, report_error, scoped_error_output, set_errors_as_json
 from cja_auto_sdr.core.exceptions import (
     APIError,
     CircuitBreakerOpen,
@@ -154,6 +156,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_error_summary,
     api_connection_hint,
 )
+from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.locks.manager import normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
@@ -525,9 +528,16 @@ def _coerce_run_mode(mode: Any) -> RunMode | None:
     return None
 
 
-def _exit_error(msg: str) -> NoReturn:
-    """Print a coloured error message to stderr and exit with code 1."""
-    print(ConsoleColors.error(f"ERROR: {msg}"), file=sys.stderr)
+def _exit_error(msg: str, error_type: str | None = None) -> NoReturn:
+    """Report the error on stderr and exit with code 1.
+
+    Without ``error_type`` the message is about the command line itself. It stays plain text,
+    like the usage errors of argparse.
+    """
+    if error_type is None:
+        print(ConsoleColors.error(f"ERROR: {msg}"), file=sys.stderr)
+    else:
+        report_error(msg, error_type=error_type)
     sys.exit(1)
 
 
@@ -560,20 +570,21 @@ def _push_to_notion_from_json(
 
     json_path = Path(json_file)
     if not os.path.exists(json_path):
-        _exit_error(f"--push-to-notion: file not found: {json_file}")
+        _exit_error(f"--push-to-notion: file not found: {json_file}", "input_error")
 
     try:
         payload = json.loads(json_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        _exit_error(f"--push-to-notion: invalid JSON in {json_file}: {exc}")
+        _exit_error(f"--push-to-notion: invalid JSON in {json_file}: {exc}", "input_error")
     except UnicodeDecodeError as exc:
-        _exit_error(f"--push-to-notion: {json_file} is not a UTF-8 text file: {exc}")
+        _exit_error(f"--push-to-notion: {json_file} is not a UTF-8 text file: {exc}", "input_error")
     except OSError as exc:
-        _exit_error(f"--push-to-notion: failed to read {json_file}: {exc}")
+        _exit_error(f"--push-to-notion: failed to read {json_file}: {exc}", "input_error")
 
     if not isinstance(payload, dict):
         _exit_error(
             f"--push-to-notion: {json_file} must contain a JSON object (got {type(payload).__name__})",
+            "input_error",
         )
 
     def _section(container: dict[str, Any], key: str) -> dict[str, Any]:
@@ -586,6 +597,7 @@ def _push_to_notion_from_json(
         if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
             _exit_error(
                 f"--push-to-notion: '{path}' in {json_file} must be a list of objects (got {type(value).__name__})",
+                "input_error",
             )
         return value
 
@@ -621,10 +633,10 @@ def _push_to_notion_from_json(
             create_database=create_database,
         )
     except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
-        _exit_error(str(exc))
+        _exit_error(str(exc), "publish_error")
     except OSError as exc:
         # The page registry in the output folder could not be read or saved.
-        _exit_error(f"--push-to-notion: {exc}")
+        _exit_error(f"--push-to-notion: {exc}", "output_error")
 
 
 def _normalize_output_format(raw_format: Any) -> str | None:
@@ -3244,21 +3256,21 @@ def process_inventory_summary(
     # Initialize CJA
     cja = initialize_cja(config_file, logger, profile=profile, verify_connection=False)
     if cja is None:
-        print(ConsoleColors.error("ERROR: Failed to initialize CJA connection"), file=sys.stderr)
+        report_error("Failed to initialize CJA connection", error_type="connectivity_error")
         return {"error": "CJA initialization failed"}
 
     # Get data view info - classify the response shape before consuming.
     try:
         raw_lookup = cja.getDataView(data_view_id)
     except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
-        print(ConsoleColors.error(f"ERROR: Failed to fetch data view: {e}"), file=sys.stderr)
-        _print_api_hint(e, context="data_view_lookup")
+        report_error(f"Failed to fetch data view: {e}", error_type="connectivity_error", cause=e)
+        _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
         return {"error": str(e)}
     except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
         if isinstance(e, SystemError):
             raise
-        print(ConsoleColors.error(f"ERROR: Failed to fetch data view (unexpected): {e}"), file=sys.stderr)
-        _print_api_hint(e, context="data_view_lookup")
+        report_error(f"Failed to fetch data view (unexpected): {e}", error_type="connectivity_error", cause=e)
+        _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
         logger.debug("Unexpected error fetching data view", exc_info=True)
         return {"error": str(e)}
 
@@ -3279,8 +3291,8 @@ def process_inventory_summary(
             f"({lookup_assessment.reason}): {detail}".rstrip(": ")
         )
         lookup_error = RuntimeError(error_message)
-        print(ConsoleColors.error(f"ERROR: {error_message}"), file=sys.stderr)
-        _print_api_hint(lookup_error, context="data_view_lookup")
+        report_error(error_message, error_type="data_view_lookup_error", cause=lookup_error)
+        _print_api_hint(lookup_error, context="data_view_lookup", enabled=not errors_as_json())
         return {"error": error_message}
 
     lookup_data = lookup_assessment.payload or (raw_lookup if isinstance(raw_lookup, dict) else {})
@@ -4876,6 +4888,7 @@ def run_dry_run(
     invalid_count = 0
     total_metrics = 0
     total_dimensions = 0
+    uncounted: list[str] = []
     dv_details = []
 
     for dv_id in data_views:
@@ -4931,12 +4944,14 @@ def run_dry_run(
                 dv_id,
                 _METRICS_COMPONENT_FETCH_SPEC,
                 logger=logger,
+                fallback_value="N/A",
             )
             dimensions_count = _count_component_items_for_fetch_spec_with_retry(
                 cja,
                 dv_id,
                 _DIMENSIONS_COMPONENT_FETCH_SPEC,
                 logger=logger,
+                fallback_value="N/A",
             )
         except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
             _print_dry_run_data_view_error(e)
@@ -4952,8 +4967,12 @@ def run_dry_run(
             all_passed = False
             continue
 
-        total_metrics += metrics_count
-        total_dimensions += dimensions_count
+        if isinstance(metrics_count, int):
+            total_metrics += metrics_count
+        if isinstance(dimensions_count, int):
+            total_dimensions += dimensions_count
+        if not (isinstance(metrics_count, int) and isinstance(dimensions_count, int)):
+            uncounted.append(dv_id)
         dv_details.append(
             {"id": dv_id, "name": dv_name, "metrics": metrics_count, "dimensions": dimensions_count},
         )
@@ -4983,15 +5002,29 @@ def run_dry_run(
     print(f"  Data Views: {valid_count} valid, {invalid_count} invalid")
     print()
 
+    if uncounted:
+        print(
+            ConsoleColors.warning(
+                f"  ⚠ Components of {', '.join(uncounted)} could not be read, and a report run needs them."
+            )
+        )
+        print()
+
     if valid_count > 0:
         print("  Predictions:")
-        print(f"    Total components: {total_metrics} metrics + {total_dimensions} dimensions = {total_components}")
+        if uncounted:
+            print("    Total components: unknown, because some could not be read")
+        else:
+            print(f"    Total components: {total_metrics} metrics + {total_dimensions} dimensions = {total_components}")
         print(f"    Est. time (with validation): ~{est_time_with_validation:.0f}s")
         print(f"    Est. time (--skip-validation): ~{est_time_skip_validation:.0f}s")
         print()
 
     if all_passed:
-        print("✓ All validations passed - ready to generate reports")
+        if uncounted:
+            print("⚠ The data views are accessible, but some components could not be read")
+        else:
+            print("✓ All validations passed - ready to generate reports")
         print()
         print("Run without --dry-run to generate SDR reports:")
         print(f"  cja_auto_sdr {' '.join(data_views)}")
@@ -5329,7 +5362,7 @@ def resolve_data_view_names(
 def _preflight_output_file(output_file: str | None, is_stdout: bool) -> None:
     """Exit with an error if ``output_file`` is an existing directory (call before destructive work)."""
     if not is_stdout and output_file and os.path.isdir(output_file):
-        _exit_error(f"Cannot write output to '{output_file}': path is a directory")
+        _exit_error(f"Cannot write output to '{output_file}': path is a directory", "output_error")
 
 
 def _warn_output_ignored(output_file: str | None, *, scope: str, hint: str) -> None:
@@ -5347,7 +5380,7 @@ def _emit_output_or_exit(data: str, output_file: str | None, is_stdout: bool) ->
     try:
         _emit_output(data, output_file, is_stdout)
     except OSError as e:
-        _exit_error(f"Failed to write output to '{output_file}': {e}")
+        _exit_error(f"Failed to write output to '{output_file}': {e}", "output_error")
 
 
 def _print_to_stdout(text: str) -> None:
@@ -5377,8 +5410,7 @@ def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
         parent = os.path.dirname(output_file)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with open(output_file, "w", encoding="utf-8") as f:
-            f.write(data)
+        write_text_atomic_compatible(output_file, data)
     else:
         text = data.rstrip("\n")
         # Use a pager when output is longer than the terminal and stdout
@@ -6399,6 +6431,35 @@ def _populate_org_report_advisory_rollup(
         logging.getLogger("org_report").debug("Advisory rollup computation failed", exc_info=True)
 
 
+def _org_report_failure_type(error: Exception, *, signed_in: bool) -> str:
+    """Return the ``error_type`` of an exception that ended an org report."""
+    if not signed_in or isinstance(error, (ConnectionError, TimeoutError, RequestException)):
+        return "connectivity_error"
+    return "output_error" if isinstance(error, OSError) else "org_report_error"
+
+
+@contextlib.contextmanager
+def _json_log_records(logger_name: str) -> Iterator[None]:
+    """Write the records of a logger without a handler as JSON lines when the errors of the run are JSON.
+
+    Python prints such records as plain text on stderr otherwise, next to the JSON error line.
+    """
+    named_logger = logging.getLogger(logger_name)
+    if not errors_as_json() or named_logger.handlers:
+        yield
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(JSONFormatter())
+    previous_propagate = named_logger.propagate
+    named_logger.addHandler(handler)
+    named_logger.propagate = False
+    try:
+        yield
+    finally:
+        named_logger.removeHandler(handler)
+        named_logger.propagate = previous_propagate
+
+
 def run_org_report(
     config_file: str,
     output_format: str,
@@ -6448,8 +6509,18 @@ def run_org_report(
         kwargs.setdefault("file", status_stream)
         print(*args, **kwargs)
 
+    def _fail(message: str, error_type: str, cause: Exception | None = None) -> None:
+        report_error(message, error_type=error_type, cause=cause, file=status_stream)
+
+    def _reject_request(text: str) -> None:
+        if not errors_as_json():
+            print(text)
+            return
+        message = ConsoleColors.ANSI_ESCAPE.sub("", text).removeprefix("ERROR: ")
+        report_error(message, error_type="invalid_arguments")
+
     _clear_org_report_lock_runtime_details(runtime_details)
-    if not _validate_org_report_output_request(output_format, output_to_stdout, _status_print):
+    if not _validate_org_report_output_request(output_format, output_to_stdout, _reject_request):
         return False, False
 
     analyzer: OrgComponentAnalyzer | None = None
@@ -6467,7 +6538,7 @@ def run_org_report(
         # Configure CJA connection
         success, source, credentials = configure_cjapy(profile, config_file)
         if not success:
-            _status_print(ConsoleColors.error(f"ERROR: {source}"))
+            _fail(source, "configuration_error")
             return False, False
 
         # Extract org_id from credentials
@@ -6500,16 +6571,24 @@ def run_org_report(
         )
         requested_baseline_path = _requested_org_report_baseline_path(org_config)
 
+        listing_error = getattr(analyzer, "listing_error", None)
+        if isinstance(listing_error, Exception):
+            # The list of data views is unknown, so "nothing matches" would be a wrong answer.
+            _fail(f"Failed to list data views: {listing_error}", "connectivity_error", cause=listing_error)
+            _print_api_hint(listing_error, file=status_stream, enabled=not errors_as_json())
+            return False, False
+
         if result.total_data_views == 0:
-            _status_print(ConsoleColors.warning("No data views found matching criteria"))
+            if errors_as_json():
+                _fail("No data views found matching criteria", "not_found")
+            else:
+                _status_print(ConsoleColors.warning("No data views found matching criteria"))
             return False, False
 
         # The report is still written, because it holds the error of each data view.
         every_fetch_failed = result.successful_data_views == 0
         if every_fetch_failed:
-            _status_print(
-                ConsoleColors.error(f"ERROR: None of the {result.total_data_views} data views could be fetched")
-            )
+            _fail(f"None of the {result.total_data_views} data views could be fetched", "connectivity_error")
 
         # Handle org-report comparison (Feature 4). A requested comparison that
         # cannot run still writes the report, then fails the run (exit 1).
@@ -6524,18 +6603,16 @@ def run_org_report(
                     write_org_report_comparison_console(comparison, console_writer_quiet)
             except FileNotFoundError:
                 comparison_failed = True
-                _status_print(ConsoleColors.error(f"ERROR: Previous report not found: {requested_baseline_path}"))
+                _fail(f"Previous report not found: {requested_baseline_path}", "input_error")
             except json.JSONDecodeError:
                 comparison_failed = True
-                _status_print(
-                    ConsoleColors.error(f"ERROR: Invalid JSON in previous report: {requested_baseline_path}"),
-                )
+                _fail(f"Invalid JSON in previous report: {requested_baseline_path}", "input_error")
             except ValueError as exc:
                 comparison_failed = True
-                _status_print(ConsoleColors.error(f"ERROR: {exc}"))
+                _fail(str(exc), "input_error")
             except RECOVERABLE_API_EXCEPTIONS as e:
                 comparison_failed = True
-                _status_print(ConsoleColors.error(f"ERROR: Could not compare reports: {e}"))
+                _fail(f"Could not compare reports: {e}", "input_error")
 
         # Trending analysis (v3.4.0)
         trending = None
@@ -6642,10 +6719,9 @@ def run_org_report(
                 _status_print(f"\n{ConsoleColors.success('✓')} HTML report saved to: {file_path}")
         elif output_format == "csv":
             if output_to_stdout:
-                _status_print(
-                    ConsoleColors.error(
-                        "ERROR: CSV output for org-report writes multiple files and cannot be sent to stdout. Use --output-dir or a file path.",
-                    ),
+                _fail(
+                    "CSV output for org-report writes multiple files and cannot be sent to stdout. Use --output-dir or a file path.",
+                    "invalid_arguments",
                 )
                 return False, False
             csv_dir = write_org_report_csv(result, output_path_obj, output_dir, logger, trending=trending)
@@ -6668,7 +6744,7 @@ def run_org_report(
                     continue_on_error=notion_continue_on_error,
                 )
             except (NotionConfigurationError, NotionDependencyError, NotionAPIError) as exc:
-                _status_print(ConsoleColors.error(f"ERROR: {exc}"))
+                _fail(str(exc), "notion_error")
                 return False, False
             else:
                 if not quiet:
@@ -6693,7 +6769,7 @@ def run_org_report(
                 _status_print(f"  - CSV: {csv_dir}")
         else:
             # Defensive fallback. This should be unreachable due to early validation.
-            _status_print(ConsoleColors.error(f"ERROR: Unsupported format '{output_format}'"))
+            _fail(f"Unsupported format '{output_format}'", "invalid_arguments")
             return False, False
 
         if not quiet:
@@ -6714,8 +6790,8 @@ def run_org_report(
         return not (governance_evaluation_failed or comparison_failed or every_fetch_failed), result.thresholds_exceeded
 
     except ConcurrentOrgReportError as e:
-        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))
-        logger.exception("Org report error")
+        _fail(f"Org report failed: {e!s}", "lock_error")
+        logger.debug("Org report error", exc_info=True)
         copied_from_state = _copy_org_report_lock_runtime_details_from_state(
             runtime_details,
             lock_state=analyzer.lock_runtime_state if analyzer is not None else None,
@@ -6735,8 +6811,8 @@ def run_org_report(
         return False, False
 
     except LockOwnershipLostError:
-        _status_print(ConsoleColors.error("ERROR: Org report failed: lock ownership lost during execution"))
-        logger.exception("Org report error: lock ownership lost")
+        _fail("Org report failed: lock ownership lost during execution", "lock_error")
+        logger.debug("Org report error: lock ownership lost", exc_info=True)
         copied_from_state = _copy_org_report_lock_runtime_details_from_state(
             runtime_details,
             lock_state=analyzer.lock_runtime_state if analyzer is not None else None,
@@ -6754,7 +6830,7 @@ def run_org_report(
         return False, False
 
     except FileNotFoundError:
-        _status_print(ConsoleColors.error(f"ERROR: Configuration file '{config_file}' not found"))
+        _fail(f"Configuration file '{config_file}' not found", "configuration_error")
         return False, False
 
     except (KeyboardInterrupt, SystemExit):
@@ -6764,12 +6840,13 @@ def run_org_report(
         raise
 
     except RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        _status_print(ConsoleColors.error(f"ERROR: Org report failed: {e!s}"))
-        _print_api_hint(e, file=status_stream)
+        _fail(f"Org report failed: {e!s}", _org_report_failure_type(e, signed_in=analyzer is not None), cause=e)
+        _print_api_hint(e, file=status_stream, enabled=not errors_as_json())
+        # The "org_report" logger has no handler, so a traceback here would go to the terminal.
         if isinstance(e, RECOVERABLE_ORG_REPORT_EXCEPTIONS):
-            logger.exception("Org report error")
+            logger.debug("Org report error", exc_info=True)
         else:
-            logger.exception("Unexpected org report error")
+            logger.debug("Unexpected org report error", exc_info=True)
         _copy_org_report_lock_runtime_details_from_state(
             runtime_details,
             lock_state=analyzer.lock_runtime_state if analyzer is not None else None,
@@ -7339,7 +7416,7 @@ def _handle_org_report_snapshot_cli(
                     contract_label="Org-report snapshot listing output",
                 )
             except OSError as e:
-                _exit_error(f"Failed to write output to '{output_file}': {e}")
+                _exit_error(f"Failed to write output to '{output_file}': {e}", "output_error")
         elif output_format == "csv":
             rows = _build_org_report_snapshot_listing_rows(snapshots)
             _emit_output_or_exit(
@@ -7405,7 +7482,7 @@ def _handle_org_report_snapshot_cli(
                     contract_label="Org-report snapshot inspection output",
                 )
             except OSError as e:
-                _exit_error(f"Failed to write output to '{output_file}': {e}")
+                _exit_error(f"Failed to write output to '{output_file}': {e}", "output_error")
         elif output_format == "csv":
             _emit_output_or_exit(
                 _format_as_csv(
@@ -7487,7 +7564,7 @@ def _handle_org_report_snapshot_cli(
                 contract_label="Org-report snapshot prune output",
             )
         except OSError as e:
-            _exit_error(f"Failed to write output to '{output_file}': {e}")
+            _exit_error(f"Failed to write output to '{output_file}': {e}", "output_error")
     elif output_format == "csv":
         _emit_output_or_exit(
             _format_as_csv(["filepath"], [{"filepath": path} for path in deleted_paths]), output_file, output_to_stdout
@@ -7761,20 +7838,21 @@ def _dispatch_post_validation_report_modes(
         lock_details: dict[str, Any] = {}
         notion_database_id = getattr(args, "notion_database_id", None) or _notion_setting("NOTION_DATABASE_ID")
         notion_create_database = getattr(args, "notion_create_database", False)
-        success, thresholds_exceeded = run_org_report(
-            config_file=args.config_file,
-            output_format=output_format,
-            output_path=resolved_output_path,
-            output_dir=args.output_dir,
-            org_config=org_config,
-            profile=getattr(args, "profile", None),
-            quiet=org_report_quiet,
-            trending_window=trending_window,
-            runtime_details=lock_details,
-            notion_database_id=notion_database_id,
-            notion_create_database=notion_create_database,
-            notion_continue_on_error=getattr(args, "continue_on_error", False),
-        )
+        with _json_log_records("org_report"):
+            success, thresholds_exceeded = run_org_report(
+                config_file=args.config_file,
+                output_format=output_format,
+                output_path=resolved_output_path,
+                output_dir=args.output_dir,
+                org_config=org_config,
+                profile=getattr(args, "profile", None),
+                quiet=org_report_quiet,
+                trending_window=trending_window,
+                runtime_details=lock_details,
+                notion_database_id=notion_database_id,
+                notion_create_database=notion_create_database,
+                notion_continue_on_error=getattr(args, "continue_on_error", False),
+            )
         advisory_rollup = lock_details.pop("advisory_rollup", None)
         if run_state is not None:
             run_state["output_format"] = output_format
@@ -7816,6 +7894,7 @@ def _notion_setting(name: str) -> str | None:
     return notion_setting(name)
 
 
+@scoped_error_output
 def _main_impl(run_state: dict[str, Any] | None = None):
     """Main CLI implementation."""
 
@@ -7825,6 +7904,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
     # --log-format json (which --agent-mode sets), plain lines on stderr otherwise.
     from cja_auto_sdr.core.credential_notices import set_json_log_lines, set_lookup_flags
 
+    set_errors_as_json(_stderr_errors_as_json(args))
     # setup_logging() reads the format without regard to case, e.g. LOG_FORMAT=JSON.
     set_json_log_lines(str(getattr(args, "log_format", None) or "").lower() == "json")
     # The lookup order depends on these: --profile or --config-file comes first.
@@ -8566,7 +8646,7 @@ def _main_impl(run_state: dict[str, Any] | None = None):
                 else:
                     print(ConsoleColors.success(f"Quality report written to: {report_target}"))
         except (OSError, OutputError, KeyError, TypeError, ValueError) as e:
-            print(ConsoleColors.error(f"ERROR: Failed to write quality report: {e!s}"), file=sys.stderr)
+            report_error(f"Failed to write quality report: {e!s}", error_type="output_error")
             overall_failure = True
 
     fail_on_quality = getattr(args, "fail_on_quality", None)
