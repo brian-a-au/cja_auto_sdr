@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -92,7 +93,7 @@ def _cli_option_specified(option_name: str, argv: list[str] | None = None) -> bo
     return False
 
 
-def _cli_option_specified_fn():
+def _cli_option_specified_fn() -> Callable[..., bool]:
     """Indirection seam for tests patching explicit-option detection."""
     return _cli_option_specified
 

@@ -53,8 +53,17 @@ Run these before you open a pull request. CI runs the same checks.
 ```bash
 uv run ruff check src/ tests/ scripts/ examples/
 uv run ruff format --check src/ tests/ scripts/ examples/
+uv run mypy
+uv run mypy --platform win32
 uv run pytest tests/ -x -q
 ```
+
+`mypy` checks the types in `src/` and must report no errors. There is no list of
+accepted errors. When it reports one, correct the type or handle the `None`. Use
+`# type: ignore[code]` only when neither is possible, and write the reason on the
+same line or on the line above. cjapy ships no types, so the methods that the
+tool calls are described in `typings/cjapy/`. Add a method there before you use
+it. The second command checks the code paths for Windows.
 
 The unit suite must keep at least 95% coverage. Add tests for new behavior and
 for each bug you fix.

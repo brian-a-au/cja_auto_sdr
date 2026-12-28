@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Names in Markdown reports are escaped everywhere:** a name with a `<`, a link or a backtick could change the page, for example in the headings of a diff report, in the pull request comment and in the GitHub step summary. Such a name is now shown as it is.
+- **Data quality issues name each item:** items without a name were listed as `nan`. They are now listed with their ID.
+- **Text that Notion cannot hold is cut with a mark:** a text over 2,000 characters now ends with `…` in tables and titles too. A large page is now sent in smaller requests, because Notion refuses a request that is too large.
+- **The console org report marks names that it cuts:** a long owner, component or cluster name now ends with two dots, like the other long names.
+- **A data view without an owner no longer gets the owner `None` in a snapshot.**
+- **The inventories show functions that this version does not know:** a new Adobe function inside a calculated metric, a segment or a derived field was left out, and the references inside it were lost. The function name is now listed, and its references are kept. `--ignore-fields` for references covers them too. A segment summary now says how many conditions it does not show.
+- **An unusual tag name or polarity no longer stops an inventory:** when the API sends a number or a list there, the value is shown as text.
+- **`--org-report --use-cache` gives the same report as a run without the cache:** with `--no-component-types` the cached report still counted the types of the components.
+
 ## [3.18.0] - 2026-12-24
 
 ### Changed

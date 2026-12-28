@@ -156,6 +156,11 @@ jobs:
           uv run --locked ruff check src/ tests/ scripts/ examples/
           uv run --locked ruff format --check src/ tests/ scripts/ examples/
 
+      - name: Type check
+        run: |
+          uv run --locked mypy
+          uv run --locked mypy --platform win32
+
       - name: Unit tests (95% coverage gate)
         # Keep the whole-package --cov=cja_auto_sdr form; dotted module paths break numpy imports.
         run: >

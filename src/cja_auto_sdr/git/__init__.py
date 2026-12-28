@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cja_auto_sdr.diff.git import (
     generate_git_commit_message,
     git_commit_snapshot,
@@ -23,6 +25,7 @@ __all__ = [
 ]
 
 
-from cja_auto_sdr.core.lazy import make_getattr
+if not TYPE_CHECKING:
+    from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(__name__, __all__, target_module="cja_auto_sdr.generator")
+    __getattr__ = make_getattr(__name__, __all__, target_module="cja_auto_sdr.generator")

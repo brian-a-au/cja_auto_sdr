@@ -62,6 +62,7 @@ tests/
 ├── test_segments_inventory.py       # Segments inventory tests
 ├── test_shared_cache.py             # Shared validation cache tests
 ├── test_tuning_edge_cases.py         # Tuning edge-case tests
+├── test_type_check_setup.py         # mypy setup and cjapy stub tests
 ├── test_update_test_counts.py       # Test count validation tests
 ├── test_utils.py                    # Utility function tests
 ├── test_ux_features.py              # UX enhancement features tests
@@ -143,6 +144,12 @@ tests/
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── contract_oracles.py              # Reads every output format and judges it (used by test_contract_*.py)
+├── contract_notion.py               # A small Notion workspace with the limits of the real API
+├── test_contract_outputs.py         # Every mode and format with complete, hostile and empty organizations
+├── test_contract_parity.py          # All formats of a report show the same values, whole
+├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
+├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -330,10 +337,15 @@ tests/
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
 | `test_update_test_counts.py` | 7 | Test count validation tests |
+| `test_type_check_setup.py` | 40 | mypy setup: cjapy stub against the installed cjapy, lazy modules, strict settings |
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
+| `test_contract_parity.py` | 18 | All formats of a report show the same values, whole |
+| `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
+| `test_contract_metamorphic.py` | 18 | Hash seed, row order, caches, filters and reversed diffs |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

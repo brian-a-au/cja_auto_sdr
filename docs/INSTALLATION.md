@@ -405,6 +405,11 @@ dev = [
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.9.0",
+    # Type check (`uv run mypy`). The stub packages describe the libraries that ship no types.
+    "mypy>=1.18",
+    "pandas-stubs>=2.3.3",
+    "types-requests>=2.32",
+    "types-tqdm>=4.67",
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
     "markdown-it-py>=4.0",

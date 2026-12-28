@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 __all__ = ["ExcelFormatCache", "apply_excel_formatting"]
 
-from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(__name__, __all__, target_module="cja_auto_sdr.output.sdr")
+if TYPE_CHECKING:
+    from cja_auto_sdr.output.sdr import (
+        ExcelFormatCache,
+        apply_excel_formatting,
+    )
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
+
+    __getattr__ = make_getattr(__name__, __all__, target_module="cja_auto_sdr.output.sdr")

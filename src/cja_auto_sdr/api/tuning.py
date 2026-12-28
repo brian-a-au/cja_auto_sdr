@@ -6,9 +6,12 @@ import logging
 import threading
 import time
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config import APITuningConfig
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 class APIWorkerTuner:
@@ -39,7 +42,9 @@ class APIWorkerTuner:
             executor.resize(new_count)  # Adjust pool size
     """
 
-    def __init__(self, config: APITuningConfig = None, initial_workers: int = 3, logger: logging.Logger | None = None):
+    def __init__(
+        self, config: APITuningConfig | None = None, initial_workers: int = 3, logger: AnyLogger | None = None
+    ):
         """
         Initialize the API worker tuner.
 
@@ -48,7 +53,7 @@ class APIWorkerTuner:
             initial_workers: Starting number of workers
             logger: Logger instance for tuning decisions
         """
-        self.config = config or APITuningConfig()
+        self.config = config if config is not None else APITuningConfig()
         self.logger = logger or logging.getLogger(__name__)
 
         # Guard against invalid direct-construction configs. fetch.py already

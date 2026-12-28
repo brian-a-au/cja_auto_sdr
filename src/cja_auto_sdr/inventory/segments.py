@@ -20,11 +20,13 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.inventory.utils import (
     SEGMENT_CHILD_KEYS,
     SEGMENT_OPERAND_KEYS,
@@ -40,6 +42,12 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
@@ -255,7 +263,7 @@ class SegmentsInventory:
     """Complete inventory of segments for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     segments: list[SegmentSummary] = field(default_factory=list)
 
     @property
@@ -376,14 +384,14 @@ class SegmentsInventoryBuilder:
         inventory = builder.build(cja, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
         self,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_id: str,
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> SegmentsInventory:
         """
         Build a segments inventory from the CJA API.
@@ -404,7 +412,9 @@ class SegmentsInventoryBuilder:
         try:
             # Get segments (filters) filtered by data view ID
             segments_df = make_api_call_with_retry(
-                cja.getSegments, dataIds=data_view_id, full=True, logger=self.logger, operation_name="getSegments"
+                partial(cja.getSegments, dataIds=data_view_id, full=True),
+                logger=self.logger,
+                operation_name="getSegments",
             )
 
             # Normalize API response (handles DataFrame, list, None)
@@ -441,7 +451,7 @@ class SegmentsInventoryBuilder:
 
     def _process_segment(
         self,
-        segment_data: dict[str, Any],
+        segment_data: ComponentPayload,
         stats: BatchProcessingStats | None = None,
     ) -> SegmentSummary | None:
         """Process a single segment and return a summary.
@@ -453,7 +463,7 @@ class SegmentsInventoryBuilder:
         segment_id = validate_required_id(segment_data, id_field="id", name_field="name", logger=self.logger)
         if not segment_id:
             if stats:
-                stats.record_skip("missing ID", segment_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", api_text(segment_data.get("name"), "Unknown"))
             return None
 
         segment_name = self._coerce_display_text(segment_data.get("name", "Unknown"), fallback="Unknown")

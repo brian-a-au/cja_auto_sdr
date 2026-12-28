@@ -31,7 +31,7 @@ class ModeScopedOptionSpec:
         current_value = getattr(args, self.dest, self.default)
         if isinstance(self.default, bool):
             return bool(current_value) is not self.default
-        return current_value != self.default
+        return bool(current_value != self.default)
 
     def resolve_value_errors(self, args: object) -> tuple[str | None, ...]:
         """Return any configured value-error messages for the current args."""

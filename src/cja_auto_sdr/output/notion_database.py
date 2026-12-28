@@ -74,9 +74,9 @@ DATABASE_SCHEMA: dict[str, dict[str, Any]] = {
 _COUNT_SECTIONS = ("Metrics", "Dimensions", "Segments", "Calculated Metrics", "Derived Fields")
 
 
-def _schema_property_type(entry: dict) -> str:
+def _schema_property_type(entry: dict[str, Any]) -> str:
     """Return the Notion property type for a DATABASE_SCHEMA entry (its single key)."""
-    return next(iter(entry))
+    return str(next(iter(entry)))
 
 
 def describe_database_schema() -> str:
@@ -142,11 +142,11 @@ def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = Fal
     return SchemaRepairResult(to_add=to_add, conflicts=conflicts, applied=applied)
 
 
-def _rt(content: str) -> list[dict]:
+def _rt(content: str) -> list[dict[str, Any]]:
     return _rich_text(content)
 
 
-def _title(content: str) -> list[dict]:
+def _title(content: str) -> list[dict[str, Any]]:
     # Notion title property values use the same rich-text array shape as rich_text.
     return _rt(content)
 
@@ -196,7 +196,7 @@ def _read_coverage(coverage: pd.DataFrame) -> tuple[dict[str, int | None], bool]
     return counts, audit_ran
 
 
-def _iso_date_value(raw: str | None) -> dict | None:
+def _iso_date_value(raw: str | None) -> dict[str, Any] | None:
     """Format a date string as Notion's ``{"start": iso}`` shape, or None.
 
     Handles ISO-8601 strings directly and also the ``"YYYY-MM-DD HH:MM:SS TZ"``
@@ -230,7 +230,7 @@ def build_row_properties(
     now: dt.datetime | None = None,
     coverage: pd.DataFrame | None = None,
     for_update: bool = False,
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Build the Notion ``properties`` payload for one database row.
 
     ``coverage`` is the ``Coverage`` sheet of the run. It tells which counts the run
@@ -281,7 +281,7 @@ def build_catalog_row_properties(
     tool_version: str,
     captured_at: str | None = None,
     now: dt.datetime | None = None,
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Build the Notion ``properties`` payload for an org-report catalog row.
 
     Unlike ``build_row_properties``, this version accepts pre-counted metric and
@@ -312,7 +312,7 @@ def build_catalog_row_properties(
 def ensure_database(
     client: Any,
     *,
-    parent_page_id: str,
+    parent_page_id: str | None,
     database_id: str | None,
     create_if_missing: bool,
 ) -> tuple[str, str]:
@@ -347,6 +347,9 @@ def ensure_database(
             "passed. Re-run with --notion-create-database to bootstrap a new "
             "SDR Registry database under NOTION_PARENT_PAGE_ID.",
         )
+
+    if parent_page_id is None:
+        raise ValueError("NOTION_PARENT_PAGE_ID is not set. A new SDR Registry database is created under that page.")
 
     # Title resolves from NOTION_DATABASE_TITLE (which the --notion-database-title
     # flag populates), then from .env in the working folder, and falls back to the default.
@@ -394,7 +397,7 @@ def upsert_database_row(
     *,
     data_source_id: str,
     existing_row_id: str | None,
-    properties: dict[str, dict],
+    properties: dict[str, dict[str, Any]],
 ) -> str:
     """Create or update a database row; return its page ID."""
     if existing_row_id:

@@ -24,10 +24,11 @@ import logging
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from cja_auto_sdr.core.frames import component_records
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     child_nodes,
@@ -37,6 +38,10 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
@@ -196,7 +201,7 @@ class DerivedFieldInventory:
     """Complete inventory of derived fields for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     fields: list[DerivedFieldSummary] = field(default_factory=list)
 
     @property
@@ -295,7 +300,7 @@ class DerivedFieldInventoryBuilder:
         inventory = builder.build(metrics_df, dimensions_df, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
@@ -303,7 +308,7 @@ class DerivedFieldInventoryBuilder:
         metrics_df: pd.DataFrame,
         dimensions_df: pd.DataFrame,
         data_view_id: str = "",
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> DerivedFieldInventory:
         """
         Build a derived field inventory from metrics and dimensions DataFrames.
@@ -327,7 +332,7 @@ class DerivedFieldInventoryBuilder:
 
         # Process metrics (records iteration avoids per-row Series construction)
         if metrics_df is not None and not metrics_df.empty:
-            for row in metrics_df.to_dict("records"):
+            for row in component_records(metrics_df):
                 summary = self._process_row(row, "Metric", stats)
                 if summary:
                     inventory.fields.append(summary)
@@ -335,7 +340,7 @@ class DerivedFieldInventoryBuilder:
 
         # Process dimensions (records iteration avoids per-row Series construction)
         if dimensions_df is not None and not dimensions_df.empty:
-            for row in dimensions_df.to_dict("records"):
+            for row in component_records(dimensions_df):
                 summary = self._process_row(row, "Dimension", stats)
                 if summary:
                     inventory.fields.append(summary)
@@ -353,7 +358,7 @@ class DerivedFieldInventoryBuilder:
 
     def _process_row(
         self,
-        row: dict[str, Any] | pd.Series,
+        row: ComponentPayload,
         component_type: str,
         stats: BatchProcessingStats | None = None,
     ) -> DerivedFieldSummary | None:
@@ -1140,7 +1145,7 @@ class DerivedFieldInventoryBuilder:
             return match_field
 
         # Helper to get value - handles multiple CJA formats
-        def get_value():
+        def get_value() -> Any:
             # Try arg2 structure first (nested object with val)
             arg2 = pred.get("arg2", {})
             if isinstance(arg2, dict) and "val" in arg2:

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_database import (
@@ -29,6 +28,9 @@ from cja_auto_sdr.output.writers.notion import (
     resolve_notion_credentials,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 __all__ = ["publish_org_report_catalog_to_notion"]
 
 
@@ -36,7 +38,7 @@ def publish_org_report_catalog_to_notion(
     org_report: Any,
     *,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     database_id: str | None,
     create_database: bool,
     force_new: bool = False,  # noqa: ARG001 — accepted for signature parity; not used

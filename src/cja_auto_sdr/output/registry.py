@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from cja_auto_sdr.output.ossie import write_ossie_output
 from cja_auto_sdr.output.writers import (
     write_csv_output,
@@ -12,7 +14,8 @@ from cja_auto_sdr.output.writers import (
 )
 from cja_auto_sdr.output.writers.notion import write_notion_output
 
-WRITER_REGISTRY = {
+# The Ossie writer returns a list, because it writes two files. The others return one path.
+WRITER_REGISTRY: dict[str, Callable[..., str | list[str]]] = {
     "csv": write_csv_output,
     "excel": write_excel_output,
     "xlsx": write_excel_output,
@@ -25,7 +28,7 @@ WRITER_REGISTRY = {
 }
 
 
-def get_writer(format_name: str):
+def get_writer(format_name: str) -> Callable[..., str | list[str]] | None:
     """Return a writer function for the given format name."""
     return WRITER_REGISTRY.get(format_name)
 

@@ -8,7 +8,6 @@ come from ``MODES`` and the formats from the parser, so a new one is covered wit
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,11 +15,9 @@ from pathlib import Path
 import pytest
 
 from cja_auto_sdr.core.constants import EXTENSION_TO_FORMAT
-
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
-    HOSTILE_TEXTS,
     MODES,
     CliResult,
     FakeOrg,
@@ -53,7 +50,7 @@ from tests.contract_oracles import (
 IN_PROCESS = [mode for mode in MODES if not mode.subprocess_only]
 DATA_MODES = [mode for mode in IN_PROCESS if mode.network or any("{" in argument for argument in mode.argv)]
 
-COMPOUND = 'x<i>=|\\|"\',`&lt;[a](b)\n\u540d'
+COMPOUND = "x<i>=|\\|\"',`&lt;[a](b)\n\u540d"
 """One name with most of the characters that have a meaning in one of the formats."""
 
 TEXT_ONLY = {
@@ -65,14 +62,15 @@ TEXT_ONLY = {
     ("profile_test", "csv"): "Profile commands know the formats console and JSON only.",
     ("notion_prune_orphans", "json"): "The command logs what it does and has no result data.",
     ("notion_prune_orphans", "csv"): "The command logs what it does and has no result data.",
-    ("notion_repair_database", "json"): "The command logs what it does and has no result data.",
-    ("notion_repair_database", "csv"): "The command logs what it does and has no result data.",
 }
 """Pairs of mode and format that print text for people although the format is a machine format."""
 
 PLACEHOLDERS = re.compile(r"(?<![\w/])(N/A|Unknown|unknown)(?![\w/])")
 KNOWN_PLACEHOLDERS = {
-    ("batch", r"^N/A$|No data quality issues detected"): "The row that says that there is no quality issue has no item.",
+    (
+        "batch",
+        r"^N/A$|No data quality issues detected",
+    ): "The row that says that there is no quality issue has no item.",
     ("list_metrics", r"^N/A$"): "The API sends no owner for a metric, and the list shows N/A for it.",
     ("list_dimensions", r"^N/A$"): "The API sends no owner for a dimension, and the list shows N/A for it.",
 }
@@ -124,7 +122,7 @@ def _problems(
     for document in documents:
         if document.name == "standard output" and document.problems and (mode.name, output_format) in TEXT_ONLY:
             unused.discard((mode.name, output_format))
-            document.problems.clear()
+            document = read_text(document.name, ANSI_CODE.sub("", result.stdout))
         for problem in [*document.problems, *text_problems(document)]:
             yield f"{document.name} {problem}"
 
@@ -167,7 +165,9 @@ def test_output_is_valid_for_every_format_and_organization(mode, tmp_path):
         shapes.append(_shape(result))
         for name, org in organizations.items():
             other, documents = _run(mode, output_format, workspace, org)
-            found += [f"({name} organization) {text}" for text in _problems(mode, output_format, other, documents, unused)]
+            found += [
+                f"({name} organization) {text}" for text in _problems(mode, output_format, other, documents, unused)
+            ]
             if name == "hostile" and (result.exit_code == 1) != (other.exit_code == 1):
                 found.append(f"exit {other.exit_code} with the hostile organization: {other.stderr[-500:]}")
             if other.exit_code == 1 and not other.stderr.strip():
@@ -261,7 +261,9 @@ def test_second_run_leaves_nothing_of_the_first(name, tmp_path):
             assert result.exit_code in (0, 2), result.describe()
             root = workspace.root / place
             documents = {str(path.relative_to(root)): read_document(path) for path in root.rglob("*") if path.is_file()}
-            problems = [f"{key} {text}" for key, item in documents.items() for text in [*item.problems, *text_problems(item)]]
+            problems = [
+                f"{key} {text}" for key, item in documents.items() for text in [*item.problems, *text_problems(item)]
+            ]
             assert not problems, f"{result.command} wrote broken files:\n" + "\n".join(problems)
             for row in json.loads(summary.read_text(encoding="utf-8"))["results"]:
                 paths = [workspace.root / path for path in row["output_files"]]
