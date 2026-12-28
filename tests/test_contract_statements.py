@@ -164,6 +164,45 @@ def test_a_part_that_failed_or_was_left_out_is_never_zero(endpoint, tmp_path):
     )
 
 
+NOTION_RUNS: dict[str, tuple[tuple[str, ...], str | None, set[str]]] = {
+    "plain": ((), None, {"Metrics", "Dimensions"}),
+    "inventories": (("--include-all-inventory",), None, {"Metrics", "Dimensions", "Segments", "Calculated Metrics"}),
+    "metrics only": (("--metrics-only",), None, {"Metrics"}),
+    "dimensions only": (("--dimensions-only",), None, {"Dimensions"}),
+    "inventory only": (("--include-segments", "--inventory-only"), None, {"Segments"}),
+    "segments fail": (("--include-all-inventory",), "segments", {"Metrics", "Dimensions", "Calculated Metrics"}),
+}
+"""Name of a run -> (options, the endpoint that fails, the sections whose number the run knows)."""
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["with segments", "without segments"])
+@pytest.mark.parametrize("name", NOTION_RUNS)
+def test_the_notion_row_holds_only_numbers_that_the_run_knows(name, empty, tmp_path):
+    """A number that the run did not measure stays out of the row, so that an older one is not lost."""
+    options, broken, measured = NOTION_RUNS[name]
+    org = healthy_org()
+    if empty:
+        org.segments, org.calculated_metrics = [], []
+    counts = {
+        "Metrics": len(org.metrics[DV_ID]),
+        "Dimensions": len(org.dimensions[DV_ID]),
+        "Segments": sum(row["dataId"] == DV_ID for row in org.segments),
+        "Calculated Metrics": sum(row["dataId"] == DV_ID for row in org.calculated_metrics),
+    }
+    org = org.fail(rf"/{broken}$", status=500, body={"message": "no"}) if broken else org
+    notion = FakeNotion()
+    argv = (DV_ID, "--format", "notion", "--notion-create-database", *options)
+    result = run_cli(argv, Workspace.create(tmp_path), org=org, env=NOTION_ENV, patches=[notion.patcher])
+    rows = [page["properties"] for page in notion.pages.values() if "Data View ID" in page["properties"]]
+    assert len(rows) == 1, result.describe()
+    shown = {section: rows[0].get(f"{section} Count", {}).get("number") for section in counts}
+    expected = {section: count if section in measured else None for section, count in counts.items()}
+    assert shown == expected, (
+        f"The run {name!r} knows the numbers of {sorted(measured)}. Read them from the Coverage sheet, where a part "
+        "that was not fetched has no number, and not from the length of a table."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Counts in sentences
 # ---------------------------------------------------------------------------
