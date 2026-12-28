@@ -14,9 +14,10 @@ Example usage:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 # Deferred imports to avoid circular import with generator.py
 # Will be populated when code is fully extracted
-from cja_auto_sdr.core.lazy import make_getattr
 
 __all__: list[str] = []
 
@@ -25,4 +26,10 @@ _LAZY_EXPORTS = [
     "DiffSummary",
 ]
 
-__getattr__ = make_getattr(__name__, _LAZY_EXPORTS, target_module="cja_auto_sdr.generator")
+if TYPE_CHECKING:
+    from cja_auto_sdr.generator import DiffSummary as DiffSummary
+    from cja_auto_sdr.generator import ProcessingResult as ProcessingResult
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
+
+    __getattr__ = make_getattr(__name__, _LAZY_EXPORTS, target_module="cja_auto_sdr.generator")

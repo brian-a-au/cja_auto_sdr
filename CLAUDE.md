@@ -187,6 +187,8 @@ uv run pytest tests/                    # Full test suite
 uv run pytest tests/ -x -q              # Quick fail-fast run
 uv run ruff check src/ tests/ scripts/ examples/           # Lint (41 active rule sets), same paths as CI
 uv run ruff format --check src/ tests/ scripts/ examples/  # Format check (drop --check to rewrite files)
+uv run mypy                             # Type check of src/, zero errors, no baseline file
+uv run mypy --platform win32            # The same check for the Windows code paths
 uv run pytest tests/ --order-seed random  # Run the tests in another order; the seed is printed
 uv run pytest tests/ --collect-only -q  # Get accurate test count
 ```
@@ -196,7 +198,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | Workflow | Purpose |
 |----------|---------|
 | `tests.yml` | Unit tests (95% coverage gate, `-n auto` xdist), integration/e2e/slow/Linux smoke tests, macOS/Windows smoke tests (3.14 on PRs, 3.11+3.14 on main), package build + no-extras + pip-on-3.11 install checks |
-| `lint.yml` | Ruff check + format, README links, actionlint and shellcheck (pinned by `scripts/lint_tools.py`), lockfile check (`uv lock --check`) |
+| `lint.yml` | Ruff check + format, mypy (also with `--platform win32`), README links, actionlint and shellcheck (pinned by `scripts/lint_tools.py`), lockfile check (`uv lock --check`) |
 | `dependency-review.yml` | Blocks pull requests that introduce moderate-or-higher vulnerable dependencies |
 | `dependabot-policy.yml` | Runs `scripts/dependabot_review.py` on pull requests to review the author and the actual lockfile changes |
 | `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` and merges, with no approval, the Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
@@ -233,6 +235,7 @@ uv run pytest tests/ --collect-only -q                                          
 uv run pytest -q tests/test_generator_mock_contract.py tests/test_backwards_compat.py tests/test_lazy_forwarding.py  # 2. Contract tests
 uv run pytest tests/ -x -q                                                        # 3. Full suite
 uv run ruff check src/ tests/ scripts/ examples/                                   # 4. Lint clean
+uv run mypy && uv run mypy --platform win32                                        # 5. Types clean
 ```
 
 ---
@@ -340,4 +343,10 @@ The guides cover: quickstart, CLI reference, quick reference, configuration, ins
 - **Per-file ignores:** Extensive — see `pyproject.toml [tool.ruff.lint.per-file-ignores]`
   - `generator.py`: F401 (re-exports), T201 (CLI output), RUF001/3 (Unicode symbols)
   - `tests/**`: Relaxed B, SIM, PERF, security, and print rules
-  - Modules in `api/`, `cli/`, `diff/`, `inventory/`, `output/`, `pipeline/` and `core/profiles.py`: F822 (lazy forwarding `__getattr__`)
+
+### mypy Configuration
+
+- `[tool.mypy]` in `pyproject.toml` checks all of `src/`. Every function has annotations. There is no baseline, so a new error is fixed, not recorded. An ignore needs its error code and a reason.
+- cjapy ships no types. `typings/cjapy/` describes the methods that `src/` uses. Add a method or a parameter there first. `tests/test_type_check_setup.py` compares it with the installed cjapy.
+- `core/api_types.py` holds the types of the raw API records. Every field can be null or NaN there, so mypy reports `dv["name"].lower()`. Keep these types up to the function that normalizes the value, and do not widen a raw record to `dict[str, Any]`. mypy does not report a null name that goes into an f-string, a DataFrame or a value of type `Any`.
+- A lazy module puts its `__getattr__` in the `else:` of `if TYPE_CHECKING:` and names the real targets in the `if` part. Code that looks up `generator` late uses `LazyModule` from `core/lazy.py`. `tests/test_type_check_setup.py` checks both.

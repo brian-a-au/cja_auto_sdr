@@ -60,6 +60,13 @@ commands and tool versions. It takes a few seconds. With `--fix` it also repairs
 what a tool can repair: the format, the lockfile and the test counts in the README
 files.
 
+`mypy` checks the types in `src/` and must report no errors. There is no list of
+accepted errors. When it reports one, correct the type or handle the `None`. Use
+`# type: ignore[code]` only when neither is possible, and write the reason on the
+same line or on the line above. cjapy ships no types, so the methods that the
+tool calls are described in `typings/cjapy/`. Add a method there before you use
+it. It runs a second time for the code paths of Windows.
+
 The unit suite must keep at least 95% coverage. Add tests for new behavior and
 for each bug you fix.
 

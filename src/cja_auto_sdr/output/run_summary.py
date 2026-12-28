@@ -9,7 +9,6 @@ status inference remain in ``generator.py``.
 from __future__ import annotations
 
 import json
-import logging
 import os
 import sys
 from pathlib import Path
@@ -21,6 +20,7 @@ from cja_auto_sdr.core.json_io import write_json_atomic_compatible
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell
 
 if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
     from cja_auto_sdr.diff.models import DiffResult
     from cja_auto_sdr.org.models import OrgReportResult
     from cja_auto_sdr.pipeline.models import ProcessingResult
@@ -53,7 +53,7 @@ def write_run_summary_output(summary: dict[str, Any], output: str, output_dir: s
     return str(output_path)
 
 
-def append_github_step_summary(markdown: str, logger: logging.Logger | None = None) -> bool:
+def append_github_step_summary(markdown: str, logger: AnyLogger | None = None) -> bool:
     """Append markdown to GitHub Actions job summary when available."""
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary_path:

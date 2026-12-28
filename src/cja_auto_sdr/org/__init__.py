@@ -23,6 +23,8 @@ Example usage:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cja_auto_sdr.org.cache import OrgReportCache, OrgReportLock
 from cja_auto_sdr.org.models import (
     ComponentDistribution,
@@ -53,14 +55,17 @@ __all__ = [
 ]
 
 
-from cja_auto_sdr.core.lazy import make_getattr
+if TYPE_CHECKING:
+    from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
+else:
+    from cja_auto_sdr.core.lazy import make_getattr
 
-__getattr__ = make_getattr(
-    __name__,
-    [
-        "OrgComponentAnalyzer",
-    ],
-    mapping={
-        "OrgComponentAnalyzer": "cja_auto_sdr.org.analyzer",
-    },
-)
+    __getattr__ = make_getattr(
+        __name__,
+        [
+            "OrgComponentAnalyzer",
+        ],
+        mapping={
+            "OrgComponentAnalyzer": "cja_auto_sdr.org.analyzer",
+        },
+    )

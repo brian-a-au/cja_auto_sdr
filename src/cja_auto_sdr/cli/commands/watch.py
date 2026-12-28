@@ -13,13 +13,19 @@ import os
 import signal
 import sys
 import time
-from typing import Any
+from types import FrameType
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from cja_auto_sdr.core.logging import emit_diagnostic, setup_logging
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.snapshot import SnapshotManager, parse_duration_seconds
 from cja_auto_sdr.output.watch_event import ErrorEvent, serialize_event
 from cja_auto_sdr.pipeline.watch import WatchCycleRunner
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _logger = logging.getLogger(__name__)
 # Longest pause between two checks of the stop flag, in seconds.
@@ -69,7 +75,7 @@ def _install_signal_handlers() -> None:
     # pollution that's hard to debug.
     _previous_handlers.clear()
 
-    def _handler(signum, _frame):
+    def _handler(signum: int, _frame: FrameType | None) -> None:
         # First signal asks for a graceful stop after the current data view; a second
         # one means the operator wants out now, so escape the in-flight API call.
         if _stop_requested.is_set():
@@ -92,7 +98,7 @@ def _restore_signal_handlers() -> None:
 class _LoggingEmitter:
     """Bridges loop lifecycle events to the structured-log diagnostic channel."""
 
-    def __init__(self, *, logger: logging.Logger) -> None:
+    def __init__(self, *, logger: AnyLogger) -> None:
         self._logger = logger
 
     def loop_start(self, *, data_view_count: int, interval_seconds: int, watch_threshold: int) -> None:
@@ -138,11 +144,11 @@ def _sleep_with_stop(seconds: int) -> None:
 class _NullCja:
     """Test-mode stub that causes snapshot fetch to fail fast without real creds."""
 
-    def getDataView(self, _dv_id):
+    def getDataView(self, _dv_id: str) -> NoReturn:
         raise ConnectionError("test mode: no real CJA client")
 
 
-def _resolve_cja_client(args: Any) -> Any:
+def _resolve_cja_client(args: Any) -> cjapy.CJA:
     """Resolve a configured cja client for the watch loop.
 
     Mirrors the two-step pattern used by cli/commands/list.py:150-163:
@@ -151,7 +157,8 @@ def _resolve_cja_client(args: Any) -> Any:
     loop without real credentials.
     """
     if os.environ.get("CJA_AUTO_SDR_WATCH_TEST_MODE") == "1":
-        return _NullCja()
+        # The loop calls only getDataView before this stand-in raises.
+        return cast("cjapy.CJA", _NullCja())
     from cja_auto_sdr import generator  # import generator to use its already-bound cjapy
     from cja_auto_sdr.api.client import configure_cjapy
 
@@ -165,7 +172,7 @@ def _resolve_cja_client(args: Any) -> Any:
     return generator.cjapy.CJA()
 
 
-def run_watch(args: Any, *, cja: Any | None = None) -> int:
+def run_watch(args: Any, *, cja: cjapy.CJA | None = None) -> int:
     """Run the watch loop. Returns the process exit code (always 0 on clean exit)."""
     # Imported lazily to avoid a circular import with generator → cli.commands.watch.
     from cja_auto_sdr.generator import RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS, _exit_error

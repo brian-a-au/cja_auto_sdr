@@ -7,10 +7,9 @@ Extracted from generator.py. Provides:
 from __future__ import annotations
 
 import html
-import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -26,12 +25,15 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 
 def write_diff_html_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
 ) -> str:
     """
@@ -289,7 +291,7 @@ def write_diff_html_output(
             )
 
         # Helper function to generate diff table
-        def generate_diff_table(diffs: list[ComponentDiff], title: str):
+        def generate_diff_table(diffs: list[ComponentDiff], title: str) -> str:
             changes = [d for d in diffs if d.change_type != ChangeType.UNCHANGED]
             if not changes and changes_only:
                 return ""
@@ -331,7 +333,7 @@ def write_diff_html_output(
         # Inventory diff sections (if present)
         if diff_result.has_inventory_diffs:
 
-            def generate_inventory_diff_table(diffs: list[InventoryItemDiff] | None, title: str):
+            def generate_inventory_diff_table(diffs: list[InventoryItemDiff] | None, title: str) -> str:
                 if diffs is None:
                     return ""
                 changes = [d for d in diffs if d.change_type != ChangeType.UNCHANGED]

@@ -7,15 +7,25 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
+
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = ["dispatch_cross_data_view_diff_cli_mode", "dispatch_snapshot_cli_modes"]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def _diff_output_to_stdout_requested(
@@ -49,7 +59,7 @@ def _resolve_diff_quiet(args: argparse.Namespace, *, output_path: str | None) ->
 
 def _warn_diff_output_ignored(output_path: str | None, *, command: str) -> None:
     """Warn that diff-family modes write files via --diff-output, not --output."""
-    _generator_module()._warn_output_ignored(
+    generator._warn_output_ignored(
         output_path,
         scope=f"with {command}",
         hint="use --diff-output FILE or --output-dir DIR to write a file",
@@ -62,7 +72,7 @@ def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, f
         return
     if output_path in ("-", "stdout") and output_format not in ("json", "console"):
         print(
-            _generator_module().ConsoleColors.warning(
+            generator.ConsoleColors.warning(
                 "Warning: --output - is only supported with --format json for diff commands; "
                 f"writing {output_format} output to a file instead."
             ),
@@ -73,7 +83,7 @@ def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, f
 def _reject_diff_output_stdout(args: argparse.Namespace) -> None:
     """Exit before any work when ``--diff-output -`` is requested (it would create a file named ``-``)."""
     if getattr(args, "diff_output", None) == "-":
-        _generator_module()._exit_error(
+        generator._exit_error(
             "--diff-output does not accept '-'; use --format json --output - to write the diff to stdout"
         )
 
@@ -103,8 +113,6 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
     credential error text (JSON when stderr errors are JSON), as SDR mode does.
     """
     from cja_auto_sdr.cli.commands.stats import _coerce_name_resolution_result
-
-    generator = _generator_module()
 
     with generator._name_resolution_logger(args) as temp_logger:
         resolution_result = generator.resolve_data_view_names(
@@ -136,8 +144,6 @@ def _resolve_single_data_view_id_or_exit(
     usage: str,
 ) -> list[str]:
     """Resolve one data view input to exactly one ID or exit with the existing UX."""
-    generator = _generator_module()
-
     if len(data_view_inputs) != 1:
         print(
             generator.ConsoleColors.error(f"ERROR: {command_name} requires exactly 1 data view ID or name"),
@@ -188,8 +194,6 @@ def _resolve_diff_input_or_exit(
     role: str,
 ) -> str:
     """Resolve one cross-data-view diff operand to a single data view ID or exit."""
-    generator = _generator_module()
-
     resolved_ids = _resolve_data_view_inputs_or_exit_on_config_error([data_view_input], args=args)
 
     if not resolved_ids:
@@ -233,7 +237,6 @@ def _validate_keep_since(
     """Exit 1 on an invalid effective ``--keep-since`` when ``--auto-snapshot`` retention will run."""
     if not getattr(args, "auto_snapshot", False):
         return
-    generator = _generator_module()
     _, effective_keep_since = generator.resolve_auto_prune_retention(
         keep_last=getattr(args, "keep_last", 0),
         keep_since=getattr(args, "keep_since", None),
@@ -257,7 +260,6 @@ def dispatch_cross_data_view_diff_cli_mode(
     run_state: dict[str, Any] | None = None,
 ) -> None:
     """Handle the cross-data-view ``--diff`` CLI branch and exit."""
-    generator = _generator_module()
     _reject_diff_output_stdout(args)
     _validate_keep_since(args, keep_last_specified=keep_last_specified, keep_since_specified=keep_since_specified)
 
@@ -396,7 +398,6 @@ def dispatch_snapshot_cli_modes(
     run_state: dict[str, Any] | None = None,
 ) -> list[str]:
     """Handle snapshot/diff CLI branches that still exit directly from main."""
-    generator = _generator_module()
     if (
         getattr(args, "compare_snapshots", None)
         or getattr(args, "compare_with_prev", False)

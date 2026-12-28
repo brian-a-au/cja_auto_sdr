@@ -37,6 +37,26 @@ jobs:
       - name: README links that PyPI cannot follow
         run: uv run --locked python scripts/check_pypi_readme_links.py README.md
 
+  mypy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          prune-cache: false
+      - name: Sync dependencies
+        run: uv sync --locked --dev
+      # Settings are in [tool.mypy] of pyproject.toml.
+      - name: Type check
+        run: uv run --locked mypy
+      - name: Type check for Windows
+        run: uv run --locked mypy --platform win32 --cache-dir .mypy_cache/win32
+
   actionlint:
     runs-on: ubuntu-latest
     timeout-minutes: 10

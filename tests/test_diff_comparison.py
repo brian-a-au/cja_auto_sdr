@@ -3309,10 +3309,11 @@ class TestAutoSnapshotFilenameGeneration:
         assert len(parts[-2]) == 8  # YYYYMMDD
         assert len(parts[-1]) == 6  # HHMMSS
 
-    def test_generate_filename_without_name(self):
+    @pytest.mark.parametrize("name", [None, "", float("nan")])
+    def test_generate_filename_without_name(self, name):
         """Test filename generation without data view name"""
         manager = SnapshotManager()
-        filename = manager.generate_snapshot_filename("dv_67890")
+        filename = manager.generate_snapshot_filename("dv_67890", name)
 
         assert filename.startswith("dv_67890_")
         assert filename.endswith(".json")
