@@ -39,6 +39,7 @@ from cja_auto_sdr.core.credential_notices import (
     warn_if_readable_by_others,
 )
 from cja_auto_sdr.core.credentials import CredentialResolver
+from tests.cja_mock import make_cja_mock
 from tests.test_standard_cases import assert_matches_schema, assert_no_secret_in, run_cli, stub_cjapy_client
 
 CRED_A = {
@@ -276,7 +277,7 @@ class TestLinesAsJsonLogRecords:
     def test_the_live_test_keeps_stdout_clean(self, workdir, capsys):
         path = _write_config(_profile_folder("prod") / "config.json", CRED_A)
         path.chmod(0o644)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = [{"id": "dv_1"}]
         with (
             patch.object(sign_in, "post_token_request", lambda _fields: (200, {"access_token": "stub-token"})),
@@ -2062,7 +2063,7 @@ def _run_profile_test(capsys, *, product=None, output_format="table", name="prod
     if isinstance(product, cjapy.CJA):
         cja = product
     else:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         if isinstance(product, Exception):
             cja.getDataViews.side_effect = product
         else:

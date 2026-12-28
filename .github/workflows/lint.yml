@@ -13,6 +13,8 @@ concurrency:
 permissions:
   contents: read
 
+# scripts/check_all.py runs all of these checks with one command. tests/test_contract_workflows.py
+# fails when a check is here and not there.
 jobs:
   ruff:
     runs-on: ubuntu-latest
@@ -34,6 +36,8 @@ jobs:
         run: uv run --locked ruff format --check src/ tests/ scripts/ examples/
       - name: Project code rules
         run: uv run --locked python scripts/check_code_rules.py
+      - name: README links that PyPI cannot follow
+        run: uv run --locked python scripts/check_pypi_readme_links.py README.md
 
   mypy:
     runs-on: ubuntu-latest
@@ -53,25 +57,36 @@ jobs:
       - name: Type check
         run: uv run --locked mypy
       - name: Type check for Windows
-        run: uv run --locked mypy --platform win32
+        run: uv run --locked mypy --platform win32 --cache-dir .mypy_cache/win32
 
   actionlint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: rhysd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          python-version: "3.14"
+          enable-cache: false
+      - name: Lint the workflows
+        # The actionlint action builds a container with the newest shellcheck. A new
+        # shellcheck rule then fails main with no change here, so both tools are pinned.
+        run: uv run --no-project python scripts/lint_tools.py actionlint
 
   shellcheck:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # shellcheck ships on the ubuntu-latest image; no apt install needed.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          python-version: "3.14"
+          enable-cache: false
       - name: Lint shell scripts
-        run: |
-          shellcheck --version
-          shellcheck examples/automation/*.sh examples/agent-workflows/*.sh
+        # The runner image has a shellcheck too, but its version changes with the image.
+        run: uv run --no-project python scripts/lint_tools.py shellcheck
 
   lockfile:
     runs-on: ubuntu-latest

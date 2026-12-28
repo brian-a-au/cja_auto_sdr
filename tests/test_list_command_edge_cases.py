@@ -33,6 +33,7 @@ from cja_auto_sdr.cli.commands.list import (
     _fetch_dataviews,
 )
 from cja_auto_sdr.core.exceptions import APIError
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # _approved_display edge cases (lines 623, 626, 632)
@@ -134,7 +135,7 @@ class TestResolveDataviewName:
     """Tests for _resolve_dataview_name covering fallback branches."""
 
     def _make_cja_with_dv(self, dv_id: str, dv_payload: dict) -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = dv_payload
         return cja
 
@@ -187,7 +188,7 @@ class TestFetchComponentPayload:
         """L450: getattr returns None (non-callable) → DiscoveryNotFoundError."""
         from cja_auto_sdr.cli.commands.list import _METRICS_COMPONENT_FETCH_SPEC
 
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # Make the expected method not callable
         method_name = _METRICS_COMPONENT_FETCH_SPEC.method_name
         setattr(cja, method_name, None)
@@ -198,7 +199,7 @@ class TestFetchComponentPayload:
     def test_callable_method_is_invoked(self) -> None:
         from cja_auto_sdr.cli.commands.list import _METRICS_COMPONENT_FETCH_SPEC
 
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getMetrics.return_value = [{"id": "m1"}]
         result = _fetch_component_payload(cja, "dv_test", _METRICS_COMPONENT_FETCH_SPEC)
         assert result == [{"id": "m1"}]
@@ -214,7 +215,7 @@ class TestFetchDataviewsEmpty:
 
     def test_empty_list_csv_format_returns_header_only(self) -> None:
         """L168: empty data views + CSV + machine_readable → header only."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = []
 
         fetcher = _fetch_dataviews(output_format="csv")
@@ -223,7 +224,7 @@ class TestFetchDataviewsEmpty:
 
     def test_empty_none_csv_format_returns_header_only(self) -> None:
         """L168: None data views + CSV + machine_readable → header only."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = None
 
         fetcher = _fetch_dataviews(output_format="csv")
@@ -232,7 +233,7 @@ class TestFetchDataviewsEmpty:
 
     def test_empty_json_format_returns_empty_json(self) -> None:
         """JSON format returns empty JSON response (not the CSV branch)."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = []
 
         fetcher = _fetch_dataviews(output_format="json")
@@ -242,7 +243,7 @@ class TestFetchDataviewsEmpty:
         assert parsed["dataViews"] == []
 
     def test_empty_non_machine_readable_returns_human_message(self) -> None:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = []
 
         fetcher = _fetch_dataviews(output_format="table")
@@ -251,7 +252,7 @@ class TestFetchDataviewsEmpty:
 
     def test_error_payload_raises_api_error(self) -> None:
         """Error-shaped getDataViews payloads must fail discovery instead of masquerading as empty."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = {"statusCode": 500, "message": "backend timeout"}
 
         fetcher = _fetch_dataviews(output_format="json")
@@ -268,7 +269,7 @@ class TestBuildComponentListFetcherEmpty:
     """Tests for component list fetcher when no components found."""
 
     def _make_cja(self, dv_payload: dict, metrics_payload: list) -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = dv_payload
         cja.getMetrics.return_value = metrics_payload
         return cja
@@ -354,7 +355,7 @@ class TestFetchConnectionsDataFramePath:
 
     def test_empty_connections_with_dataframe_dvs(self) -> None:
         """L763: when connections empty, getDataViews returns DataFrame → converted to records."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []  # empty → triggers fallback path
         # Return a DataFrame instead of a list
         cja.getDataViews.return_value = pd.DataFrame([{"id": "dv1", "name": "DV1", "parentDataGroupId": "conn_abc"}])
@@ -366,7 +367,7 @@ class TestFetchConnectionsDataFramePath:
 
     def test_empty_connections_with_non_dict_dv_items(self) -> None:
         """L768: non-dict items in available_dvs are skipped."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         # Mix of non-dict items and a valid dict
         cja.getDataViews.return_value = [
@@ -380,7 +381,7 @@ class TestFetchConnectionsDataFramePath:
 
     def test_empty_connections_no_dvs_machine_readable_csv(self) -> None:
         """L821: machine_readable + CSV + no connections → header only."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = []
 
@@ -390,7 +391,7 @@ class TestFetchConnectionsDataFramePath:
 
     def test_empty_connections_invalid_dataview_payload_raises(self) -> None:
         """Fallback to getDataViews should fail loudly on error-shaped listing payloads."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = {"statusCode": 503, "message": "backend timeout"}
 
@@ -409,7 +410,7 @@ class TestFetchConnectionsNonDictConn:
 
     def test_non_dict_conn_item_is_skipped(self) -> None:
         """L827: non-dict connection in list is skipped."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # _extract_connections_list returns a list, so pass a list directly
         cja.getConnections.return_value = [
             "not-a-dict",  # should be skipped
@@ -423,7 +424,7 @@ class TestFetchConnectionsNonDictConn:
 
     def test_non_list_datasets_becomes_empty(self) -> None:
         """L830: non-list dataSets value → treated as empty list."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Connection 1", "dataSets": "invalid-not-a-list"},
         ]
@@ -436,7 +437,7 @@ class TestFetchConnectionsNonDictConn:
 
     def test_csv_connection_without_datasets_produces_empty_row(self) -> None:
         """L868: CSV output for connection with no datasets includes empty row."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Connection 1", "dataSets": []},
         ]
@@ -457,7 +458,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_dataframe_connections_converted_to_records(self) -> None:
         """L910: DataFrame from getConnections passed → iterated via _extract_connections_list."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # getConnections returns a raw dict → _extract_connections_list extracts 'content'
         cja.getConnections.return_value = {
             "content": [{"id": "conn1", "name": "Connection 1", "dataSets": [{"id": "ds1", "name": "DS1"}]}]
@@ -470,7 +471,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_non_dict_conn_in_datasets_skipped(self) -> None:
         """L913: non-dict conn items skipped in conn_map building."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # Mix of valid and invalid conn items
         cja.getConnections.return_value = [
             "not-a-dict",  # skipped at L913
@@ -484,7 +485,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_non_list_datasets_in_conn_map_building(self) -> None:
         """L913: non-list dataSets in conn_map building → treated as empty list."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Connection 1", "dataSets": "invalid-string"},
         ]
@@ -498,7 +499,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_available_dvs_dataframe_converted(self) -> None:
         """L920-921: getDataViews returns DataFrame → converted to records."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = pd.DataFrame([{"id": "dv1", "name": "DV1", "parentDataGroupId": "conn1"}])
 
@@ -509,7 +510,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_non_dict_dv_items_skipped(self) -> None:
         """L934: non-dict dv items are skipped in display_data building."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = [
             "not-a-dict",  # skipped at L934
@@ -523,7 +524,7 @@ class TestFetchDatasetsEdgeCases:
 
     def test_invalid_dataview_payload_raises(self) -> None:
         """Dataset listing should not downgrade an API error payload into an empty result."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = {"statusCode": 500, "message": "backend timeout"}
 
@@ -542,7 +543,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_csv_dv_without_datasets_produces_empty_row(self) -> None:
         """L1014: CSV output for DV with no datasets → row with empty dataset fields."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Connection 1", "dataSets": []},
         ]
@@ -556,7 +557,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_table_connection_with_name_shows_name(self) -> None:
         """L1036: connection with name shows 'Connection: name (id)' format."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "My Connection", "dataSets": [{"id": "ds1", "name": "DS1"}]},
         ]
@@ -569,7 +570,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_table_connection_without_name_shows_id_only(self) -> None:
         """L1038: connection without name shows just 'Connection: id'."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = [{"id": "dv1", "name": "DV1", "parentDataGroupId": "conn_no_name"}]
 
@@ -579,7 +580,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_table_dv_with_datasets_lists_them(self) -> None:
         """L1040-1041: DV with datasets shows 'Datasets (N):' and dataset IDs."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {
                 "id": "conn1",
@@ -597,7 +598,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_table_dv_no_datasets_no_conn_details_omits_none_label(self) -> None:
         """L1043: DV without datasets and no_conn_details → no 'Datasets: (none)' shown."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # Empty connections → no_conn_details = True for a DV with a parentDataGroupId
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = [{"id": "dv1", "name": "DV1", "parentDataGroupId": "conn_unknown"}]
@@ -609,7 +610,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_table_dv_no_datasets_with_conn_details_shows_none_label(self) -> None:
         """L1043 (else branch): DV without datasets and conn_details available → 'Datasets: (none)'."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         # conn_map is populated but DV's connection has no datasets
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Connection 1", "dataSets": []},
@@ -622,7 +623,7 @@ class TestFetchDatasetsOutputBranches:
 
     def test_csv_dv_with_datasets_produces_flat_rows(self) -> None:
         """L949 area: CSV output for DV with datasets expands into flat rows."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {
                 "id": "conn1",
@@ -648,7 +649,7 @@ class TestFetchDatasetsCarriageReturnGating:
     """Verify that \\r progress updates are suppressed when stdout is not a TTY."""
 
     def _make_cja(self) -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn1", "name": "Conn 1", "dataSets": [{"id": "ds1", "name": "DS1"}]},
         ]

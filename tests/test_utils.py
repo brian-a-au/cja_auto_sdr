@@ -738,7 +738,7 @@ class TestPerformanceTracker:
         summary = tracker.get_summary()
         assert "No performance metrics collected" in summary
 
-    def test_performance_tracker_timing_accuracy(self):
+    def test_performance_tracker_timing_accuracy(self, monkeypatch):
         """Test that tracker measures time accurately"""
         import time
 
@@ -746,11 +746,11 @@ class TestPerformanceTracker:
         tracker = PerformanceTracker(logger)
 
         tracker.start("timed_op")
-        time.sleep(0.1)  # Sleep for 100ms
+        real_clock = time.perf_counter
+        monkeypatch.setattr(time, "perf_counter", lambda: real_clock() + 1000)
         tracker.end("timed_op")
 
-        # Should be at least 0.1 seconds
-        assert tracker.metrics["timed_op"] >= 0.1
+        assert tracker.metrics["timed_op"] >= 1000
 
     def test_performance_tracker_nested_operations(self):
         """Test tracking nested/overlapping operations"""

@@ -1378,7 +1378,7 @@ class TestMergeRunDetails:
         assert run_state["details"]["lock"] == {"acquired": True}
 
     def test_none_run_state_is_noop(self):
-        _merge_run_details(None, execution_settings={"a": 1})
+        assert _merge_run_details(None, execution_settings={"a": 1}) is None
 
     def test_merges_multiple_new_keys(self):
         run_state = {"details": {}}

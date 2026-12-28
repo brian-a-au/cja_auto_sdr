@@ -45,7 +45,7 @@ VERSION_LOCATIONS: list[tuple[str, str, str]] = [
     ),
     (
         "docs/QUICK_REFERENCE.md",
-        r"v(\d+\.\d+\.\d+)",
+        r"cheat sheet for CJA SDR Generator v(\d+\.\d+\.\d+)",
         "Quick Reference version",
     ),
     (
@@ -73,7 +73,16 @@ VERSION_LOCATIONS: list[tuple[str, str, str]] = [
         r'"Tool Version":\s*"(\d+\.\d+\.\d+)"',
         "Output content validation version fixture",
     ),
+    (
+        "known-differences.json",
+        r'"tool_version":\s*"(\d+\.\d+\.\d+)"',
+        "Credentials standard adapter version",
+    ),
 ]
+
+# Files where the current version can stand for something else: older entries of a history,
+# versions of other packages, and output that was generated once.
+VERSION_HISTORY = ("CHANGELOG.md", "uv.lock", "sample_outputs/", "tests/fixtures/", "tests/standard_cases/")
 
 
 def check_all(canonical: str) -> list[str]:
@@ -100,12 +109,44 @@ def check_all(canonical: str) -> list[str]:
             errors.append(f"  {rel_path}: no version match found ({description})")
             continue
 
-        # Check first match (most relevant — e.g. latest changelog entry)
-        found = matches[0]
-        if found != canonical:
-            errors.append(f"  {rel_path}: expected {canonical}, found {found} ({description})")
+        # Older versions are correct in the changelog, where the first match is the latest entry.
+        # Everywhere else each match is a copy of the current version.
+        copies = matches[:1] if rel_path == "CHANGELOG.md" else matches
+        errors.extend(
+            f"  {rel_path}: expected {canonical}, found {found} ({description})"
+            for found in dict.fromkeys(copies)
+            if found != canonical
+        )
 
     return errors
+
+
+def check_unlisted_copies(canonical: str) -> list[str]:
+    """Return an error for each tracked file that repeats the version and is not in VERSION_LOCATIONS.
+
+    Such a file is correct today, and the next release forgets it.
+    """
+    # 1.2.3 and v1.2.3, and 1_2_3 as in the name of a function
+    pattern = "(v|.*_)?" + re.escape(canonical).replace(r"\.", "[._]")
+    try:
+        found = subprocess.run(
+            ["git", "grep", "--untracked", "-lIwE", "-e", pattern],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+    except OSError as exc:
+        return [f"  could not search for copies of the version: {exc}"]
+    if found.returncode not in (0, 1):
+        return [f"  could not search for copies of the version: {found.stderr.strip()}"]
+    listed = {rel_path for rel_path, _, _ in VERSION_LOCATIONS} | {VERSION_FILE.relative_to(ROOT).as_posix()}
+    return [
+        f"  {name}: repeats {canonical}. Remove it there, or add the file to VERSION_LOCATIONS in {Path(__file__).name}"
+        for name in found.stdout.splitlines()
+        if name not in listed and not name.startswith(VERSION_HISTORY)
+    ]
 
 
 def check_release_tag(canonical: str) -> str | None:
@@ -163,7 +204,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     canonical = get_canonical_version()
-    errors = check_all(canonical)
+    errors = check_all(canonical) + check_unlisted_copies(canonical)
 
     if args.require_tag:
         tag_error = check_release_tag(canonical)

@@ -29,6 +29,7 @@ from cja_auto_sdr.generator import (
     mask_sensitive_value,
     normalize_quality_severity,
 )
+from tests.cja_mock import make_cja_mock
 
 # ==================== _coerce_run_mode ====================
 
@@ -1003,11 +1004,11 @@ def _run_typed_generation(tmp_path, config_file, **kwargs):
 def test_process_single_dataview_skips_connection_probe(tmp_path):
     """Per-data-view workers skip the getDataViews connection probe (it was one wasted call per run)."""
     from contextlib import ExitStack
-    from unittest.mock import Mock, patch
+    from unittest.mock import patch
 
     from cja_auto_sdr.generator import process_single_dataview
 
-    cja = Mock()
+    cja = make_cja_mock()
     with ExitStack() as stack:
         _typed_generation_mocks(stack)
         init = stack.enter_context(patch("cja_auto_sdr.generator.initialize_cja", return_value=cja))
@@ -1288,13 +1289,13 @@ class TestValidateJsonTypedFormat:
     def test_flag_off_is_noop(self):
         from cja_auto_sdr.generator import _validate_json_typed_format
 
-        _validate_json_typed_format(self._args(json_typed=False, format="excel"))
+        assert _validate_json_typed_format(self._args(json_typed=False, format="excel")) is None
 
     def test_json_passes(self):
         from cja_auto_sdr.generator import _validate_json_typed_format
 
-        _validate_json_typed_format(self._args(format="json"))
-        _validate_json_typed_format(self._args(format="excel"), output_format="json")
+        assert _validate_json_typed_format(self._args(format="json")) is None
+        assert _validate_json_typed_format(self._args(format="excel"), output_format="json") is None
 
     def test_effective_format_override_rejected(self, capsys):
         """After the wizard picks a format, the effective format decides."""
@@ -1308,4 +1309,4 @@ class TestValidateJsonTypedFormat:
     def test_quality_report_ignores_flag(self):
         from cja_auto_sdr.generator import _validate_json_typed_format
 
-        _validate_json_typed_format(self._args(format="excel", quality_report="json"))
+        assert _validate_json_typed_format(self._args(format="excel", quality_report="json")) is None

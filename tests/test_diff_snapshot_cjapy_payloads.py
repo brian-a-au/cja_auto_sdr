@@ -5,7 +5,6 @@ import logging
 import subprocess
 import sys
 from copy import deepcopy
-from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
@@ -14,11 +13,12 @@ from cja_auto_sdr.diff.models import DataViewSnapshot
 from cja_auto_sdr.diff.snapshot import SnapshotManager
 from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
 from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.fixture
 def mock_cja():
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataView.return_value = {
         "id": "dv_abc123",
         "name": "Test Data View",
