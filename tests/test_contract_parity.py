@@ -297,13 +297,16 @@ def test_every_org_report_renderer_shows_every_field(rich_org_report_result, tmp
 # ---------------------------------------------------------------------------
 
 _TEXT_KEYS = frozenset(
-    {"name", "title", "description", "label", "str", "#rule_name", "map-to", "schemaPath", "tableName"}
+    {"name", "title", "description", "label", "str", "#rule_name", "map-to", "schemaPath", "tableName", "segmentList[]"}
 )
 
 _TABLE = "console|excel|html|markdown"
 COMMANDS: dict[tuple[str, ...], dict[tuple[str, str], str]] = {
     (DV_ID, "--include-all-inventory"): {
-        ("notion", r"data_views\[\]\.(description|owner\.name)"): "The page has no data view details section.",
+        (
+            "notion",
+            r"data_views\[\]\.(description|owner\.name|segmentList\[\])",
+        ): "The page has no data view details section.",
     },
     ("--list-dataviews",): {},
     ("--list-connections",): {},
@@ -337,6 +340,8 @@ def _marked_org(markers: Markers) -> FakeOrg:
         return not isinstance(value, (dict, list)) and place.rsplit(".", 1)[-1] not in _TEXT_KEYS
 
     org = healthy_org()
+    for row in org.data_views:  # A field with a list becomes more than one row in the table of the data view.
+        row["segmentList"] = ["First of a list", "Second of a list"]
     for name in ("data_views", "calculated_metrics", "segments", "connections"):
         setattr(org, name, markers.mark(getattr(org, name), name, keep))
     for name in ("metrics", "dimensions"):

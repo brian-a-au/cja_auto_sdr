@@ -29,6 +29,7 @@ class OwnerPayload(TypedDict, total=False):
 
     id: ApiText
     imsUserId: ApiText
+    ownerId: ApiText
     name: ApiText
     fullName: ApiText
     login: ApiText

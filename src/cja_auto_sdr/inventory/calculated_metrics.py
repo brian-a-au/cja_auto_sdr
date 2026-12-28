@@ -567,9 +567,12 @@ class CalculatedMetricsInventoryBuilder:
         tags = extract_tags(metric_data.get("tags", []))
 
         # Extract timestamps
-        created = self._coerce_display_text(metric_data.get("created", metric_data.get("createdDate", "")), fallback="")
+        created = self._coerce_display_text(
+            metric_data.get("created") or metric_data.get("createdDate") or metric_data.get("createDate", ""),
+            fallback="",
+        )
         modified = self._coerce_display_text(
-            metric_data.get("modified", metric_data.get("modifiedDate", "")),
+            metric_data.get("modified") or metric_data.get("modifiedDate", ""),
             fallback="",
         )
 

@@ -212,7 +212,7 @@ SHAPES = {
     "no columns": pd.DataFrame(),
     "no rows": pd.DataFrame(columns=["id", "name"]),
     "rows without columns": pd.DataFrame(index=[0, 1]),
-    "missing values": pd.DataFrame({"id": ["a", None], "name": [pd.NA, float("nan")], "Count": [3, None]}),
+    "missing values": pd.DataFrame({"id": ["a", None], "name": [pd.NA, float("nan")], "Score": [3, None]}),
 }
 
 

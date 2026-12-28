@@ -19,11 +19,12 @@ import re
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, get_type_hints
 
 import pandas as pd
 import pytest
 
+from cja_auto_sdr.core.api_types import ComponentPayload, OwnerPayload
 from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
 from cja_auto_sdr.inventory.derived_fields import FUNCTION_DISPLAY_NAMES, DerivedFieldInventoryBuilder
 from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
@@ -392,3 +393,28 @@ def test_a_damaged_definition_does_not_stop_the_inventory(kind):
         + "\n".join(f"{count} times {where}, for example {examples[where]}" for where, count in crashes.most_common(15))
     )
     assert not lost, f"One damaged item removes the good item beside it: {lost[:10]}"
+
+
+# ---------------------------------------------------------------------------
+# Spellings of one key
+# ---------------------------------------------------------------------------
+
+SPELLINGS = {
+    "created": [key for key in get_type_hints(ComponentPayload) if key.startswith("creat")],
+    "modified": [key for key in get_type_hints(ComponentPayload) if key.startswith("modif")],
+    "owner_id": [key for key in get_type_hints(OwnerPayload) if key.lower().endswith(("id", "login"))],
+}
+"""A field of an inventory item -> the keys in which the API sends it, from core/api_types.py."""
+
+
+@pytest.mark.parametrize(("field", "key"), [(field, key) for field, keys in SPELLINGS.items() for key in keys])
+@pytest.mark.parametrize("kind", ["calculated", "segment"])
+def test_an_inventory_reads_every_spelling_of_a_key(kind, field, key):
+    """The endpoints of the API spell a date and an owner in different ways. A missed spelling leaves the cell empty."""
+    condition = {"func": "container", "context": "hits", "pred": {"func": "exists", "val": "variables/a"}}
+    definition = {"formula": _metric("a")} if kind == "calculated" else {"container": condition}
+    row = {"id": "i1", "name": "Item", "definition": {"func": "x", **definition}, "owner": {"name": "Owner"}}
+    value = "2026-01-02T10:00:00Z" if field != "owner_id" else "owner-1"
+    (row["owner"] if field == "owner_id" else row)[key] = value
+    item = _items(_build(kind, [row]))[0]
+    assert getattr(item, field) == value, f"The {kind} inventory does not read {key!r}. Add it to the keys for {field}."

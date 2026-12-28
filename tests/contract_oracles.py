@@ -95,6 +95,12 @@ def read_csv(name: str, text: str) -> Document:
         return document
     if wrong := sorted({len(row) for row in rows} - {len(rows[0])}):
         document.problems.append(f"has rows with {wrong} columns under a header with {len(rows[0])}")
+    # pandas turns a column of whole numbers with one empty cell into 3.0. Build such a table with dtype=object.
+    counts = [
+        index for index, title in enumerate(rows[0]) if re.search(r"\b(count|occurrences)$", title, re.IGNORECASE)
+    ]
+    if broken := {row[index] for row in rows[1:] for index in counts if index < len(row) and "." in row[index]}:
+        document.problems.append(f"shows a count with a decimal point: {sorted(broken)[:4]}")
     try:
         pd.read_csv(io.StringIO(text))
     except ValueError as error:
@@ -112,8 +118,20 @@ class _HtmlText(HTMLParser):
         self.tags: list[tuple[str, tuple[str, ...]]] = []
         self.cells: list[str] = [""]
         self.problems: list[str] = []
+        self.row: tuple[str, int] | None = None
+
+    def _check_row(self) -> None:
+        """The class of a row names its severity, so the row must have a cell with that severity."""
+        severity, start = self.row or ("", 0)
+        words = {cell.strip().upper() for cell in self.cells[start:]}
+        if severity and severity not in words:
+            self.problems.append(f"colors a row as {severity}, and the row says {sorted(words - {''})[:4]}")
+        self.row = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "tr":
+            classes = dict(attrs).get("class") or ""
+            self.row = (next(iter(re.findall(r"severity-(\w+)", classes)), "").upper(), len(self.cells))
         self.tags.append((tag, tuple(key for key, _ in attrs)))
         self.cells.extend(value for key, value in attrs if value and key in ("title", "alt"))
         if tag == "br":
@@ -133,6 +151,8 @@ class _HtmlText(HTMLParser):
             while self.open[-1] != tag:
                 self.open.pop()
         self.open.pop()
+        if tag == "tr":
+            self._check_row()
         if tag not in ("b", "strong", "em", "i", "code", "span", "small"):
             self.cells.append("")
 
