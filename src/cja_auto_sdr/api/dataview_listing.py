@@ -26,6 +26,7 @@ def list_data_views(cja: Any, logger: logging.Logger | None = None) -> Any:
     and error handling. When the listing fills the whole page, a warning says
     that data views may be missing.
     """
+    # cja-rule: allow CJA001 this is list_data_views()
     payload = cja.getDataViews(limit=DATA_VIEW_LIST_LIMIT)
     is_listing = type(payload).__name__ == "DataFrame" or isinstance(payload, (list, tuple))
     if is_listing and len(payload) >= DATA_VIEW_LIST_LIMIT:

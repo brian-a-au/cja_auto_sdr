@@ -15,6 +15,7 @@ from tqdm import tqdm
 from cja_auto_sdr.api.cache import ValidationCache
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.constants import DEFAULT_VALIDATION_WORKERS, QUALITY_SEVERITY_ORDER, TQDM_BAR_FORMAT
+from cja_auto_sdr.core.pools import cancel_on_error
 
 # Stable, versioned rule identities. A rule's meaning change bumps the ``.vN`` suffix.
 QUALITY_RULE_IDS: Final[dict[str, str]] = {
@@ -489,7 +490,7 @@ class DataQualityChecker:
                 )
 
             failures: list[tuple[str, Exception]] = []
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            with cancel_on_error(ThreadPoolExecutor(max_workers=max_workers)) as executor:
                 future_to_name = {executor.submit(task): name for name, task in tasks.items()}
 
                 with tqdm(
@@ -587,8 +588,8 @@ class DataQualityChecker:
 
             return df
         except (
-            Exception
-        ) as e:  # Intentional: DataFrame construction from heterogeneous issue dicts can fail in many ways
+            Exception  # noqa: BLE001 - DataFrame construction from heterogeneous issue dicts can fail in many ways
+        ) as e:
             self.logger.error(_format_error_msg("creating issues dataframe", error=e))
             return pd.DataFrame(
                 {

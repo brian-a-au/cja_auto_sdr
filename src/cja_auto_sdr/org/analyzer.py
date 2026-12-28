@@ -37,6 +37,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload,
 )
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.inventory.utils import extract_owner
 from cja_auto_sdr.org.models import (
     ComponentDistribution,
@@ -379,7 +380,7 @@ class OrgComponentAnalyzer:
         for future in futures:
             try:
                 future.cancel()
-            except Exception as e:  # Intentional: best-effort cancellation should not fail analysis shutdown.
+            except Exception as e:  # noqa: BLE001 - best-effort cancellation should not fail analysis shutdown.
                 logging.getLogger(__name__).debug("Best-effort future cancel failed: %s", e)
                 continue
 
@@ -638,7 +639,7 @@ class OrgComponentAnalyzer:
 
         try:
             all_data_views = list_data_views(self.cja, self.logger)
-        except Exception as e:  # Intentional: API boundary, return empty result to preserve command resilience.
+        except Exception as e:  # noqa: BLE001 - API boundary, return empty result to preserve command resilience.
             self.logger.error("Failed to list data views: %s", e)
             return [], False, 0
 
@@ -845,14 +846,16 @@ class OrgComponentAnalyzer:
                                 pending_cache.append(summary)
 
                             if summary.has_error:
-                                pbar.set_postfix_str(f"✗ {(self._data_view_name(dv) or str(dv.get('id', '?')))[:20]}")
+                                pbar.set_postfix_str(
+                                    f"✗ {cut_text(self._data_view_name(dv) or str(dv.get('id', '?')), 20)}"
+                                )
                             else:
                                 pbar.set_postfix_str(f"✓ {summary.metric_count}m/{summary.dimension_count}d")
                         except LockOwnershipLostError:
                             raise
                         except (
-                            Exception
-                        ) as e:  # Intentional: per-data-view failures are isolated into summary error rows.
+                            Exception  # noqa: BLE001 - per-data-view failures are isolated into summary error rows.
+                        ) as e:
                             error_msg = self._normalize_exception_message(e)
                             summaries.append(
                                 DataViewSummary(
@@ -1041,8 +1044,9 @@ class OrgComponentAnalyzer:
             elif self.config.include_metadata:
                 metadata_lookup_failed = True
                 try:
+                    # cja-rule: allow CJA001 the details are optional, and the code below reads the error answer
                     raw_dv_details = cja.getDataView(dv_id)
-                except Exception as e:  # Intentional: metadata enrichment is optional and best-effort only.
+                except Exception as e:  # noqa: BLE001 - metadata enrichment is optional and best-effort only.
                     self.logger.warning("Metadata fetch raised for %s: %s", dv_id, e)
                     raw_dv_details = None
 
@@ -1055,11 +1059,13 @@ class OrgComponentAnalyzer:
                     )
                     if metadata_assessment.is_valid or tolerated_legacy_metadata:
                         metadata_lookup_failed = False
-                        dv_details = metadata_assessment.payload or raw_dv_details
+                        dv_details = metadata_assessment.payload
+                        if dv_details is None:
+                            dv_details = raw_dv_details
                         owner, owner_id = extract_owner(dv_details.get("owner"))
                         created = dv_details.get("created") or dv_details.get("createdDate")
                         modified = dv_details.get("modified") or dv_details.get("modifiedDate")
-                        description = dv_details.get("description", "")
+                        description = dv_details.get("description")
                         has_description = bool(description and description.strip())
                     else:
                         self.logger.warning(
@@ -1093,7 +1099,7 @@ class OrgComponentAnalyzer:
                 metadata_lookup_failed=metadata_lookup_failed,
             )
 
-        except Exception as e:  # Intentional: preserve per-data-view resilience by returning an error summary.
+        except Exception as e:  # noqa: BLE001 - preserve per-data-view resilience by returning an error summary.
             error_msg = self._normalize_exception_message(e)
             return DataViewSummary(
                 data_view_id=dv_id,
@@ -1236,7 +1242,7 @@ class OrgComponentAnalyzer:
             core_threshold_count = max(1, math.ceil(round(total_dvs * self.config.core_threshold, 9)))
 
         # Common threshold: 25% of DVs, but at least 2 to avoid overlap with isolated
-        common_threshold_count = max(2, math.ceil(total_dvs * 0.25))
+        common_threshold_count = max(2, math.ceil(total_dvs / 4))
 
         distribution = ComponentDistribution()
 
@@ -1468,7 +1474,7 @@ class OrgComponentAnalyzer:
         # Perform hierarchical clustering
         try:
             Z = linkage(condensed_dist, method=self.config.cluster_method)
-        except Exception as e:  # Intentional: clustering is optional and should never fail the full org report.
+        except Exception as e:  # noqa: BLE001 - clustering is optional and should never fail the full org report.
             self.logger.warning("Clustering failed: %s", e)
             return None
 
@@ -1697,7 +1703,7 @@ class OrgComponentAnalyzer:
                                 "Consider reviewing if still needed or if updates are required.",
                             },
                         )
-                except (ValueError, TypeError):
+                except (ValueError, TypeError):  # noqa: S110 - an unknown age gives no recommendation
                     # The modified value is not an ISO date string, so its age is unknown
                     # and this data view gets no stale recommendation.
                     pass

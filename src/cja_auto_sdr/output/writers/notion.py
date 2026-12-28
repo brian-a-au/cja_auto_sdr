@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from cja_auto_sdr.core.pools import cancel_on_error
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_registry import (
     add_orphaned_page_id,
@@ -121,7 +123,7 @@ class NotionAPIError(Exception):
 
 
 def _rich_text(content: str) -> list[dict]:
-    return [{"type": "text", "text": {"content": str(content)[:2000]}}]
+    return [{"type": "text", "text": {"content": cut_text(str(content), 2000)}}]
 
 
 def _heading2_block(content: str) -> dict:
@@ -163,7 +165,7 @@ def _table_row_block(cells: list[str]) -> dict:
         "object": "block",
         "type": "table_row",
         "table_row": {
-            "cells": [[{"type": "text", "text": {"content": str(c)[:2000]}}] for c in cells],
+            "cells": [[{"type": "text", "text": {"content": cut_text(str(c), 2000)}}] for c in cells],
         },
     }
 
@@ -198,7 +200,7 @@ def _is_missing(val: object) -> bool:
 def _has_value(val: object) -> bool:
     if not pd.api.types.is_scalar(val):
         return bool(val)
-    return bool(val) and not pd.isna(val)
+    return bool(val) and not _is_missing(val)
 
 
 def _section_blocks(section_name: str, df: pd.DataFrame) -> list[dict]:
@@ -468,7 +470,7 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
         _delete_one(block_ids[0])
         return
 
-    with ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT) as pool:
+    with cancel_on_error(ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT)) as pool:
         futures = [pool.submit(_delete_one, bid) for bid in block_ids]
         for fut in as_completed(futures):
             # Re-raise the first delete failure; remaining futures complete

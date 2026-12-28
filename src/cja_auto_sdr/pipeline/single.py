@@ -23,6 +23,7 @@ def _process_single_dataview_signature() -> inspect.Signature:
     return inspect.signature(generator.process_single_dataview)
 
 
+# cja-rule: allow CJA022 it only forwards to generator.py
 def process_single_dataview(*args: Any, **kwargs: Any) -> ProcessingResult:
     """Delegate to the generator implementation while preserving its call contract."""
     generator = _generator_module()

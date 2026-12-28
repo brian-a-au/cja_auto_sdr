@@ -285,6 +285,7 @@ def read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
     try:
         with open(config_path, encoding="utf-8") as f:
             payload = json.load(f)
+    # cja-rule: allow CJA033 the caller asks for a quiet read, and another reader reports the file
     except (OSError, ValueError):
         return {}
     return filter_credentials(payload) if isinstance(payload, dict) else {}

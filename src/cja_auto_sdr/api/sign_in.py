@@ -102,6 +102,7 @@ def adobe_text(text: str, client_id: str, client_credential: str) -> str:
         text = text.replace(client_credential, HIDDEN_VALUE_DISPLAY)
     if client_id:
         text = text.replace(client_id, mask_client_id(client_id))
+    # cja-rule: allow CJA012 the credentials standard sets this limit for all tools
     return text[:MESSAGE_LIMIT]
 
 

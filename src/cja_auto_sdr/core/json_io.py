@@ -7,10 +7,14 @@ import json
 import math
 import numbers
 import os
+import stat
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 _DIRECTORY_FSYNC_BEST_EFFORT_ERRNOS = {
     errno.EACCES,
@@ -82,6 +86,36 @@ def _fsync_directory(directory: Path) -> None:
             os.close(dir_fd)
 
 
+def dumps_json(
+    value: Any,
+    *,
+    default: Callable[[Any], Any] | None = None,
+    reject_non_finite: bool = False,
+    **options: Any,
+) -> str:
+    """Return ``json.dumps(value, ...)`` as valid JSON: a NaN or an infinite number becomes ``null``.
+
+    ``json.dumps`` writes such a number as ``NaN``, which other JSON readers refuse. The clean copy of *value*
+    is made only when it is needed, so ordinary data costs nothing extra. With *reject_non_finite* such a number
+    raises ``ValueError`` instead, for output that must not hide a missing number.
+    """
+    try:
+        return json.dumps(value, default=default, allow_nan=False, **options)  # noqa: TID251 - this is the helper
+    except ValueError as exc:
+        if reject_non_finite or "Out of range float" not in str(exc):
+            raise
+
+    def finite_default(item: Any) -> Any:
+        assert default is not None  # For type checkers. It is used only when there is a default.
+        return replace_non_finite(default(item))
+
+    return json.dumps(  # noqa: TID251 - this is the helper
+        replace_non_finite(value),
+        default=finite_default if default is not None else None,
+        **options,
+    )
+
+
 def _dumps_json_text(
     payload: Any,
     *,
@@ -91,14 +125,14 @@ def _dumps_json_text(
     default: Callable[[Any], Any] | None,
     trailing_newline: bool,
 ) -> str:
-    """Serialize with ``json.dumps`` before any file is opened or truncated.
+    """Serialize with :func:`dumps_json` before any file is opened or truncated.
 
     ``json.dumps`` uses the C encoder for every call with ``indent=None``, on all
     supported Python versions. With ``indent`` set it uses the C encoder only on
     Python 3.13+; older versions fall back to the pure-Python encoder. Serializing
     first also means a serialization error can never truncate an existing file.
     """
-    text = json.dumps(
+    text = dumps_json(
         payload,
         indent=indent,
         ensure_ascii=ensure_ascii,
@@ -145,6 +179,7 @@ def write_json_atomic(
         try:
             if file_mode is not None and hasattr(os, "fchmod"):
                 os.fchmod(fd, file_mode)
+            # cja-rule: allow CJA002 this is a shared writer
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 fd = -1
                 f.write(text)
@@ -154,7 +189,7 @@ def write_json_atomic(
             if fd != -1:
                 os.close(fd)
 
-        os.replace(tmp_path, target_path)
+        os.replace(tmp_path, target_path)  # noqa: TID251 - this is the helper
         _fsync_directory(target_path.parent)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -218,13 +253,16 @@ def _write_direct_text_compatible(
     newline: str | None = None,
 ) -> None:
     """Write directly to preserve inode-backed overwrite semantics."""
+    # cja-rule: allow CJA002 this is a shared writer
     with open(path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
-        os.fsync(f.fileno())
+        # A device or a pipe, such as /dev/null, has no disk copy, and fsync fails for it.
+        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            os.fsync(f.fileno())
 
     if file_mode is not None:
-        os.chmod(path, file_mode)
+        os.chmod(path, file_mode)  # noqa: TID251 - this is the helper
 
 
 def _write_direct_json_compatible(
@@ -274,6 +312,7 @@ def _stage_json_write(
 
 def _stage_text_write(tmp_path: Path, content: str, *, encoding: str, newline: str | None = None) -> None:
     """Write text content to a staged temp file and fsync it."""
+    # cja-rule: allow CJA002 this is a shared writer
     with open(tmp_path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
@@ -299,8 +338,8 @@ def _write_new_atomic_compatible(
     try:
         stage_write(tmp_path)
         if file_mode is not None:
-            os.chmod(tmp_path, file_mode)
-        os.replace(tmp_path, resolved)
+            os.chmod(tmp_path, file_mode)  # noqa: TID251 - this is the helper
+        os.replace(tmp_path, resolved)  # noqa: TID251 - this is the helper
         _fsync_directory(temp_dir)
     except BaseException:
         _cleanup_tmp_path(tmp_path)
@@ -412,6 +451,14 @@ def write_text_atomic_compatible(
         direct_write=direct_write,
         stage_write=lambda tmp_path: _stage_text_write(tmp_path, content, encoding=encoding, newline=newline),
     )
+
+
+def write_csv_atomic_compatible(frame: pd.DataFrame, path: str | Path) -> Path:
+    """Write one CSV file with the bytes that ``frame.to_csv(path, index=False)`` writes.
+
+    A new file appears only when it is complete, and an existing file keeps its links and its mode.
+    """
+    return write_text_atomic_compatible(path, frame.to_csv(index=False), newline="")
 
 
 # ---------------------------------------------------------------------------

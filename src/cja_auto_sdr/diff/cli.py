@@ -72,6 +72,7 @@ def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, f
 
 def _reject_diff_output_stdout(args: argparse.Namespace) -> None:
     """Exit before any work when ``--diff-output -`` is requested (it would create a file named ``-``)."""
+    # cja-rule: allow CJA032 only '-' is refused; a file may have the name stdout
     if getattr(args, "diff_output", None) == "-":
         _generator_module()._exit_error(
             "--diff-output does not accept '-'; use --format json --output - to write the diff to stdout"

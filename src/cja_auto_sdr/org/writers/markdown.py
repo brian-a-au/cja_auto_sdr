@@ -218,6 +218,7 @@ def write_org_report_markdown(
             lines.append("")
 
     # Similarity Matrix
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         lines.append("## High Overlap Pairs")
         lines.append("")

@@ -3509,7 +3509,7 @@ class TestProcessMetricJsonSerializationFallback:
                 raise TypeError("bad type")
             return original_dumps(*args, **kwargs)
 
-        with patch("cja_auto_sdr.inventory.calculated_metrics.json.dumps", side_effect=patched_dumps):
+        with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=patched_dumps):
             result = cm_builder._process_metric(metric_data)
         assert result is not None
         assert result.definition_json

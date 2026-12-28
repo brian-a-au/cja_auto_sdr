@@ -14,7 +14,6 @@ Also contains the ExcelFormatCache helper class.
 from __future__ import annotations
 
 import html
-import json
 import logging
 import math
 import os
@@ -30,7 +29,7 @@ import pandas as pd
 from cja_auto_sdr.api.quality import DataQualityChecker
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.exceptions import OutputError
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible, write_text_atomic_compatible
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.csv_staging import csv_member_name, publish_csv_bundle
 from cja_auto_sdr.output.excel_staging import staged_excel_writer
@@ -101,9 +100,9 @@ def _display_cell(value: object) -> object:
     if isinstance(value, (list, tuple)):
         if all(_is_scalar_cell(item) for item in value):
             return ", ".join(str(item) for item in value)
-        return json.dumps(list(value), indent=2, default=str)
+        return dumps_json(list(value), indent=2, default=str)
     if isinstance(value, dict):
-        return json.dumps(value, indent=2, default=str)
+        return dumps_json(value, indent=2, default=str)
     return value
 
 
@@ -861,7 +860,7 @@ def write_json_output(
 
 def serialize_typed_json(payload: Mapping[str, Any]) -> str:
     """Serialize a typed SDR payload as strict JSON (NaN and infinity are rejected)."""
-    return json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False)
+    return dumps_json(payload, indent=2, ensure_ascii=False, reject_non_finite=True)
 
 
 def write_typed_json_output(
@@ -1177,13 +1176,14 @@ def escape_markdown(text: Any) -> str:
     try:
         if pd.isna(text):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna returns an array for list-like input; truth-testing it raises.
         pass
     text = str(text)
     # Escape backslashes first so a literal backslash before a pipe cannot
     # swallow the pipe escape, then escape pipes that would break tables
     text = text.replace("\\", "\\\\")
+    # cja-rule: allow CJA011 this is escape_markdown() and its fast copy for tables
     text = text.replace("|", "\\|")
     # Escape backticks
     text = text.replace("`", "\\`")
@@ -1224,6 +1224,7 @@ def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str |
     # pandas `.str` passes, with identical results.
     def _esc(text: str) -> str:
         return (
+            # cja-rule: allow CJA011 this is escape_markdown() and its fast copy for tables
             text.replace("\\", "\\\\")
             .replace("|", "\\|")
             .replace("`", "\\`")

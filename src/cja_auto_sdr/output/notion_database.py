@@ -20,6 +20,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry
 
 if TYPE_CHECKING:
@@ -143,7 +144,7 @@ def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = Fal
 
 
 def _rt(content: str) -> list[dict]:
-    return [{"type": "text", "text": {"content": str(content)[:2000]}}]
+    return [{"type": "text", "text": {"content": cut_text(str(content), 2000)}}]
 
 
 def _title(content: str) -> list[dict]:
@@ -208,7 +209,7 @@ def _iso_date_value(raw: str | None) -> dict | None:
     s = str(raw).strip()
     try:
         return {"start": dt.datetime.fromisoformat(s).isoformat()}
-    except ValueError:
+    except ValueError:  # noqa: S110 - the next pattern is tried below
         pass
     import re
 

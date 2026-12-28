@@ -17,6 +17,7 @@ from cja_auto_sdr.core.credential_notices import (
     note_file_keys,
     warn_if_readable_by_others,
 )
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
 
 __all__ = [
     "_check_output_dir_access",
@@ -81,8 +82,7 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
     print()
 
     try:
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(sample_config, f, indent=2)
+        write_json_atomic_compatible(output_path, sample_config, indent=2, trailing_newline=False)
 
         print(f"✓ Sample configuration file created: {output_path}")
         print()
@@ -98,6 +98,7 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
         print("=" * generator.BANNER_WIDTH)
         return True
     except (PermissionError, OSError) as e:
+        # cja-rule: allow CJA021 the report of this command is on stdout, also in JSON
         print(generator.ConsoleColors.error(f"ERROR: Failed to create sample config: {e!s}"))
         return False
 
@@ -150,7 +151,9 @@ def _look_up(profile: str | None, config_file: str | Path, logger: logging.Logge
 
     for notice in found.notices:
         emit_notice(notice["code"], notice["message"])
-    decider = found.winner or next((entry for entry in found.sources if entry.get("skipped") == "partial"), None)
+    decider = found.winner
+    if decider is None:
+        decider = next((entry for entry in found.sources if entry.get("skipped") == "partial"), None)
     return found, decider
 
 
@@ -181,8 +184,9 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
 
     def _emit_config_status_error(message: str, *, include_help: bool = False) -> bool:
         if output_json:
-            print(json.dumps({"error": message, "valid": False}, indent=2))
+            print(dumps_json({"error": message, "valid": False}, indent=2))
         else:
+            # cja-rule: allow CJA021 the report of this command is on stdout, also in JSON
             print(generator.ConsoleColors.error(f"ERROR: {message}"))
             if include_help:
                 print()
@@ -241,7 +245,7 @@ def show_config_status(config_file: str = "config.json", profile: str | None = N
         }
         if found.problems:
             result["error"] = found.problems[0]["message"]
-        print(json.dumps(result, indent=2))
+        print(dumps_json(result, indent=2))
     else:
         print(f"Source: {config_source}")
         print()

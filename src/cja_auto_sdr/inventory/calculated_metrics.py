@@ -18,7 +18,6 @@ Version: 1.0.0
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +25,7 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     coerce_display_text,
@@ -497,7 +497,7 @@ class CalculatedMetricsInventoryBuilder:
         metric_id = validate_required_id(metric_data, id_field="id", name_field="name", logger=self.logger)
         if not metric_id:
             if stats:
-                stats.record_skip("missing ID", metric_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", metric_data.get("name") or "Unknown")
             return None
 
         metric_name = self._coerce_display_text(metric_data.get("name", "Unknown"), fallback="Unknown")
@@ -579,9 +579,9 @@ class CalculatedMetricsInventoryBuilder:
 
         # Serialize definition to JSON string for full fidelity
         try:
-            definition_json_str = json.dumps(definition, separators=(",", ":"))
+            definition_json_str = dumps_json(definition, separators=(",", ":"))
         except (TypeError, ValueError):
-            definition_json_str = json.dumps(str(definition))
+            definition_json_str = dumps_json(str(definition))
 
         return CalculatedMetricSummary(
             metric_id=metric_id,

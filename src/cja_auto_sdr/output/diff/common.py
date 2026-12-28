@@ -79,7 +79,7 @@ def _display_name(value: object) -> str:
     try:
         if pd.isna(value):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     return str(value)
@@ -92,7 +92,7 @@ def _format_diff_value(val: Any, truncate: bool = True, max_len: int = 30) -> st
     try:
         if pd.isna(val):
             return "(empty)"
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     result = str(val)

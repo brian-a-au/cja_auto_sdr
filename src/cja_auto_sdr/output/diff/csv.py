@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from cja_auto_sdr.core.colors import _format_error_msg
+from cja_auto_sdr.core.json_io import write_csv_atomic_compatible
 from cja_auto_sdr.diff.models import (
     ChangeType,
     ComponentDiff,
@@ -111,7 +112,7 @@ def write_diff_csv_output(
                 },
             )
 
-        pd.DataFrame(summary_rows).to_csv(os.path.join(csv_dir, "summary.csv"), index=False, encoding="utf-8")
+        write_csv_atomic_compatible(pd.DataFrame(summary_rows), os.path.join(csv_dir, "summary.csv"))
         logger.info("  Created: summary.csv")
 
         # Metadata CSV
@@ -139,12 +140,13 @@ def write_diff_csv_output(
                 summary.metadata_policy,
             ],
         }
-        pd.DataFrame(metadata_data).to_csv(os.path.join(csv_dir, "metadata.csv"), index=False, encoding="utf-8")
+        write_csv_atomic_compatible(pd.DataFrame(metadata_data), os.path.join(csv_dir, "metadata.csv"))
         logger.info("  Created: metadata.csv")
 
         if diff_result.coverage is not None:
-            pd.DataFrame(coverage_rows(diff_result.coverage), columns=["Property", "Value"]).to_csv(
-                os.path.join(csv_dir, "coverage.csv"), index=False, encoding="utf-8"
+            write_csv_atomic_compatible(
+                pd.DataFrame(coverage_rows(diff_result.coverage), columns=["Property", "Value"]),
+                os.path.join(csv_dir, "coverage.csv"),
             )
             logger.info("  Created: coverage.csv")
 
@@ -163,9 +165,7 @@ def write_diff_csv_output(
                 for diff in diffs
             ]
 
-            pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS).to_csv(
-                os.path.join(csv_dir, filename), index=False, encoding="utf-8"
-            )
+            write_csv_atomic_compatible(pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS), os.path.join(csv_dir, filename))
             logger.info(f"  Created: {filename}")
 
         write_diff_csv(diff_result.metric_diffs, "metrics_diff.csv")
@@ -189,9 +189,7 @@ def write_diff_csv_output(
                 for diff in diffs
             ]
 
-            pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS).to_csv(
-                os.path.join(csv_dir, filename), index=False, encoding="utf-8"
-            )
+            write_csv_atomic_compatible(pd.DataFrame(rows, columns=_DIFF_ROW_COLUMNS), os.path.join(csv_dir, filename))
             logger.info(f"  Created: {filename}")
 
         # Write inventory diff CSVs if present

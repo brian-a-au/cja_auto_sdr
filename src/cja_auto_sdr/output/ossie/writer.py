@@ -7,14 +7,13 @@ semantic model and ``<base>.ossie.portability.json`` is the portability report.
 from __future__ import annotations
 
 import dataclasses
-import json
 import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from cja_auto_sdr.core.json_io import write_text_atomic_compatible
+from cja_auto_sdr.core.json_io import dumps_json, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.ossie.builder import build_ossie_documents
 
@@ -37,7 +36,7 @@ def serialize_ossie_json(document: Mapping[str, Any]) -> str:
     NaN and Infinity are rejected (``allow_nan=False``), so they can never
     reach a file. A YAML parser reads the result as it is.
     """
-    return json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    return dumps_json(document, sort_keys=True, indent=2, ensure_ascii=False, reject_non_finite=True) + "\n"
 
 
 def _frame_records(frame: Any) -> list[dict[str, Any]] | None:

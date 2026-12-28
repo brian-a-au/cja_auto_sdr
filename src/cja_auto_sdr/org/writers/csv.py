@@ -12,6 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
+from cja_auto_sdr.core.json_io import write_csv_atomic_compatible
 from cja_auto_sdr.org.models import (
     OrgReportResult,
     OrgReportTrending,
@@ -128,8 +129,8 @@ def write_org_report_csv(
         (csv_dir / file_name).unlink(missing_ok=True)
 
     if result.governance_checks:
-        pd.DataFrame(_governance_check_rows(result.governance_checks)).to_csv(
-            csv_dir / "org_report_governance_checks.csv", index=False
+        write_csv_atomic_compatible(
+            pd.DataFrame(_governance_check_rows(result.governance_checks)), csv_dir / "org_report_governance_checks.csv"
         )
 
     # 1. Summary CSV
@@ -169,7 +170,7 @@ def write_org_report_csv(
     ]
     summary_df = pd.DataFrame(summary_data)
     summary_path = csv_dir / "org_report_summary.csv"
-    summary_df.to_csv(summary_path, index=False, encoding="utf-8")
+    write_csv_atomic_compatible(summary_df, summary_path)
 
     # 2. Data Views CSV
     dv_data = [
@@ -187,7 +188,7 @@ def write_org_report_csv(
     ]
     dv_df = pd.DataFrame(dv_data)
     dv_path = csv_dir / "org_report_data_views.csv"
-    dv_df.to_csv(dv_path, index=False, encoding="utf-8")
+    write_csv_atomic_compatible(dv_df, dv_path)
 
     # 3. Components CSV
     dist = result.distribution
@@ -220,7 +221,7 @@ def write_org_report_csv(
     comp_df = pd.DataFrame(comp_data, columns=_COMPONENT_CSV_COLUMNS)
     comp_df = comp_df.sort_values(["Distribution Bucket", "Data View Count"], ascending=[True, False])
     comp_path = csv_dir / "org_report_components.csv"
-    comp_df.to_csv(comp_path, index=False, encoding="utf-8")
+    write_csv_atomic_compatible(comp_df, comp_path)
 
     # 4. Distribution CSV
     dist = result.distribution
@@ -252,9 +253,10 @@ def write_org_report_csv(
     ]
     dist_df = pd.DataFrame(dist_data)
     dist_path = csv_dir / "org_report_distribution.csv"
-    dist_df.to_csv(dist_path, index=False, encoding="utf-8")
+    write_csv_atomic_compatible(dist_df, dist_path)
 
     # 5. Similarity CSV (if computed)
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         effective_overlap_threshold = effective_governance_overlap_threshold(result.parameters.overlap_threshold)
         sim_data = [
@@ -273,7 +275,7 @@ def write_org_report_csv(
         ]
         sim_df = pd.DataFrame(sim_data)
         sim_path = csv_dir / "org_report_similarity.csv"
-        sim_df.to_csv(sim_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(sim_df, sim_path)
 
     # 6. Recommendations CSV (if any)
     if result.recommendations:
@@ -283,18 +285,18 @@ def write_org_report_csv(
         ]
         rec_df = pd.DataFrame(rec_data)
         rec_path = csv_dir / "org_report_recommendations.csv"
-        rec_df.to_csv(rec_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(rec_df, rec_path)
 
     # 7. Trending CSV (if provided)
     if trending is not None and len(trending.snapshots) >= 2:
         trending_df = pd.DataFrame(_trending_snapshot_csv_rows(trending.snapshots))
         trending_path = csv_dir / "org_report_trending.csv"
-        trending_df.to_csv(trending_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(trending_df, trending_path)
 
         if trending.deltas:
             delta_df = pd.DataFrame(_trending_delta_csv_rows(trending.deltas))
             delta_path = csv_dir / "org_report_trending_deltas.csv"
-            delta_df.to_csv(delta_path, index=False, encoding="utf-8")
+            write_csv_atomic_compatible(delta_df, delta_path)
 
         # Drift scores CSV
         if trending.drift_scores:
@@ -308,7 +310,7 @@ def write_org_report_csv(
             ]
             drift_df = pd.DataFrame(drift_data)
             drift_path = csv_dir / "org_report_trending_drift.csv"
-            drift_df.to_csv(drift_path, index=False, encoding="utf-8")
+            write_csv_atomic_compatible(drift_df, drift_path)
 
     logger.info(f"CSV reports written to {csv_dir}")
     return str(csv_dir)
