@@ -263,7 +263,7 @@ def _extract_snapshot_from_json(
     component_index = _mapping_dict(raw_component_index)
     component_ids: set[str] | None = None if state.component_ids is None else set(state.component_ids)
     if component_index and core_ids:
-        for comp_id in core_ids:
+        for comp_id in sorted(core_ids):
             comp_info = component_index.get(comp_id)
             if not isinstance(comp_info, dict):
                 continue
@@ -529,7 +529,7 @@ def compute_drift_scores(snapshots: list[TrendingSnapshot]) -> dict[str, float]:
 
     # Weighted average
     scores: dict[str, float] = {}
-    for dv_id in all_dv_ids:
+    for dv_id in sorted(all_dv_ids):
         score = (
             _WEIGHT_COMPONENT * norm_component.get(dv_id, 0.0)
             + _WEIGHT_CORE_RATIO * norm_core_ratio.get(dv_id, 0.0)

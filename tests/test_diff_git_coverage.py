@@ -653,7 +653,7 @@ class TestGitInitSnapshotRepoOSErrorCatchAll:
             (_make_ok(), None),  # git config user.email
         ]
 
-        with patch("pathlib.Path.write_text", side_effect=OSError("disk full")):
+        with patch("cja_auto_sdr.diff.git.write_text_atomic_compatible", side_effect=OSError("disk full")):
             success, message = git_init_snapshot_repo(tmp_path)
 
         assert success is False

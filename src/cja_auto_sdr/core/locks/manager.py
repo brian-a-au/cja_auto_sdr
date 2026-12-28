@@ -294,8 +294,8 @@ class LockManager:
         try:
             writer(handle, lock_info)
         except (
-            Exception
-        ):  # Intentional: Best-effort tombstone write; backend method resolved via getattr with unknown failure modes
+            Exception  # noqa: BLE001 - Best-effort tombstone write; backend method resolved via getattr with unknown failure modes
+        ):
             # Best effort only; release path remains authoritative.
             return
 

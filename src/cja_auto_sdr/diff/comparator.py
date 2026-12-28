@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar
 import pandas as pd
 
 from cja_auto_sdr.core.api_types import ApiText, api_text
-from cja_auto_sdr.core.json_io import parse_json
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.diff.models import (
     LIMITATION_DEFINITION_MISSING,
     LIMITATION_SHOW_ONLY_GATE_SCOPE,
@@ -260,7 +260,7 @@ class DataViewComparator:
             inventories.append("segments")
 
         limitations = [LIMITATION_THRESHOLD_COMPONENTS_ONLY]
-        if self.show_only:
+        if self.show_only is not None:
             limitations.append(LIMITATION_SHOW_ONLY_GATE_SCOPE)
         if "fieldDefinition" in effective_fields and self._field_definition_missing(source, target, component_types):
             limitations.append(LIMITATION_DEFINITION_MISSING)
@@ -271,7 +271,7 @@ class DataViewComparator:
             component_types=component_types,
             inventories=inventories,
             metadata_policy="included" if self.include_metadata else "reported",
-            show_only=sorted(self.show_only) if self.show_only else None,
+            show_only=sorted(self.show_only) if self.show_only is not None else None,
             limitations=limitations,
         )
 
@@ -471,7 +471,7 @@ class DataViewComparator:
                     if self._masks_references:
                         self._mask_definition_references(definition, inventory_type)
                     # Canonical JSON preserves JSON types (in particular true versus 1).
-                    definitions.append(json.dumps(definition, sort_keys=True, separators=(",", ":")))
+                    definitions.append(dumps_json(definition, sort_keys=True, separators=(",", ":")))
                 if definitions[0] != definitions[1]:
                     changed["definition_json"] = (source_definition, target_definition)
 
@@ -606,7 +606,7 @@ class DataViewComparator:
                 mask_plain_formula(definition, "formula")
 
     def _apply_show_only_filter(self, diffs: list[_DiffT]) -> list[_DiffT]:
-        if not self.show_only:
+        if self.show_only is None:
             return diffs
 
         type_map = {
@@ -627,6 +627,7 @@ class DataViewComparator:
         _component_type: str,
     ) -> list[ComponentDiff]:
         def name_extractor(item: ComponentPayload) -> ApiText:
+            # cja-rule: allow CJA005 the writers show a null name as blank
             return item.get("name", item.get("title", "Unknown"))
 
         def diff_factory(
@@ -686,7 +687,7 @@ class DataViewComparator:
             try:
                 if pd.isna(value):
                     return ""
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
                 # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
                 pass
         if isinstance(value, str):

@@ -320,6 +320,7 @@ def write_org_report_html(
 """
 
     # Similarity Pairs
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         effective_threshold = effective_governance_overlap_threshold(result.parameters.overlap_threshold)
         threshold_note = ""

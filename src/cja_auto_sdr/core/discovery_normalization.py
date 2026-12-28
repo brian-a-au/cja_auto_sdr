@@ -153,6 +153,7 @@ def extract_owner_name_from_record(
     return default
 
 
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
 def extract_tags(tags_data: object) -> list[str]:
     """Extract normalized tag names from API tags payloads."""
     if is_missing_value(tags_data):

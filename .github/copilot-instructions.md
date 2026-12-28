@@ -30,6 +30,7 @@ change with:
 uv run pytest -q
 uv run ruff check src/ tests/ scripts/ examples/
 uv run ruff format --check src/ tests/ scripts/ examples/
+uv run python scripts/check_code_rules.py
 uv run mypy
 uv run mypy --platform win32
 uv lock --check

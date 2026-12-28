@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import tempfile
@@ -16,7 +15,7 @@ from typing import Any, Final
 import pandas as pd
 
 from cja_auto_sdr.core.exceptions import OutputError
-from cja_auto_sdr.core.json_io import parse_json
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 
 CSV_MANIFEST_NAME: Final = "_manifest.json"
 CSV_MANIFEST_VERSION: Final = "1.0"
@@ -67,6 +66,7 @@ def publish_csv_bundle(frames: Mapping[str, pd.DataFrame], csv_dir: str | Path) 
         entries: list[dict[str, str | int]] = []
         for member, (sheet_name, frame) in members.items():
             staged = staging_dir / member
+            # cja-rule: allow CJA002 this is a shared writer, in a staging folder
             frame.to_csv(staged, index=False, encoding="utf-8")
             data = staged.read_bytes()
             entries.append(
@@ -85,12 +85,13 @@ def publish_csv_bundle(frames: Mapping[str, pd.DataFrame], csv_dir: str | Path) 
             "files": entries,
         }
         staged_manifest = staging_dir / CSV_MANIFEST_NAME
-        staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        # cja-rule: allow CJA002 this is a shared writer, in a staging folder
+        staged_manifest.write_text(dumps_json(manifest, indent=2) + "\n", encoding="utf-8")
 
         (target / CSV_MANIFEST_NAME).unlink(missing_ok=True)
         for member in members:
-            os.replace(staging_dir / member, target / member)
-        os.replace(staged_manifest, target / CSV_MANIFEST_NAME)
+            os.replace(staging_dir / member, target / member)  # noqa: TID251 - this is the CSV helper
+        os.replace(staged_manifest, target / CSV_MANIFEST_NAME)  # noqa: TID251 - this is the CSV helper
     finally:
         with suppress(Exception):
             shutil.rmtree(staging_dir, ignore_errors=True)

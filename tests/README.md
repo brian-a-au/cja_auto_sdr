@@ -137,6 +137,8 @@ tests/
 ├── test_generator_trending_coverage.py # Generator trending integration coverage
 ├── test_check_pypi_readme_links.py  # PyPI README link validation tests
 ├── test_dependabot_standard.py     # Dependabot config, workflows and the shared review script
+├── test_check_code_rules.py         # One bad and one good example for each project code rule
+├── test_shared_helpers.py           # The shared helpers that the code rules point to
 ├── test_check_version_sync.py       # Version string sync validation across files
 ├── test_release_notes.py            # CHANGELOG section extraction for release notes
 ├── test_release_workflow.py         # release.yml, codeql.yml, and action pin contracts
@@ -356,6 +358,8 @@ tests/
 | `test_generator_trending_coverage.py` | 19 | Generator trending integration coverage |
 | `test_check_pypi_readme_links.py` | 33 | PyPI README link validation |
 | `test_dependabot_standard.py` | 12 | Dependabot config, workflows and the shared review script |
+| `test_check_code_rules.py` | 55 | One bad and one good example for each project code rule |
+| `test_shared_helpers.py` | 15 | The shared helpers that the code rules point to |
 | `test_check_version_sync.py` | 18 | Version string sync validation across files |
 | `test_release_notes.py` | 10 | CHANGELOG section extraction for release notes |
 | `test_release_workflow.py` | 73 | release.yml, codeql.yml, and action pin contracts |

@@ -6,6 +6,7 @@ from __future__ import annotations
 def escape_markdown_table_cell(value: object) -> str:
     """Escape Markdown table cell content without changing readable text."""
     return (
+        # cja-rule: allow CJA011 this is the shared helper
         str(value)
         .replace("\\", "\\\\")
         .replace("|", "\\|")

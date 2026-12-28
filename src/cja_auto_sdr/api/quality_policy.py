@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from collections.abc import Iterable, Mapping
@@ -14,7 +13,7 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
-from cja_auto_sdr.core.json_io import load_json
+from cja_auto_sdr.core.json_io import dumps_json, load_json, write_csv_atomic_compatible, write_json_atomic_compatible
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -233,7 +232,7 @@ def write_quality_report_output(
 
     if output_to_stdout:
         if report_format == "json":
-            json.dump(issues, sys.stdout, indent=2, ensure_ascii=False)
+            sys.stdout.write(dumps_json(issues, indent=2, ensure_ascii=False))
             print()
         else:
             issues_df.to_csv(sys.stdout, index=False)
@@ -248,9 +247,8 @@ def write_quality_report_output(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     if report_format == "json":
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(issues, f, indent=2, ensure_ascii=False)
+        write_json_atomic_compatible(output_path, issues, indent=2, ensure_ascii=False, trailing_newline=False)
     else:
-        issues_df.to_csv(output_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(issues_df, output_path)
 
     return str(output_path)

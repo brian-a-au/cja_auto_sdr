@@ -66,6 +66,7 @@ def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
     """
     lock_path = _lock_path_for(registry_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    # cja-rule: allow CJA002 the lock file, which has no content
     fd = lock_path.open("a+")
     try:
         try:
@@ -78,7 +79,7 @@ def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
             finally:
                 fcntl.flock(fd.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined, unused-ignore]
             return
-        except ImportError:
+        except ImportError:  # noqa: S110 - Windows has no fcntl and uses msvcrt below
             # fcntl exists only on POSIX. On Windows, use msvcrt below.
             pass
 
@@ -136,6 +137,7 @@ def load_registry(path: Path) -> dict[str, RegistryEntry]:
         return {}
     try:
         return _parse_registry(path.read_text(encoding="utf-8"))
+    # cja-rule: allow CJA033 the docstring says that the result is only for a lookup
     except (OSError, ValueError):  # ValueError covers invalid JSON and invalid UTF-8
         return {}
 
@@ -172,7 +174,7 @@ def _move_damaged_registry_aside(path: Path) -> Path:
     while os.path.lexists(backup):
         number += 1
         backup = base.with_name(f"{base.name}.{number}")
-    os.rename(source, backup)
+    os.rename(source, backup)  # noqa: TID251 - moves a damaged file aside, writes nothing
     return backup
 
 

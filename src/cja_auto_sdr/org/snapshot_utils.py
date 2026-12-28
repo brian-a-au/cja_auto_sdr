@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Literal, NewType, TypeAlias, TypeGuard
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.org.identifiers import normalize_org_report_data_view_id
 from cja_auto_sdr.org.models import OrgReportComparisonInput
 
@@ -831,7 +832,7 @@ def canonical_org_report_snapshot_payload(report_data: Mapping[str, object]) -> 
 
 def org_report_snapshot_content_hash(report_data: Mapping[str, object]) -> str:
     """Return a deterministic content hash for an org-report snapshot payload."""
-    serialized = json.dumps(
+    serialized = dumps_json(
         canonical_org_report_snapshot_payload(report_data),
         sort_keys=True,
         separators=(",", ":"),

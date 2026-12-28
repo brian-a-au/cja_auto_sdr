@@ -56,12 +56,12 @@ class SnapshotManager:
                     with open(tz_key, "rb") as tz_file:
                         return ZoneInfo.from_file(tz_file)
                 return ZoneInfo(tz_key)
-            except (ZoneInfoNotFoundError, ValueError, OSError, struct.error):
+            except (ZoneInfoNotFoundError, ValueError, OSError, struct.error):  # noqa: S110 - try the next time zone source
                 pass
 
         try:
             return ZoneInfo("localtime")
-        except ZoneInfoNotFoundError:
+        except ZoneInfoNotFoundError:  # noqa: S110 - try the next time zone source
             pass
 
         for localtime_path in ("/etc/localtime", "/var/db/timezone/zoneinfo/localtime"):
@@ -70,9 +70,10 @@ class SnapshotManager:
             try:
                 with open(localtime_path, "rb") as tz_file:
                     return ZoneInfo.from_file(tz_file)
-            except (OSError, ValueError, struct.error):
+            except (OSError, ValueError, struct.error):  # noqa: S112 - try the next time zone source
                 continue
 
+        # cja-rule: allow CJA026 the last resort when no time zone name is found
         return datetime.now().astimezone().tzinfo or UTC
 
     def _parse_snapshot_created_at(self, created_at: str | None) -> datetime | None:
@@ -134,6 +135,7 @@ class SnapshotManager:
         self.logger.info(f"Creating snapshot for data view: {data_view_id}")
 
         try:
+            # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and the code below reads the error answer
             raw_dv_info = cja.getDataView(data_view_id)
         except Exception as exc:
             raise _annotate_snapshot_failure(
@@ -168,9 +170,13 @@ class SnapshotManager:
         dv_info = lookup_assessment.payload or {}
         # Store the name exactly as returned so snapshots from earlier releases compare equal;
         # writers blank a null name for display.
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_name = dv_info.get("name", "Unknown")
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_owner: OwnerPayload | ApiText = dv_info.get("owner", "")
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         owner_name = dv_owner.get("name", "") if isinstance(dv_owner, dict) else str(dv_owner)
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_description = dv_info.get("description", "")
 
         self.logger.info("Fetching metrics...")
@@ -316,9 +322,13 @@ class SnapshotManager:
             if filename.endswith(".json"):
                 filepath = os.path.join(directory, filename)
                 try:
-                    data = DataViewSnapshot.validate_payload(load_json_cached(filepath))
+                    payload = load_json_cached(filepath)
+                except (OSError, ValueError):  # noqa: S112 - other JSON files in the folder are not snapshots
+                    continue
+                try:
+                    data = DataViewSnapshot.validate_payload(payload)
                     self._parse_snapshot_created_at(data.get("created_at"))
-                except (OSError, ValueError):
+                except ValueError:  # noqa: S112 - other JSON files in the folder are not snapshots
                     continue
                 snapshots.append(
                     {
@@ -415,6 +425,7 @@ class SnapshotManager:
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         if isinstance(data_view_name, str) and data_view_name:
             safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data_view_name)
+            # cja-rule: allow CJA012 a file name, and the ID after it makes it unique
             safe_name = safe_name[:50]
             return f"{safe_name}_{data_view_id}_{timestamp}.json"
         return f"{data_view_id}_{timestamp}.json"

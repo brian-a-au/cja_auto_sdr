@@ -125,7 +125,7 @@ try:
     import argcomplete
 
     _ARGCOMPLETE_AVAILABLE = True  # pragma: no cover
-except ImportError:
+except ImportError:  # noqa: S110 - argcomplete is optional
     pass  # argcomplete not installed
 
 

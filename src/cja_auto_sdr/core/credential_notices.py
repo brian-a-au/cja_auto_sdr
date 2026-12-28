@@ -16,7 +16,6 @@ record instead, so a script can read every line of stderr as JSON.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import sys
@@ -26,7 +25,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 
 from cja_auto_sdr.core.constants import CREDENTIAL_FIELDS, ENV_VAR_MAPPING, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
-from cja_auto_sdr.core.json_io import parse_json
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
@@ -97,6 +96,7 @@ def mask_client_id(client_id: object) -> str:
     text = client_id if isinstance(client_id, str) else ""
     if len(text) <= _CLIENT_ID_VISIBLE_CHARS * 2:
         return HIDDEN_VALUE_DISPLAY
+    # cja-rule: allow CJA012 this is the mask of the client ID
     return f"{text[:_CLIENT_ID_VISIBLE_CHARS]}{HIDDEN_VALUE_DISPLAY}{text[-_CLIENT_ID_VISIBLE_CHARS:]}"
 
 
@@ -123,12 +123,15 @@ def _command_line_asks_for_json_logs() -> bool:
     chosen = os.environ.get("LOG_FORMAT", "")
     agent_mode = False
     for index, word in enumerate(words):
+        # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
         if word == "--agent-mode":
             agent_mode = True
+        # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
         elif word == "--log-format" and index + 1 < len(words):
             chosen = words[index + 1]
         elif word.startswith("--log-format="):
             chosen = word.split("=", 1)[1]
+    # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
     explicit = any(word == "--log-format" or word.startswith("--log-format=") for word in words)
     if agent_mode and not explicit:
         return True
@@ -270,7 +273,7 @@ def emit_error(code: str, message: str, *, missing: list[str] | None = None) -> 
 
 def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> None:
     """Say whether ``--profile`` and ``--config-file`` were given in this run."""
-    os.environ[LOOKUP_FLAGS_VARIABLE] = json.dumps(
+    os.environ[LOOKUP_FLAGS_VARIABLE] = dumps_json(
         {"profile_from_flag": bool(profile_from_flag), "config_file_given": bool(config_file_given)}
     )
 
@@ -363,12 +366,13 @@ def make_private_dirs(path: Path) -> None:
             if _file_modes_apply():
                 part.mkdir(mode=_PRIVATE_DIR_MODE)
             else:
+                # cja-rule: allow CJA035 this is the Windows branch of make_private_dirs()
                 part.mkdir()
-        except FileExistsError:
+        except FileExistsError:  # noqa: S112 - the folder exists, which is the goal
             continue
         if _file_modes_apply():
             # The mode given to mkdir is cut by the umask, so set the exact mode too.
-            os.chmod(part, _PRIVATE_DIR_MODE)
+            os.chmod(part, _PRIVATE_DIR_MODE)  # noqa: TID251 - mkdir gave the mode, and the umask can cut it
     if not os.path.isdir(path):
         raise FileExistsError(f"{path} exists and is not a folder")
 

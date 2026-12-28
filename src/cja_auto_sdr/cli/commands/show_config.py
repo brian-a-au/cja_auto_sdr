@@ -10,7 +10,6 @@ The JSON output has the config check shape of the standard, version 1.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,6 +24,7 @@ from cja_auto_sdr.core.credential_notices import (
     variable_names,
 )
 from cja_auto_sdr.core.credentials import Lookup, lookup_credential
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.version import __version__
 
 if TYPE_CHECKING:
@@ -160,7 +160,7 @@ def show_config(
         logger=stderr_debug_logger(f"{__name__}.debug") if debug_lines else None,
     )
     if output_json:
-        print(json.dumps(report, indent=2))
+        print(dumps_json(report, indent=2))
     else:
         print(render_config_check(report))
     return bool(report["ok"])

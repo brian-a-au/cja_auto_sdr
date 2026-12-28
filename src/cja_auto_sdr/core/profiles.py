@@ -57,7 +57,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_error_summary,
     api_connection_hint,
 )
-from cja_auto_sdr.core.json_io import load_json, write_json_atomic
+from cja_auto_sdr.core.json_io import dumps_json, load_json, write_json_atomic
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.core.version import __version__
@@ -155,6 +155,7 @@ def suggest_profile_name(name: str, profiles_dir: Path) -> str:
     """
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
     stem = re.sub(r"^[^A-Za-z0-9]+", "", stem)
+    # cja-rule: allow CJA012 a profile name, which has no place for a mark
     stem = re.sub(r"-+\Z", "", stem[:_PROFILE_NAME_MAX]) or "profile"
     candidate, number = stem, 1
     while os.path.lexists(profiles_dir / candidate):
@@ -212,9 +213,7 @@ def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
             note_file_keys(config, config_file, logging.getLogger(__name__))
             return filter_credentials(config)
         return None
-    except OSError:
-        return None
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return None
 
 
@@ -500,7 +499,7 @@ def list_profiles(output_format: str = "table") -> bool:
 
     if not os.path.exists(profiles_dir):
         if output_format == "json":
-            print(json.dumps({"profiles": [], "count": 0}, indent=2))
+            print(dumps_json({"profiles": [], "count": 0}, indent=2))
         else:
             print()
             print("No profiles directory found.")
@@ -552,7 +551,7 @@ def list_profiles(output_format: str = "table") -> bool:
             )
 
     if output_format == "json":
-        print(json.dumps({"profiles": profiles, "count": len(profiles), "active": active_profile}, indent=2))
+        print(dumps_json({"profiles": profiles, "count": len(profiles), "active": active_profile}, indent=2))
         return True
 
     print()
@@ -589,6 +588,20 @@ def list_profiles(output_format: str = "table") -> bool:
     print("  export CJA_PROFILE=<name>")
     print()
     return True
+
+
+def read_secret(prompt: str) -> str:
+    """Read a secret from the terminal, and raise ``getpass.GetPassWarning`` when it would be shown.
+
+    Without a terminal, ``getpass`` only warns and then shows the typed text. Here the warning is an error,
+    so nothing is read.
+    """
+    import getpass
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass(prompt)  # noqa: TID251 - this is the helper
 
 
 def add_profile_interactive(profile_name: str) -> bool:
@@ -641,7 +654,7 @@ def add_profile_interactive(profile_name: str) -> bool:
         import getpass
 
         try:
-            secret = getpass.getpass("Client Secret: ").strip()
+            secret = read_secret("Client Secret: ").strip()
         except getpass.GetPassWarning:
             print(
                 ConsoleColors.error(
@@ -858,6 +871,7 @@ def mask_sensitive_value(value: str, show_chars: int = 4) -> str:
     if len(value) <= show_chars * 2:
         return "*" * len(value)
 
+    # cja-rule: allow CJA012 this is a mask
     return f"{value[:show_chars]}{'*' * (len(value) - show_chars * 2)}{value[-show_chars:]}"
 
 
@@ -1098,6 +1112,7 @@ def _product_access_failure(
         return "product_check_failed", _product_check_failed_message(None)
     summary = api_connection_error_summary(exc) or str(exc) or type(exc).__name__
     summary = _without_credential_values(summary, credentials or {})
+    # cja-rule: allow CJA012 the credentials standard sets this limit for all tools
     return "unreachable", f"The Customer Journey Analytics call failed: {summary[:MESSAGE_LIMIT]}"
 
 
@@ -1154,7 +1169,7 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
     def finish(passed: bool) -> bool:
         result["ok"] = passed
         if as_json:
-            print(json.dumps(result, indent=2))
+            print(dumps_json(result, indent=2))
         return passed
 
     say()

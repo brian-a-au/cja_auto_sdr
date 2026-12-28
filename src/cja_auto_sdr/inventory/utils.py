@@ -62,14 +62,14 @@ def format_iso_date(iso_date: object) -> str:
 # ==================== OWNER/TAGS EXTRACTION ====================
 
 
-def extract_owner(owner_data: object) -> tuple[str | None, str]:
+def extract_owner(owner_data: object) -> tuple[str, str]:
     """Extract owner name and ID from CJA API owner field.
 
     Args:
         owner_data: Owner field from API response (dict, str, or None)
 
     Returns:
-        Tuple of (owner_name, owner_id). The name is None when the API sends a null name.
+        Tuple of (owner_name, owner_id)
     """
     if isinstance(owner_data, dict):
         owner_id: Any = ""  # a number stays a number
@@ -79,13 +79,13 @@ def extract_owner(owner_data: object) -> tuple[str | None, str]:
             if candidate is not None and candidate != "":
                 owner_id = candidate
                 break
-        name = owner_data.get("name", "")
-        return (None if name is None else api_text(name), owner_id)
+        return (api_text(owner_data.get("name")), owner_id)
     if owner_data:
         return (str(owner_data), "")
     return ("", "")
 
 
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
 def extract_tags(tags_data: object) -> list[str]:
     """Extract tag names from CJA API tags field.
 
@@ -179,7 +179,7 @@ def extract_short_name(full_id: object, separator: str = "/") -> str:
                 return ""
         elif hasattr(is_na, "all") and bool(is_na.all()):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
@@ -216,7 +216,7 @@ def coerce_scalar_text(value: object) -> str:
         is_na = pd.isna(value)
         if isinstance(is_na, bool) and is_na:
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
@@ -227,7 +227,7 @@ def coerce_scalar_text(value: object) -> str:
             if iso_value is None:
                 return ""
             return str(iso_value).strip()
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # noqa: S110 - the value is turned into text below
             pass
 
     if pd.api.types.is_scalar(value):
