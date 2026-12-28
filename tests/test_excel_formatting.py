@@ -533,7 +533,7 @@ class TestApplyExcelFormattingErrorHandling:
         mock_writer.book.add_format = Mock(side_effect=Exception("Format error"))
         mock_writer.sheets = {}
 
-        with pytest.raises(Exception):
+        with pytest.raises(Exception, match="Format error"):
             apply_excel_formatting(mock_writer, sample_metrics_df, "Metrics", mock_logger)
 
         mock_logger.error.assert_called()

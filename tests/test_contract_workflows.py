@@ -284,3 +284,13 @@ def test_check_all_lists_its_checks():
         [sys.executable, str(ROOT / "scripts" / "check_all.py"), "--list"], capture_output=True, text=True, check=True
     ).stdout
     assert [line.split()[0] for line in listed.splitlines()] == list(check_all.CHECKS)
+
+
+def test_the_unit_job_reports_a_missing_encoding_and_mixes_the_order():
+    """Without the variable, the EncodingWarning filter of pytest.ini has nothing to report."""
+    text = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "PYTHONWARNDEFAULTENCODING" in _blocks(text.splitlines(), 0)["env"][-1]
+    unit = "\n".join(_jobs("tests.yml")["test-unit"])
+    assert "--order-seed random" in unit
+    assert "> config.json" in unit
+    assert "> .env" in unit

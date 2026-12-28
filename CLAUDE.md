@@ -185,7 +185,7 @@ Fast-path flags (no heavy imports): `--version`/`-V`, `--help`/`-h`, `--exit-cod
 uv run python scripts/check_all.py      # Every static CI check, in parallel (--fix repairs what it can)
 uv run pytest tests/                    # Full test suite
 uv run pytest tests/ -x -q              # Quick fail-fast run
-uv run ruff check src/ tests/ scripts/ examples/           # Lint (41 active rule sets), same paths as CI
+uv run ruff check src/ tests/ scripts/ examples/           # Lint, same paths as CI
 uv run ruff format --check src/ tests/ scripts/ examples/  # Format check (drop --check to rewrite files)
 uv run mypy                             # Type check of src/, zero errors, no baseline file
 uv run mypy --platform win32            # The same check for the Windows code paths
@@ -337,7 +337,7 @@ The guides cover: quickstart, CLI reference, quick reference, configuration, ins
 
 ## Ruff Configuration
 
-- **41 active rule sets** including: pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, bandit (security), pytest-style, pandas-vet, numpy, perflint, and more
+- **Active rule sets** include: pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, bandit (security), pytest-style, pandas-vet, numpy, perflint, and more
 - **Line length:** 120
 - **Key ignores:** E501 (formatter handles), S101 (assert ok), PT011/PT012 (pytest flexibility), COM812 (formatter conflict)
 - **Per-file ignores:** Extensive — see `pyproject.toml [tool.ruff.lint.per-file-ignores]`

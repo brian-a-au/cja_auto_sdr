@@ -139,6 +139,7 @@ select = [
     "TID",  # tidy imports
     "A",    # flake8-builtins
     "PLE",  # pylint errors
+    "PGH",  # pygrep-hooks (a mock assertion that is not called, a blanket type: ignore or noqa)
     "RSE",  # unnecessary parens on raise
     "PLW",  # pylint warnings
     "T",    # flake8-print (catch stray print statements)
@@ -200,7 +201,7 @@ ignore = [
 "src/cja_auto_sdr/output/diff/grouped.py" = ["RUF001"]  # intentional Unicode arrow (→) in output
 "src/cja_auto_sdr/output/diff/pr_comment.py" = ["RUF001", "RUF003", "PERF401"]  # intentional Unicode emoji (➕➖✏️); PERF401: append-in-slice-loop pattern preserved from generator.py
 "src/cja_auto_sdr/output/sdr/__init__.py" = ["ERA001", "RUF001", "RUF003"]  # ERA001: section header comments; RUF001/3: intentional Unicode symbols
-"tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
+"tests/**" = ["B007", "B009", "B023", "B026", "B905", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
 "tests/contract_site/**" = ["INP001"]  # a folder for PYTHONPATH that holds one sitecustomize module, not a package
 "tests/test_notion_writer.py" = ["RUF001", "RUF003"]  # intentional Unicode emoji (ℹ ⚠ 🔴) in severity-icon assertions
 "scripts/orchestrator.py" = ["T201"]  # intentional CLI output in standalone script
