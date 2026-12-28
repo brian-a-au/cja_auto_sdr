@@ -1,0 +1,551 @@
+"""Tools of the contract tests for the command line.
+
+Everything here comes from the real parser: ``PARSER`` is what ``parse_arguments()``
+builds, ``sample()`` gives a working value for any option, ``validate()`` runs a command
+line up to the point where the command would start, and ``Lab`` runs it to the end and
+returns the outcome as a set of facts that two runs can be compared by.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import copy
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import zipfile
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from cja_auto_sdr import generator
+from cja_auto_sdr.cli import option_scope
+from cja_auto_sdr.cli.commands import watch
+from cja_auto_sdr.cli.option_scope import OPTION_COMMANDS, OPTION_NEEDS, active_command
+from cja_auto_sdr.cli.parser import parse_arguments
+from cja_auto_sdr.output import notion_org_publisher
+from cja_auto_sdr.output.notion_database import DATABASE_SCHEMA
+from cja_auto_sdr.output.writers import notion
+from tests.contract_harness import (
+    CREDENTIALS,
+    DV_ID,
+    DV_ID_2,
+    MODES,
+    CliResult,
+    FakeOrg,
+    Mode,
+    Workspace,
+    component,
+    healthy_org,
+    run_cli,
+)
+from tests.logging_isolation import LoggerState, LoggingState, restore_logging_state
+
+_DEFAULTS_FROM_ENVIRONMENT = re.compile(r"^(CJA_|LOG_|NOTION_|RETRY_|MAX_RETRIES$|OUTPUT_DIR$)")
+
+with patch.dict(os.environ):
+    for _name in [name for name in os.environ if _DEFAULTS_FROM_ENVIRONMENT.match(name)]:
+        del os.environ[_name]
+    PARSER: argparse.ArgumentParser = parse_arguments([], return_parser=True, enable_autocomplete=False)
+
+ACTIONS: dict[str, argparse.Action] = {action.dest: action for action in PARSER._actions}
+"""Every option and argument of the CLI by its dest."""
+
+# ---------------------------------------------------------------------------
+# A working value for every option
+# ---------------------------------------------------------------------------
+
+SAMPLE_VALUES: dict[str, tuple[str, ...]] = {
+    "data_views": (DV_ID_2,),
+    "circuit_timeout": ("7",),
+    "compare_snapshots": ("{snapshot}", "{snapshot_2}"),
+    "config_file": ("other_config.json",),
+    "diff_labels": ("Left", "Right"),
+    "discovery_sort": ("-name",),
+    "explain_exit_code": ("1",),
+    "git_dir": ("other_git",),
+    "git_message": ("my message",),
+    "ignore_fields": ("description,name,title",),
+    "inspect_org_report_snapshot": ("{org_snapshot}",),
+    "keep_since": ("1d",),
+    "max_retries": ("1",),
+    "notion_database_id": ("0" * 32,),
+    "notion_database_title": ("My title",),
+    "org_cache_max_age": ("0",),
+    "org_compare_report": ("{org_snapshot}",),
+    "org_duplicate_threshold": ("0",),
+    "org_exclude": ("Two|orders|page|Two",),
+    "org_filter": ("Two|orders|page|spring",),
+    "org_limit": ("1",),
+    "org_report_keep_since": ("1d",),
+    "org_report_snapshot_org": ("OTHER@AdobeOrg",),
+    "org_similarity_max_dvs": ("1",),
+    "org_sample_size": ("1",),
+    "output_dir": ("other_dir",),
+    "profile": ("contract",),
+    "profile_add": ("added",),
+    "profile_import": ("imported", "config.json"),
+    "profile_show": ("contract",),
+    "profile_test": ("contract",),
+    "push_to_notion": ("{sdr_json}",),
+    "quality_policy": ("policy.json",),
+    "retry_max_delay": ("60",),
+    "show_only": ("added",),
+    "trending_window": ("2",),
+    "snapshot_dir": ("{snapshot_dir}",),
+    "diff_snapshot": ("{snapshot}",),
+    "warn_threshold": ("0",),
+    "watch_data_views": (DV_ID,),
+    "watch_interval": ("2h",),
+    "workers": ("2",),
+}
+"""Values for options where a value made from the metavar and the type would do nothing."""
+
+_SAMPLE_BY_METAVAR = {"DATA_VIEW_ID_OR_NAME": DV_ID, "FILE": "option_file.out", "PATH": "option_path.json"}
+
+
+def sample(action: argparse.Action, choice: str | None = None) -> list[str]:
+    """Return the tokens that give *action* a valid value that is not its default."""
+    flag = [option_flag(action)] if action.option_strings else []
+    if choice is not None:
+        return [*flag, choice]
+    if action.nargs == 0:
+        return flag
+    if action.dest in SAMPLE_VALUES:
+        values = SAMPLE_VALUES[action.dest]
+        # argparse takes a separate value that starts with a dash for an option.
+        return [f"{flag[0]}={values[0]}"] if values[0].startswith("-") else [*flag, *values]
+    if action.choices:
+        return [*flag, next(str(item) for item in action.choices if item != action.default)]
+    if action.metavar in _SAMPLE_BY_METAVAR:
+        return [*flag, _SAMPLE_BY_METAVAR[action.metavar]]
+    if is_number(action):
+        # A small number is above every default of 0 and below every other default.
+        return [*flag, "0.1" if isinstance(action.type("1"), float) else "2" if action.default == 1 else "1"]
+    raise AssertionError(
+        f"There is no sample value for {flag or action.dest}. The contract tests run every option once, and they "
+        f"cannot guess a value for the metavar {action.metavar!r}. Add '{action.dest}' to SAMPLE_VALUES in {__file__}."
+    )
+
+
+def is_number(action: argparse.Action) -> bool:
+    """Return True when the type of *action* makes a number from text."""
+    if action.type is None or action.nargs == 0 or action.choices:
+        return False
+    for text in ("1", "0"):
+        with contextlib.suppress(Exception):
+            return isinstance(action.type(text), (int, float))
+    return False
+
+
+def option_flag(action: argparse.Action) -> str:
+    """Return the first long name of the option, or its only name."""
+    return next((name for name in action.option_strings if name.startswith("--")), action.dest)
+
+
+def names_option(text: str, action: argparse.Action) -> bool:
+    """Return True when *text* names the option by one of its names, or a data view argument."""
+    if not action.option_strings:
+        return "data view" in text.lower()
+    return any(re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) for name in action.option_strings)
+
+
+# ---------------------------------------------------------------------------
+# Validation only
+# ---------------------------------------------------------------------------
+
+
+class _CommandStarts(BaseException):
+    """Raised at the point where the validation is done and the command would run."""
+
+
+@dataclass
+class Verdict:
+    """What the validation layer says about a command line."""
+
+    argv: tuple[str, ...]
+    exit_code: int | None
+    """The exit code of a rejection, or ``None`` when the command would run."""
+    stderr: str
+    run_mode: str | None = None
+
+    @property
+    def rejected(self) -> bool:
+        return self.exit_code not in (None, 0)
+
+    def describe(self) -> str:
+        return f"$ cja_auto_sdr {' '.join(self.argv)}\nexit {self.exit_code}\n{self.stderr[-1500:]}"
+
+
+def validate(argv: Iterable[str]) -> Verdict:
+    """Parse and validate one command line with the real ``main()``. The command does not run."""
+    arguments = tuple(argv)
+    seen: dict[str, Any] = {}
+    real = generator._warn_ineffective_options
+
+    def _stop(args: argparse.Namespace, mode: Any) -> None:
+        real(args, mode)
+        seen["mode"] = mode.value
+        raise _CommandStarts
+
+    out, err = io.StringIO(), io.StringIO()
+    environment = {name: value for name, value in os.environ.items() if not _DEFAULTS_FROM_ENVIRONMENT.match(name)}
+    code: int | None = None
+    with (
+        patch.dict(os.environ, {**environment, "NO_COLOR": "1", "CJA_NO_DOTENV": "1"}, clear=True),
+        patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
+        patch.object(generator, "_warn_ineffective_options", _stop),
+        # Some commands print their own warning later, after the point where this stops.
+        patch.object(option_scope, "OWN_WARNINGS", {}),
+        # The policy file of an example does not exist.
+        patch.object(generator, "_load_quality_policy_if_configured"),
+        contextlib.redirect_stdout(out),
+        contextlib.redirect_stderr(err),
+    ):
+        try:
+            generator.main()
+        except _CommandStarts:
+            pass
+        except SystemExit as exit_:
+            code = exit_.code if isinstance(exit_.code, int) else int(exit_.code is not None)
+    return Verdict(arguments, code, err.getvalue(), seen.get("mode"))
+
+
+# ---------------------------------------------------------------------------
+# Whole runs that can be compared
+# ---------------------------------------------------------------------------
+
+_NOISE = [
+    (re.compile(pattern), replacement)
+    for pattern, replacement in (
+        (r"\x1b\[[0-9;]*[A-Za-z]", ""),
+        (r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?([.,]\d+)?(\+\d\d:\d\d|Z)?( [A-Z]{2,4}\b)?", "<time>"),
+        (r"\b\d\d:\d\d:\d\d\b", "<time>"),
+        (r"\d{8}_\d{6}(_\d+)?", "<stamp>"),
+        (r"\d+(\.\d+)? ?(s|ms|seconds?|minutes?)\b", "<duration>"),
+        (r'"[a-z_]*(duration|seconds|elapsed|time)[a-z_]*": -?[\d.e-]+', "<duration>"),
+        (r"\( *\d+\.\d+%\)", "<percent>"),
+        (r"\d+(\.\d+)? [a-z ]+(/| per )(second|s|sec|minute)\b", "<rate>"),
+        (r"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "<uuid>"),
+        (r'\b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b|\b[0-9a-f]{7,8}\b|"batch_id": "\w+"', "<hash>"),
+        (r'pid[=: ]+\d+|"(pid|process|thread)(_?[a-z]+)?": ("[^"]*"|\d+)', "<process>"),
+        (r"\d+(\.\d+)? (B|KB|MB)\b", "<size>"),
+    )
+]
+
+
+def _clean(text: str, folder: Path) -> str:
+    text = text.replace(str(folder), "<folder>")
+    for pattern, replacement in _NOISE:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _lines(text: str, folder: Path) -> set[str]:
+    # A progress bar redraws itself, so its text depends on the speed of the machine.
+    parts = re.split(r"[\r\n]+", _clean(text, folder))
+    return {part.strip() for part in parts if part.strip() and "it/s" not in part and "%|" not in part}
+
+
+def _file_text(path: Path) -> str:
+    data = path.read_bytes()
+    if data[:2] != b"PK":
+        return data.decode("utf-8", "replace")
+    with zipfile.ZipFile(io.BytesIO(data)) as book:
+        return "\n".join(
+            book.read(name).decode("utf-8", "replace") for name in book.namelist() if "docProps" not in name
+        )
+
+
+@dataclass
+class Outcome:
+    """The facts of one run: exit code, lines of both streams, requests, and the content of every file."""
+
+    result: CliResult
+    facts: frozenset[tuple[str, ...]]
+    reads: frozenset[str] = field(default=frozenset())
+    """The options that the code of the command read, without the checks before it."""
+
+
+class _RecordingNamespace(argparse.Namespace):
+    """Notes which attributes the command reads."""
+
+    def __getattribute__(self, name: str) -> Any:
+        if not name.startswith("_") and sys._getframe(1).f_code.co_name not in {"_main_impl", "_stderr_errors_as_json"}:
+            _reads.add(name)
+        return super().__getattribute__(name)
+
+
+_reads: set[str] = set()
+
+
+def _record_reads() -> Any:
+    real = generator._warn_ineffective_options
+
+    def _warn(args: argparse.Namespace, mode: Any) -> None:
+        real(args, mode)
+        _reads.clear()
+        args.__class__ = _RecordingNamespace
+
+    return patch.object(generator, "_warn_ineffective_options", _warn)
+
+
+class FakeNotion:
+    """Stands for the client of the notion-client package, and prints every call to Notion."""
+
+    def __init__(self, path: str = "notion") -> None:
+        self._path = path
+
+    def __getattr__(self, name: str) -> FakeNotion:
+        return FakeNotion(f"{self._path}.{name}")
+
+    def __call__(self, **arguments: Any) -> dict[str, Any]:
+        print(f"{self._path} {json.dumps(arguments, sort_keys=True, default=str)}")
+        listing = self._path.endswith((".list", ".query"))
+        fields = {name: {"type": next(iter(entry), None)} for name, entry in DATABASE_SCHEMA.items()}
+        return {
+            "id": f"{len(arguments)}" * 32,
+            "url": "https://notion.example/page",
+            "results": [] if listing else None,
+            "data_sources": [{"id": "d" * 32}],
+            "properties": fields,
+        }
+
+
+def _notion(module: Any) -> Any:
+    return patch.object(module, "_require_notion_client", lambda: lambda *_args, **_options: FakeNotion())
+
+
+def _open_nothing() -> Any:
+    def _open(path: Any) -> bool:
+        print(f"opened {path}")
+        return True
+
+    return patch.object(generator, "open_file_in_default_app", _open)
+
+
+def _one_watch_cycle() -> Any:
+    watch._stop_requested.clear()
+
+    def _sleep(seconds: int) -> None:
+        print(f"next cycle in {seconds} units", file=sys.stderr)
+        watch._stop_requested.set()
+
+    return patch.object(watch, "_sleep_with_stop", _sleep)
+
+
+def lab_org(*, earlier: bool = False) -> FakeOrg:
+    """The healthy organization, changed so that every option has work.
+
+    Both data views have quality issues in the metrics and in the dimensions, and the same
+    components, so they are a pair with high similarity. In three metrics a field differs
+    between the two data views, and between the state now and the *earlier* state, which the
+    snapshots hold. The dimensions never differ.
+    """
+    org = healthy_org()
+    org.metrics[DV_ID].append(component("metrics", "orders_copy", "Orders", description=""))
+    org.dimensions[DV_ID].append(component("dimensions", "page_copy", "Page", description=""))
+    org.metrics[DV_ID_2] = copy.deepcopy(org.metrics[DV_ID])
+    org.dimensions[DV_ID_2] = copy.deepcopy(org.dimensions[DV_ID])
+    org.connections.append({**org.connections[0], "id": "dg_connection_two", "name": "Connection Two"})
+    if not earlier:
+        orders, revenue, visits, _ = org.metrics[DV_ID]
+        orders["description"] = "A new description"
+        revenue["description"] = "Another new description"
+        visits["hidden"] = True
+        org.data_views[0]["description"] = "A new description of the data view"
+    return org
+
+
+_FRESH_LOGGING = LoggingState(loggers={None: LoggerState((), logging.WARNING, True, False)}, disable_level=0)
+
+
+class Lab:
+    """Runs command lines, each one in the same fresh workspace."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.folder = tmp_path.resolve()
+        self.workspace = Workspace.create(self.folder / "live")
+        root, home = self.workspace.root, self.workspace.home
+        inputs = root / "inputs"
+        inputs.mkdir(exist_ok=True)
+        inventory = ("--include-segments", "--include-calculated", "--quiet")
+        for name, org in (("first.json", lab_org(earlier=True)), ("second.json", lab_org())):
+            self._start((DV_ID, "--snapshot", str(inputs / name), *inventory), org=org)
+        for name in ("snapshot", "snapshot_2", "snapshot_dir", "sdr_json", "org_snapshot"):
+            getattr(self.workspace, f"make_{name}")()
+        # Old snapshots in the default folder, so that --keep-last and --keep-since have work.
+        shutil.copytree(inputs / "snapshots", root / "snapshots")
+        (root / "policy.json").write_text(json.dumps({"max_issues": 1}), encoding="utf-8")
+        for path, letter in ((root / "other_config.json", "F"), (home / ".cja/orgs/contract/config.json", "E")):
+            path.write_text(json.dumps({**CREDENTIALS, "org_id": letter * 24 + "@AdobeOrg"}), encoding="utf-8")
+            path.chmod(0o600)
+        org_report = ("--org-report", "--include-names", "--include-metadata", "--quiet")
+        publish = (DV_ID, "--format", "notion", "--quiet")
+        for argv in (
+            (*org_report, "--use-cache"),
+            # The window needs stored reports, and each run stores one.
+            (*org_report, "--trending-window", "2"),
+            # The second page leaves the first one behind as an orphan.
+            publish,
+            (*publish, "--notion-force-new"),
+        ):
+            earlier = self._start(argv)
+            assert earlier.exit_code == 0, earlier.describe()
+        shutil.rmtree(root / "logs", ignore_errors=True)
+        shutil.copytree(self.folder / "live", self.folder / "template")
+        self._baselines: dict[tuple[str, ...], tuple[Outcome, frozenset]] = {}
+
+    def run(self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None) -> Outcome:
+        for name in (self.workspace.root.name, self.workspace.home.name):
+            shutil.rmtree(self.folder / "live" / name)
+            shutil.copytree(self.folder / "template" / name, self.folder / "live" / name)
+        result = self._start(argv, org=org, env=env)
+        return Outcome(result, self._facts(result), frozenset(_reads))
+
+    def _start(
+        self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None
+    ) -> CliResult:
+        _reads.clear()
+        # Without a handler, logging prints warnings on stderr. A handler of an earlier run or of pytest hides them.
+        restore_logging_state(_FRESH_LOGGING)
+        handlers, logging.root.handlers = logging.root.handlers, []
+        try:
+            return run_cli(
+                argv,
+                self.workspace,
+                org=org or lab_org(),
+                env={"NOTION_TOKEN": "token", "NOTION_PARENT_PAGE_ID": "a" * 32, **(env or {})},
+                patches=(
+                    _open_nothing,
+                    _one_watch_cycle,
+                    _record_reads,
+                    lambda: _notion(notion),
+                    lambda: _notion(notion_org_publisher),
+                ),
+            )
+        finally:
+            logging.root.handlers = handlers
+
+    def _facts(self, result: CliResult) -> frozenset[tuple[str, ...]]:
+        facts: set[tuple[str, ...]] = {("exit", str(result.exit_code))}
+        if result.escaped is not None:
+            facts.add(("traceback", repr(result.escaped)))
+        facts.update(("stdout", line) for line in _lines(result.stdout, self.folder))
+        # The order of the lines, without the log lines, which come from several threads.
+        printed = [
+            line for line in _clean(result.stdout, self.folder).splitlines() if not re.search(r" - [A-Z]+ - ", line)
+        ]
+        facts.add(("order of stdout", *printed))
+        facts.update(("stderr", line) for line in _lines(result.stderr, self.folder))
+        facts.update(("request", *request, str(count)) for request, count in Counter(result.requests).items())
+        live = self.folder / "live"
+        for path in live.rglob("*"):
+            if not path.is_file():
+                continue
+            name = _clean(str(path.relative_to(live)), self.folder)
+            if ".git" in path.parts:
+                if name.endswith("logs/HEAD"):
+                    facts.update(("commit", line.split("\t")[-1]) for line in path.read_text().splitlines())
+                continue
+            # The lines of worker threads are mixed between the log files.
+            name = "log" if path.suffix == ".log" else name
+            facts.add(("file", name))
+            facts.update(("file", name, line) for line in _lines(_file_text(path), self.folder))
+        return frozenset(facts)
+
+    def baseline(self, argv: tuple[str, ...]) -> tuple[Outcome, frozenset]:
+        """Return the outcome of *argv* and the facts that differ between runs of the same command."""
+        if argv not in self._baselines:
+            first, *others = [self.run(argv) for _ in range(3)]
+            noise = frozenset().union(*(first.facts ^ other.facts for other in others))
+            self._baselines[argv] = first, noise
+        return self._baselines[argv]
+
+    def changes(self, argv: tuple[str, ...], after: Outcome) -> frozenset:
+        """Return the facts in which *after* differs from the baseline of *argv*."""
+        before, noise = self.baseline(argv)
+        order_is_noise = any(fact[0] == "order of stdout" for fact in noise)
+        return frozenset(
+            fact
+            for fact in (before.facts ^ after.facts) - noise
+            if not (order_is_noise and fact[0] == "order of stdout")
+        )
+
+    def lasting_changes(self, argv: tuple[str, ...], other: tuple[str, ...]) -> frozenset:
+        """Return the facts in which *other* differs from *argv* in each of three runs, so not by chance."""
+        changed = self.changes(argv, self.run(other))
+        for _ in range(2):
+            if changed:
+                changed &= self.changes(argv, self.run(other))
+        return changed
+
+    def effect(self, argv: tuple[str, ...], extra: Iterable[str]) -> tuple[Outcome, frozenset]:
+        """Return the run of *argv* with *extra* and the facts that *extra* changes."""
+        self.baseline(argv)
+        after = self.run((*argv, *extra))
+        return after, self.changes(argv, after)
+
+
+def base_argv(mode: Mode) -> tuple[str, ...]:
+    """The command line of *mode* for the comparison of runs. JSON is faster than Excel and shows more than the console."""
+    action = ACTIONS["format"]
+    if command_of(mode) in ("sdr", "batch", "inventory_only", "org_stats_only") and not any(
+        name in mode.argv for name in action.option_strings
+    ):
+        return (*mode.argv, "--format", "json")
+    return mode.argv
+
+
+def command_of(mode: Mode) -> str:
+    """The command of ``cli/option_scope.py`` that *mode* runs."""
+    argv = [token if not token.startswith("{") else "file.json" for token in mode.argv]
+    return active_command(PARSER.parse_args(argv), mode.run_mode)
+
+
+_OTHER_WORDS: dict[str, dict[str, str]] = {
+    # The commands of MODES use IDs, which match in every way, and ask for every inventory.
+    "name_match": {DV_ID: "contract one"},
+    "include_segments_inventory": {"--include-all-inventory": "--include-derived"},
+    "include_calculated_metrics": {"--include-all-inventory": "--include-derived"},
+    "include_derived_inventory": {"--include-all-inventory": "--include-segments"},
+    "auto_prune": {"--keep-last": "", "1": ""},
+    "profile_overwrite": {"imported": "contract"},
+}
+"""Option -> words to replace in the command line of a mode, or to take away, so that the option has work."""
+
+
+def with_companions(argv: tuple[str, ...], dest: str) -> tuple[str, ...]:
+    """Add the option without which *dest* has no effect, as ``OPTION_NEEDS`` tells it."""
+    argv = tuple(word for word in (_OTHER_WORDS.get(dest, {}).get(word, word) for word in argv) if word)
+    if dest == "dry_run" and "--notion-repair-database" in argv:
+        argv = (*argv, *sample(ACTIONS["notion_database_id"]))
+    needs = OPTION_NEEDS.get(dest, ())
+    args = PARSER.parse_args([token if not token.startswith("{") else "file.json" for token in argv])
+    if not needs or any(getattr(args, need, None) not in (None, False) for need in needs if "=" not in need):
+        return argv
+    if needs[0] == "format=notion":
+        kept = argv[:-2] if argv[-2:-1] == ("--format",) else argv
+        return (*kept, "--format", "notion")
+    return (*with_companions(argv, needs[0]), *sample(ACTIONS[needs[0]]))
+
+
+def home_argv(dest: str) -> tuple[str, ...]:
+    """A command line in which the option *dest* has work to do, without the option itself."""
+    action = ACTIONS[dest]
+    for mode in MODES:
+        if dest == command_of(mode) and not mode.subprocess_only:
+            return ()
+    for mode in MODES:
+        command = command_of(mode)
+        if command in OPTION_COMMANDS.get(dest, {command}) and not set(action.option_strings) & set(mode.argv):
+            return with_companions(base_argv(mode), dest)
+    raise AssertionError(f"No command line in MODES of tests/contract_harness.py uses {option_flag(action)}. Add one.")

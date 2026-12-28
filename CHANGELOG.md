@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Every option that a command does not use now gives a warning on stderr.** Version 3.18.0 did this for a few options, such as `--git-commit` with `--diff`. Now each command knows which options it uses, and a warning names the others, for example `Warning: --workers has no effect with --list-snapshots.` An option that needs another one, such as `--cache-size` without `--enable-cache`, and an option with an empty value also give a warning. The exit code does not change. In the JSON modes the warning is one JSON line on stderr. See [Options That a Command Does Not Use](docs/CLI_REFERENCE.md#options-that-a-command-does-not-use).
+- **`--push-to-notion`, `--notion-repair-database`, `--notion-prune-orphans` and `--watch` can no longer be combined with another command.** Some pairs, such as `--push-to-notion` with `--compare-with-prev`, ran only the other command and exited 0, so the publish was lost without a message. These pairs now exit 1.
+- **Whole numbers above 2147483647 are now a usage error (exit 2).** `--cache-max-age` with a larger number ended in a traceback in the log.
+
+### Fixed
+
+- **`--stats` and `--inventory-summary` with a format that they do not support**, such as `--format html`, printed the console output without a message. They now print a warning that names the supported formats.
+- **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
+- **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
+
 ## [3.18.0] - 2026-12-24
 
 ### Changed

@@ -275,6 +275,11 @@ def dispatch_cross_data_view_diff_cli_mode(
 
     inventory_flag_errors = (
         (
+            # It has already switched on the three options below, which the user did not type.
+            getattr(args, "include_all_inventory", False),
+            "ERROR: --include-all-inventory cannot be used with --diff (cross-data-view comparison)",
+        ),
+        (
             getattr(args, "include_derived_inventory", False),
             "ERROR: --include-derived cannot be used with --diff (cross-data-view comparison)",
         ),
@@ -415,9 +420,9 @@ def dispatch_snapshot_cli_modes(
             selected_ids = set(data_view_inputs)
             snapshots = [s for s in snapshots if s.get("data_view_id") in selected_ids]
 
-        list_output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and list_output_format == "table":
-            list_output_format = "json"
+        list_output_format = generator._resolve_table_output_format(
+            args.format, command="--list-snapshots", output_to_stdout=output_to_stdout
+        )
 
         if list_output_format == "json":
             payload = {
@@ -532,9 +537,9 @@ def dispatch_snapshot_cli_modes(
                 )
 
         unique_deleted = sorted(set(deleted_paths))
-        prune_output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and prune_output_format == "table":
-            prune_output_format = "json"
+        prune_output_format = generator._resolve_table_output_format(
+            args.format, command="--prune-snapshots", output_to_stdout=output_to_stdout
+        )
 
         if prune_output_format == "json":
             payload = {

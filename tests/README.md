@@ -140,9 +140,15 @@ tests/
 ├── test_release_workflow.py         # release.yml, codeql.yml, and action pin contracts
 ├── test_cli_color_policy_e2e.py     # End-to-end CLI color policy behavior tests
 ├── test_completion.py               # Shell completion flag (--completion bash/zsh/fish)
+├── cli_lab.py                      # Runs command lines with and without an option and compares them (used by test_contract_*.py)
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── test_contract_cli_docs.py       # Every command, option, default and variable in the docs, the examples and the messages is right
+├── test_contract_option_effects_integration.py # Every option has an effect in every command, or a message names it
+├── test_contract_option_names.py   # The code reads only options that the parser has
+├── test_contract_option_scope.py   # The table of commands and options is complete, and two commands never run as one
+├── test_contract_option_values.py  # No value of an option or a variable makes a traceback or is ignored in silence
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -334,6 +340,11 @@ tests/
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_cli_docs.py` | 0 | Every command, option, default and variable in the docs, the examples and the messages is right |
+| `test_contract_option_effects_integration.py` | 0 | Every option has an effect in every command, or a message names it |
+| `test_contract_option_names.py` | 0 | The code reads only options that the parser has |
+| `test_contract_option_scope.py` | 0 | The table of commands and options is complete, and two commands never run as one |
+| `test_contract_option_values.py` | 0 | No value of an option or a variable makes a traceback or is ignored in silence |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

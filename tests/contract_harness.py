@@ -520,7 +520,7 @@ MODES: tuple[Mode, ...] = (
     Mode("notion_repair_database", "notion_repair_database", ("--notion-repair-database",)),
     Mode("notion_prune_orphans", "notion_prune_orphans", ("--notion-prune-orphans",)),
     Mode("push_to_notion", "push_to_notion", ("--push-to-notion", "{sdr_json}")),
-    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "60s"), subprocess_only=True),
+    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "1h"), subprocess_only=True),
 )
 
 MODES_BY_NAME = {mode.name: mode for mode in MODES}
