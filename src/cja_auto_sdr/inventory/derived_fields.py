@@ -30,6 +30,7 @@ import pandas as pd
 
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
+    child_nodes,
     coerce_display_text,
     coerce_scalar_text,
     extract_short_name,
@@ -464,21 +465,9 @@ class DerivedFieldInventoryBuilder:
         max_nesting = 0
         total_branches = 0
 
-        for func_obj in self._iter_function_dicts(functions):
+        def read_references(func_obj: dict[str, Any]) -> None:
+            """Read the references of a function, and of the functions inside it."""
             func_type = self._normalize_func_name(func_obj.get("func", ""))
-            if not func_type:
-                continue
-
-            if func_type not in functions_internal:
-                functions_internal.append(func_type)
-
-            # Extract rule metadata from any function type that has it
-            rule_name = self._coerce_scalar_text(func_obj.get("#rule_name", ""))
-            rule_desc = self._coerce_scalar_text(func_obj.get("#rule_description", ""))
-            if rule_name and rule_name not in rule_names:
-                rule_names.append(rule_name)
-            if rule_desc and rule_desc not in rule_descriptions:
-                rule_descriptions.append(rule_desc)
 
             # Extract field references
             if func_type == "raw-field":
@@ -517,8 +506,29 @@ class DerivedFieldInventoryBuilder:
                     ):
                         lookup_references.append(key_field_normalized)
 
+            for _key, child in child_nodes(func_obj, ("branches", "pred", "preds", "arg1", "arg2")):
+                read_references(child)
+
+        for func_obj in self._iter_function_dicts(functions):
+            func_type = self._normalize_func_name(func_obj.get("func", ""))
+            if not func_type:
+                continue
+
+            if func_type not in functions_internal:
+                functions_internal.append(func_type)
+
+            # Extract rule metadata from any function type that has it
+            rule_name = self._coerce_scalar_text(func_obj.get("#rule_name", ""))
+            rule_desc = self._coerce_scalar_text(func_obj.get("#rule_description", ""))
+            if rule_name and rule_name not in rule_names:
+                rule_names.append(rule_name)
+            if rule_desc and rule_desc not in rule_descriptions:
+                rule_descriptions.append(rule_desc)
+
+            read_references(func_obj)
+
             # Extract regex patterns
-            elif func_type == "regex-replace":
+            if func_type == "regex-replace":
                 pattern = func_obj.get("regex") or func_obj.get("pattern", "")
                 if pattern:
                     regex_patterns.append(pattern)
@@ -659,29 +669,8 @@ class DerivedFieldInventoryBuilder:
             nested_count, max_depth = self._count_predicate_operators(pred.get("pred", {}), depth)
             count += 1 + nested_count
 
-        # Comparison operators (keep in line with _describe_predicate)
-        elif func in (
-            "eq",
-            "ne",
-            "streq",
-            "strne",
-            "gt",
-            "lt",
-            "gte",
-            "ge",
-            "lte",
-            "le",
-            "isset",
-            "contains",
-            # CJA sends the names with a hyphen
-            "starts-with",
-            "ends-with",
-            "starts_with",
-            "ends_with",
-            "regex_match",
-            "is_visitors_first",
-            "true",
-        ):
+        # Any other name is a comparison, also one that this version does not know
+        elif func:
             count += 1
 
         return count, max_depth
@@ -1048,13 +1037,9 @@ class DerivedFieldInventoryBuilder:
                 if condition_desc and output_str:
                     examples.append(f"{condition_desc}→{output_str}")
                 elif output_str and not condition_desc:
-                    # If we have output but no condition, try to show something useful
-                    pred_func = pred.get("func", "") if isinstance(pred, dict) else ""
-                    if pred_func == "true":  # pragma: no cover — _describe_predicate returns "default" for true
-                        examples.append(f"default→{output_str}")
-                    elif output_str:
-                        # Show the output values even without condition detail
-                        examples.append(f"→{output_str}")
+                    # The condition has no text. Its name shows that there is one.
+                    pred_func = self._normalize_func_name(pred.get("func", "")) if isinstance(pred, dict) else ""
+                    examples.append(f"{pred_func} (...)→{output_str}" if pred_func else f"→{output_str}")
 
             # Check for default/else value
             default = func_obj.get("default", "")

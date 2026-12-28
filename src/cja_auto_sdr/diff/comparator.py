@@ -21,7 +21,14 @@ from cja_auto_sdr.diff.models import (
     MetadataDiff,
 )
 from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
-from cja_auto_sdr.inventory.utils import extract_short_name, normalize_func_name
+from cja_auto_sdr.inventory.utils import (
+    FORMULA_CHILD_KEYS,
+    SEGMENT_CHILD_KEYS,
+    SEGMENT_OPERAND_KEYS,
+    child_nodes,
+    extract_short_name,
+    normalize_func_name,
+)
 
 _DiffT = TypeVar("_DiffT", ComponentDiff, InventoryItemDiff)
 
@@ -491,19 +498,16 @@ class DataViewComparator:
                 parent, key = parent[key], next_key
             parent[key] = None
 
-        def mask_operand(node: Any, depth: int = 0) -> bool:
-            """Mask the attr/event node that SegmentsInventoryBuilder._reference_from_node finds."""
-            if not isinstance(node, dict) or depth > 3:
-                return False
+        def mask_operand(node: dict[str, Any]) -> None:
+            """Mask the attr and event nodes that a segment condition compares."""
             func = normalize_func_name(node.get("func"))
             if func in ("attr", "event"):
-                if reference_path(node.get("name")) is None:
-                    return False
                 logical = "dimension_references" if func == "attr" else "metric_references"
-                if logical in self.ignore_fields:
+                if logical in self.ignore_fields and "name" in node:
                     mask(node, "name")
-                return True
-            return any(mask_operand(node.get(key), depth + 1) for key in ("evt", "val", "field"))
+                return
+            for _key, child in child_nodes(node, SEGMENT_OPERAND_KEYS):
+                mask_operand(child)
 
         def mask_plain_formula(parent: Any, key: Any) -> bool:
             """Mask a formula that is a metric ID or a list. The builder reads the first usable entry of a list."""
@@ -531,10 +535,11 @@ class DataViewComparator:
                     field = primary if primary in node else fallback
                     if logical in self.ignore_fields and node.get(field):
                         mask(node, field)
-                for key in ("val", "evt", "attribute"):
-                    mask_operand(node.get(key))
-                child_keys = ("pred", "container", "exclude")
-                list_keys = ("preds", "checkpoints", "stream")
+                for key, child in child_nodes(node, (*SEGMENT_CHILD_KEYS, *SEGMENT_OPERAND_KEYS)):
+                    if key in SEGMENT_OPERAND_KEYS or normalize_func_name(child.get("func")) in ("attr", "event"):
+                        mask_operand(child)
+                    else:
+                        traverse(child)
             else:
                 func = normalize_func_name(node.get("func"))
                 if func == "metric" and "metric_references" in self.ignore_fields and "name" in node:
@@ -545,34 +550,8 @@ class DataViewComparator:
                     field = "segment_id" if "segment_id" in node else "id"
                     if field in node:
                         mask(node, field)
-                child_keys = (
-                    "col1",
-                    "col2",
-                    "col",
-                    "metric",
-                    "val",
-                    "formula",
-                    "then",
-                    "else",
-                    "left",
-                    "right",
-                    "condition",
-                    "cond",
-                    "field",
-                    "value",
-                    "operand",
-                    "dividend",
-                    "divisor",
-                    "success-metric",
-                )
-                list_keys = ("operands", "values", "metrics", "columns", "cols", "filters")
-            for key in child_keys:
-                traverse(node.get(key))
-            for key in list_keys:
-                children = node.get(key)
-                if isinstance(children, list):
-                    for child in children:
-                        traverse(child)
+                for _key, child in child_nodes(node, FORMULA_CHILD_KEYS):
+                    traverse(child)
 
         traverse(definition)
         if inventory_type == "calculated_metric" and isinstance(definition, dict):

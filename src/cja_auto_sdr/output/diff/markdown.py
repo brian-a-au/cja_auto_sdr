@@ -102,8 +102,12 @@ def write_diff_markdown_output(
 
         # Metadata
         md_parts.append("## Comparison Details\n")
-        md_parts.append(f"**{_esc(diff_result.source_label)}:** {_esc(_display_name(meta.source_name))} (`{meta.source_id}`)")
-        md_parts.append(f"**{_esc(diff_result.target_label)}:** {_esc(_display_name(meta.target_name))} (`{meta.target_id}`)")
+        md_parts.append(
+            f"**{_esc(diff_result.source_label)}:** {_esc(_display_name(meta.source_name))} (`{meta.source_id}`)"
+        )
+        md_parts.append(
+            f"**{_esc(diff_result.target_label)}:** {_esc(_display_name(meta.target_name))} (`{meta.target_id}`)"
+        )
         md_parts.append(f"**Generated:** {diff_result.generated_at}")
         md_parts.append(f"**Tool Version:** {diff_result.tool_version}\n")
 

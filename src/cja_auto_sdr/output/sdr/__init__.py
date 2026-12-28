@@ -1217,7 +1217,9 @@ def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str |
     df_esc = df_obj.where(df_obj.notna(), "").astype(str)
 
     # Plain-Python escaping over each column's list: faster than per-column pandas `.str` passes.
-    escaped_cols = [[_escape_markdown_cell(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])]
+    escaped_cols = [
+        [_escape_markdown_cell(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])
+    ]
     data_rows = ["| " + " | ".join(row) + " |" for row in zip(*escaped_cols, strict=True)]
 
     return "\n".join([header_row, separator_row, *data_rows])

@@ -26,7 +26,10 @@ import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
 from cja_auto_sdr.inventory.utils import (
+    SEGMENT_CHILD_KEYS,
+    SEGMENT_OPERAND_KEYS,
     BatchProcessingStats,
+    child_nodes,
     coerce_display_text,
     coerce_scalar_text,
     extract_owner,
@@ -93,6 +96,9 @@ SEGMENT_FUNCTION_DISPLAY_NAMES: dict[str, str] = {
     "visit": "Visit",
     "visitor": "Visitor",
 }
+
+# Functions that only wrap what a condition compares. The list of used functions leaves them out.
+_PLAIN_OPERAND_FUNCTIONS = frozenset({"attr", "event", "total", "total-distinct", "number", "string"})
 
 # Complexity score weights for segments
 COMPLEXITY_WEIGHTS = {
@@ -613,6 +619,18 @@ class SegmentsInventoryBuilder:
         regex_count = 0
         container_type = ""
 
+        def read_operand(node: dict[str, Any]) -> None:
+            func = self._normalize_func_name(node.get("func", ""))
+            if func in ("attr", "event"):
+                name = self._normalize_reference_value(node.get("name", ""))
+                if name:
+                    (dimension_refs if func == "attr" else metric_refs).add(name)
+                return
+            if func and func not in _PLAIN_OPERAND_FUNCTIONS:
+                functions_internal.add(func)
+            for _key, child in child_nodes(node, SEGMENT_OPERAND_KEYS):
+                read_operand(child)
+
         def traverse(node: Any, current_depth: int) -> None:
             nonlocal total_predicates, total_logic_operators, max_nesting, total_containers, regex_count, container_type
 
@@ -699,43 +717,11 @@ class SegmentsInventoryBuilder:
                 if clean_name:
                     segment_refs.add(clean_name)
 
-            # CJA payload shape: operands wrapped in val/evt reference nodes, and
-            # the attribute that a sequence step holds constant
-            for ref_key in ("val", "evt", "attribute"):
-                ref = self._reference_from_node(node.get(ref_key))
-                if ref:
-                    kind, name = ref
-                    (dimension_refs if kind == "dimension" else metric_refs).add(name)
-
-            # Check for 'pred' which contains a predicate or nested structure
-            pred = node.get("pred", {})
-            if isinstance(pred, dict) and pred:
-                traverse(pred, current_depth + 1)
-
-            # Check for 'preds' which contains multiple predicates (and/or)
-            preds = node.get("preds", [])
-            if isinstance(preds, list):
-                for p in preds:
-                    if isinstance(p, dict):
-                        traverse(p, current_depth + 1)
-
-            # Traverse container's inner content
-            container_def = node.get("container", {})
-            if isinstance(container_def, dict) and container_def:
-                traverse(container_def, current_depth + 1)
-
-            # Traverse exclude content
-            exclude_def = node.get("exclude", {})
-            if isinstance(exclude_def, dict) and exclude_def:
-                traverse(exclude_def, current_depth + 1)
-
-            # Handle sequence steps ('checkpoints', or 'stream' in CJA payloads)
-            for steps_key in ("checkpoints", "stream"):
-                steps = node.get(steps_key, [])
-                if isinstance(steps, list):
-                    for step in steps:
-                        if isinstance(step, dict):
-                            traverse(step, current_depth + 1)
+            for key, child in child_nodes(node, (*SEGMENT_CHILD_KEYS, *SEGMENT_OPERAND_KEYS)):
+                if key in SEGMENT_OPERAND_KEYS or self._normalize_func_name(child.get("func", "")) in ("attr", "event"):
+                    read_operand(child)
+                else:
+                    traverse(child, current_depth + 1)
 
             # Handle value arrays ('val', or 'list' for CJA streq-in)
             for values_key in ("val", "list"):
@@ -904,7 +890,9 @@ class SegmentsInventoryBuilder:
                         parts.append(desc)
                 if parts:
                     joiner = " AND " if func == "and" else " OR "
-                    suffix = f"{joiner}+{len(preds) - 3} more" if len(preds) > 3 else ""
+                    # Count the parts past the third one and the parts that have no text
+                    hidden = len(preds) - len(parts)
+                    suffix = f"{joiner}+{hidden} more" if hidden else ""
                     return joiner.join(parts) + suffix
 
         if func == "not":
