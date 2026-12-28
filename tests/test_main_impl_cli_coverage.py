@@ -2081,7 +2081,7 @@ class TestAdditionalValidation:
         args = _make_args(
             fail_on_quality="HIGH", inventory_only=True, include_segments_inventory=True, quality_report="json"
         )
-        gen._validate_semantic_flag_relationships(args, inferred_mode=gen.RunMode.SDR)
+        assert gen._validate_semantic_flag_relationships(args, inferred_mode=gen.RunMode.SDR) is None
 
     @patch("cja_auto_sdr.generator._cli_option_specified", _mock_cli_option_specified)
     def test_fail_on_quality_with_skip_validation_exits_1(self, capsys):

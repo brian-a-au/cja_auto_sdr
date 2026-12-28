@@ -21,6 +21,7 @@ from cja_auto_sdr.generator import (
     validate_config_only,
     validate_data_view,
 )
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ class TestInitializeCjaSuccess:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.return_value = [{"id": "dv_1", "name": "Test"}]
 
@@ -113,7 +114,7 @@ class TestInitializeCjaSuccess:
             f"config:{Path(mock_config_file).name}",
         )
         mock_resolver_class.return_value = mock_resolver
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
 
         result = initialize_cja(mock_config_file, mock_logger, verify_connection=False)
@@ -143,7 +144,7 @@ class TestInitializeCjaSuccess:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.return_value = [{"id": "dv_1"}]
 
@@ -172,7 +173,7 @@ class TestInitializeCjaSuccess:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.return_value = [{"id": "dv_1"}, {"id": "dv_2"}]
 
@@ -193,7 +194,7 @@ class TestInitializeCjaSuccess:
         (tmp_path / ".env").write_text(
             "ORG_ID=test_org@AdobeOrg\nCLIENT_ID=test_client\nSECRET=test_secret\nSCOPES=openid\n"
         )
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_api_call.return_value = []
 
         result = initialize_cja("config.json", mock_logger)
@@ -373,7 +374,7 @@ class TestInitializeCjaConnectionTest:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.return_value = None
 
@@ -402,7 +403,7 @@ class TestInitializeCjaConnectionTest:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.side_effect = RuntimeError("Connection failed")
 
@@ -431,7 +432,7 @@ class TestInitializeCjaConnectionTest:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.side_effect = OSError("socket closed")
 
@@ -460,7 +461,7 @@ class TestInitializeCjaConnectionTest:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.side_effect = APIError("permission denied")
 
@@ -476,7 +477,7 @@ class TestValidateDataView:
 
     def test_validates_valid_data_view(self, mock_logger):
         """Test validation of valid data view"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = {
             "id": "dv_test_12345",
             "name": "Test Data View",
@@ -489,7 +490,7 @@ class TestValidateDataView:
 
     def test_fails_for_empty_data_view_id(self, mock_logger):
         """Test that empty data view ID fails validation"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
 
         result = validate_data_view(mock_cja, "", mock_logger)
 
@@ -498,7 +499,7 @@ class TestValidateDataView:
 
     def test_fails_for_none_data_view_id(self, mock_logger):
         """Test that None data view ID fails validation"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
 
         result = validate_data_view(mock_cja, None, mock_logger)
 
@@ -506,7 +507,7 @@ class TestValidateDataView:
 
     def test_warns_for_non_standard_format(self, mock_logger):
         """Test warning for non-standard data view ID format"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = {"id": "custom_id", "name": "Test", "owner": {"name": "Owner"}}
 
         result = validate_data_view(mock_cja, "custom_id", mock_logger)
@@ -516,7 +517,7 @@ class TestValidateDataView:
 
     def test_fails_when_api_returns_none(self, mock_logger):
         """Test failure when API returns None"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = None
         mock_cja.getDataViews.return_value = []
 
@@ -527,7 +528,7 @@ class TestValidateDataView:
 
     def test_fails_on_api_exception(self, mock_logger):
         """Test failure when API raises exception"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.side_effect = APIError("API Error")
 
         result = validate_data_view(mock_cja, "dv_test_12345", mock_logger)
@@ -537,7 +538,7 @@ class TestValidateDataView:
 
     def test_fails_on_unexpected_recoverable_exception(self, mock_logger):
         """Recoverable API errors should return False (boolean contract), not propagate."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.side_effect = ValueError("unexpected cjapy validation failure")
 
         result = validate_data_view(mock_cja, "dv_test_12345", mock_logger)
@@ -548,7 +549,7 @@ class TestValidateDataView:
 
     def test_fails_on_attribute_error(self, mock_logger):
         """Test failure when API method not available"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.side_effect = AttributeError("Method not found")
 
         result = validate_data_view(mock_cja, "dv_test_12345", mock_logger)
@@ -567,7 +568,7 @@ class TestValidateDataView:
     )
     def test_fails_for_malformed_payload_shapes(self, mock_logger, payload):
         """Malformed API payloads should not raise and must return False."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = payload
 
         result = validate_data_view(mock_cja, "dv_test_12345", mock_logger)
@@ -586,7 +587,7 @@ class TestValidateDataView:
     )
     def test_non_string_description_does_not_traceback(self, mock_logger, description):
         """Non-string description values must not raise outside the handler."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = {
             "id": "dv_test_12345",
             "name": "Test Data View",
@@ -600,7 +601,7 @@ class TestValidateDataView:
 
     def test_logs_data_view_details(self, mock_logger):
         """Test that data view details are logged"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = {
             "id": "dv_test_12345",
             "name": "Test Data View",
@@ -615,7 +616,7 @@ class TestValidateDataView:
 
     def test_shows_available_data_views_on_failure(self, mock_logger):
         """Test that available data views are shown when validation fails"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataView.return_value = None
         mock_cja.getDataViews.return_value = [
             {"id": "dv_other1", "name": "Other DV 1"},
@@ -635,7 +636,7 @@ class TestListDataviews:
     @patch("builtins.print")
     def test_lists_available_dataviews(self, mock_print, mock_cjapy, mock_config_file):
         """Test listing available data views"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "Data View 1", "owner": {"name": "Owner 1"}},
@@ -652,7 +653,7 @@ class TestListDataviews:
     @patch("builtins.print")
     def test_handles_empty_dataviews_list(self, mock_print, mock_cjapy, mock_config_file):
         """Test handling of empty data views list"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = []
 
@@ -668,7 +669,7 @@ class TestListDataviews:
         """Test handling of DataFrame response"""
         import pandas as pd
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = pd.DataFrame(
             [{"id": "dv_1", "name": "Data View 1", "owner": {"name": "Owner 1"}}],
@@ -693,7 +694,7 @@ class TestListDataviews:
     @patch("builtins.print")
     def test_handles_api_error(self, mock_print, mock_cjapy, mock_config_file):
         """Test handling of API errors"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.side_effect = APIError("API Error")
 
@@ -711,7 +712,7 @@ class TestValidateConfigOnly:
     def test_validates_valid_config(self, mock_print, mock_cjapy, mock_load_env, mock_config_file):
         """Test validation of valid configuration"""
         mock_load_env.return_value = None
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [{"id": "dv_1"}]
 
@@ -736,7 +737,7 @@ class TestValidateConfigOnly:
         """Test validation with environment credentials"""
         mock_load_env.return_value = {"org_id": "test@AdobeOrg", "client_id": "test_client", "secret": "test_secret"}
         mock_validate_env.return_value = True
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [{"id": "dv_1"}]
 
@@ -760,7 +761,7 @@ class TestValidateConfigOnly:
     def test_fails_on_api_connection_error(self, mock_print, mock_cjapy, mock_load_env, mock_config_file):
         """Test failure when API connection fails"""
         mock_load_env.return_value = None
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.side_effect = APIError("Connection failed")
 
@@ -780,7 +781,7 @@ class TestValidateConfigOnly:
     ):
         """validate-config must not report success for a dict-shaped API error payload."""
         mock_load_env.return_value = None
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = {"statusCode": 500, "message": "backend timeout"}
 
@@ -794,7 +795,7 @@ class TestValidateConfigOnly:
     def test_shows_credential_status(self, mock_print, mock_cjapy, mock_load_env, mock_config_file):
         """Test that credential status is shown"""
         mock_load_env.return_value = None
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.side_effect = APIError("Connection failed")
 
@@ -809,7 +810,7 @@ class TestValidateConfigOnly:
     def test_shows_data_view_count(self, mock_print, mock_cjapy, mock_load_env, mock_config_file):
         """Test that data view count is shown on success"""
         mock_load_env.return_value = None
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [{"id": "dv_1"}, {"id": "dv_2"}, {"id": "dv_3"}]
 
@@ -842,7 +843,7 @@ class TestInitializeCjaEnvFallback:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cjapy.CJA.return_value = mock_cja
         mock_api_call.return_value = [{"id": "dv_1"}]
 
@@ -900,7 +901,7 @@ class TestInitializeCjaConnectionProbeContract:
             f"config:{Path(mock_config_file).name}",
         )
         mock_resolver_class.return_value = mock_resolver
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_api_call.return_value = {"statusCode": 500, "message": "backend timeout"}
 
         result = initialize_cja(mock_config_file, mock_logger)
@@ -934,7 +935,7 @@ class TestInitializeCjaConnectionProbeContract:
             f"config:{Path(mock_config_file).name}",
         )
         mock_resolver_class.return_value = mock_resolver
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_api_call.return_value = [{"id": "dv_1"}, {"id": "dv_2"}]
 
         result = initialize_cja(mock_config_file, mock_logger)

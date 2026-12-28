@@ -8,7 +8,6 @@ status inference remain in ``generator.py``.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.api.quality_policy import count_quality_issues_by_severity
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell
 
 if TYPE_CHECKING:
@@ -42,7 +41,7 @@ def write_run_summary_output(summary: dict[str, Any], output: str, output_dir: s
     """Write structured run summary JSON to file or stdout."""
     output_to_stdout = output in ("-", "stdout")
     if output_to_stdout:
-        json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
+        sys.stdout.write(dumps_json(summary, indent=2, ensure_ascii=False))
         print()
         return "stdout"
 
@@ -60,6 +59,7 @@ def append_github_step_summary(markdown: str, logger: AnyLogger | None = None) -
         return False
 
     try:
+        # cja-rule: allow CJA002 GitHub gives the file, and each step appends to it
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(markdown.rstrip() + "\n\n")
         return True
@@ -71,9 +71,13 @@ def append_github_step_summary(markdown: str, logger: AnyLogger | None = None) -
 
 def build_quality_step_summary(results: list[ProcessingResult]) -> str:
     """Build markdown summary table for quality issues."""
+    return render_quality_step_summary(results, aggregate_quality_issues(results))
+
+
+def render_quality_step_summary(results: list[ProcessingResult], all_issues: list[dict[str, Any]]) -> str:
+    """Return the markdown summary of *all_issues*, the quality issues of *results*."""
     total_views = len(results)
     successful_views = sum(1 for r in results if r.success)
-    all_issues = aggregate_quality_issues(results)
     severity_counts = count_quality_issues_by_severity(all_issues)
 
     lines = [

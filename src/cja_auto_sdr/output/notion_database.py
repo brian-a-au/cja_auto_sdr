@@ -208,7 +208,7 @@ def _iso_date_value(raw: str | None) -> dict[str, Any] | None:
     s = str(raw).strip()
     try:
         return {"start": dt.datetime.fromisoformat(s).isoformat()}
-    except ValueError:
+    except ValueError:  # noqa: S110 - the next pattern is tried below
         pass
     import re
 

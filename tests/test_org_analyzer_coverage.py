@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
-import time
+import threading
 import types
 from unittest.mock import Mock, patch
 
@@ -361,7 +361,7 @@ class TestCheckMemoryWarning:
         index = self._make_index(2)
         analyzer._estimate_component_index_memory = Mock(return_value=5.0)
         # Should not raise
-        analyzer._check_memory_warning(index)
+        assert analyzer._check_memory_warning(index) is None
 
     def test_hard_limit_zero_does_not_raise(self, mock_cja, logger):
         """memory_limit_mb=0 should be treated as disabled."""
@@ -375,7 +375,7 @@ class TestCheckMemoryWarning:
         index = self._make_index(2)
         analyzer._estimate_component_index_memory = Mock(return_value=200.0)
         # Should not raise because limit is 0 (disabled)
-        analyzer._check_memory_warning(index)
+        assert analyzer._check_memory_warning(index) is None
 
 
 # ===================================================================
@@ -3402,8 +3402,13 @@ def test_normal_completion_returns_all_summaries(mock_cja, logger):
 
 
 def test_fetch_all_returns_listing_order_not_completion_order(mock_cja, logger):
+    stage_done = threading.Event()
+
     def fetch(dv):
-        time.sleep(0.2 if dv["id"] == "dv_prod" else 0.0)
+        if dv["id"] == "dv_prod":
+            assert stage_done.wait(timeout=30)
+        else:
+            stage_done.set()
         return DataViewSummary(dv["id"], dv["id"], metric_ids={"metrics/revenue"})
 
     analyzer = OrgComponentAnalyzer(

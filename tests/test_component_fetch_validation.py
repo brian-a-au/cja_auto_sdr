@@ -24,6 +24,7 @@ from cja_auto_sdr.api.fetch import (
     fetch_component_payload,
 )
 from cja_auto_sdr.core.perf import PerformanceTracker
+from tests.cja_mock import make_cja_mock
 
 DV_ID = "dv_test123"
 
@@ -132,7 +133,7 @@ class TestFetchComponentPayload:
 
     def test_non_native_client_uses_method_result_unchanged(self):
         frame = pd.DataFrame([{"id": "metrics/a"}])
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getMetrics.return_value = frame
         assert fetch_component_payload(cja, "metrics", DV_ID, inclType=True, full=True) is frame
         cja.getMetrics.assert_called_once_with(DV_ID, inclType=True, full=True)
@@ -178,7 +179,7 @@ class TestFetchComponentPayload:
 
     def test_fetch_with_expansion_ignored_by_test_doubles(self):
         frame = pd.DataFrame([{"id": "variables/a"}])
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDimensions.return_value = frame
         assert fetch_component_payload(cja, "dimensions", DV_ID, expansion="type,sourceFieldType") is frame
         cja.getDimensions.assert_called_once_with(DV_ID, inclType=True, full=True)

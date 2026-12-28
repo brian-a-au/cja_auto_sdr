@@ -63,6 +63,7 @@ from cja_auto_sdr.org.writers import (
     _top_drift_scores,
     _trending_date_range,
 )
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1451,7 +1452,8 @@ class TestWriteOrgReportExcel:
         logger = logging.getLogger("test_excel_interrupt")
         out_path = tmp_path / "report.xlsx"
         write_org_report_excel(result, out_path, str(tmp_path), logger)
-        good_sheets = pd.ExcelFile(out_path).sheet_names
+        with pd.ExcelFile(out_path) as book:
+            good_sheets = book.sheet_names
 
         real_to_excel = pd.DataFrame.to_excel
         calls = {"n": 0}
@@ -1468,7 +1470,8 @@ class TestWriteOrgReportExcel:
         ):
             write_org_report_excel(result, out_path, str(tmp_path), logger)
 
-        assert pd.ExcelFile(out_path).sheet_names == good_sheets
+        with pd.ExcelFile(out_path) as book:
+            assert book.sheet_names == good_sheets
         assert not list(tmp_path.glob(".xlsx-*"))
 
     def test_excel_auto_generated_path(self, tmp_path):
@@ -2200,7 +2203,7 @@ class TestRunOrgReport:
     ):
         """Cover org_stats_only mode invocation."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2228,7 +2231,7 @@ class TestRunOrgReport:
     ):
         """Cover org_stats_only + json format path."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2255,7 +2258,7 @@ class TestRunOrgReport:
     ):
         """Cover comparison output dispatch (lines 12449-12458)."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2298,7 +2301,7 @@ class TestRunOrgReport:
     ):
         """Cover FileNotFoundError branch in comparison."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2329,7 +2332,7 @@ class TestRunOrgReport:
     ):
         """Cover JSONDecodeError branch in comparison."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2360,7 +2363,7 @@ class TestRunOrgReport:
     ):
         """Cover 'all' format generation path."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2387,7 +2390,7 @@ class TestRunOrgReport:
     ):
         """Cover excel format output."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2414,7 +2417,7 @@ class TestRunOrgReport:
     ):
         """Cover markdown format output."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2441,7 +2444,7 @@ class TestRunOrgReport:
     ):
         """Cover HTML format output (line 12497-12499)."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2468,7 +2471,7 @@ class TestRunOrgReport:
     ):
         """Cover CSV format output."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result()
         mock_analyzer_cls.return_value.run_analysis.return_value = result
@@ -2533,7 +2536,7 @@ class TestRunOrgReport:
     ):
         """Cover zero data views found."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result(num_dvs=0)
         result.data_view_summaries = []
@@ -2561,7 +2564,7 @@ class TestRunOrgReport:
     ):
         """Cover governance thresholds exceeded messaging."""
         mock_configure.return_value = (True, "config.json", {"org_id": "test_org"})
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
 
         result = _make_org_result(include_governance_violations=True)
         mock_analyzer_cls.return_value.run_analysis.return_value = result

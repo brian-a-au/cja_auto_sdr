@@ -7,7 +7,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -17,6 +17,7 @@ from cja_auto_sdr.core.json_io import (
     write_json_atomic_compatible,
     write_text_atomic_compatible,
 )
+from tests.os_fake import fake_os
 
 _SKIP_PERMISSION_SEMANTICS = os.name == "nt" or getattr(os, "geteuid", lambda: -1)() == 0
 
@@ -133,13 +134,13 @@ def test_write_json_atomic_default_mode_still_honours_narrower_umask(tmp_path):
 
 
 def test_json_io_fsync_directory_suppresses_best_effort_errors(tmp_path) -> None:
-    with patch("cja_auto_sdr.core.json_io.os.open", side_effect=OSError(errno.EPERM, "no dir fsync")):
-        json_io._fsync_directory(tmp_path)
+    with patch.object(*fake_os(json_io, open=Mock(side_effect=OSError(errno.EPERM, "no dir fsync")))):
+        assert json_io._fsync_directory(tmp_path) is None
 
 
 def test_json_io_fsync_directory_reraises_unexpected_errors(tmp_path) -> None:
     with (
-        patch("cja_auto_sdr.core.json_io.os.open", side_effect=OSError(errno.ENOENT, "missing")),
+        patch.object(*fake_os(json_io, open=Mock(side_effect=OSError(errno.ENOENT, "missing")))),
         pytest.raises(OSError, match="missing"),
     ):
         json_io._fsync_directory(tmp_path)
@@ -148,10 +149,10 @@ def test_json_io_fsync_directory_reraises_unexpected_errors(tmp_path) -> None:
 def test_write_json_atomic_closes_fd_when_fdopen_fails(tmp_path) -> None:
     output_path = tmp_path / "payload.json"
 
+    mock_close = Mock()
+    fakes = {"open": Mock(return_value=123), "fdopen": Mock(side_effect=OSError("fdopen boom")), "close": mock_close}
     with (
-        patch("cja_auto_sdr.core.json_io.os.open", return_value=123),
-        patch("cja_auto_sdr.core.json_io.os.fdopen", side_effect=OSError("fdopen boom")),
-        patch("cja_auto_sdr.core.json_io.os.close") as mock_close,
+        patch.object(*fake_os(json_io, **fakes)),
         pytest.raises(OSError, match="fdopen boom"),
     ):
         json_io.write_json_atomic(output_path, {"key": "value"})
@@ -532,4 +533,4 @@ class TestJsonIoUnsearchableParent:
     def test_reject_symlink_destination_does_not_raise(self, unsearchable_dir):
         from cja_auto_sdr.core.json_io import _reject_symlink_destination
 
-        _reject_symlink_destination(unsearchable_dir / "out.json")
+        assert _reject_symlink_destination(unsearchable_dir / "out.json") is None

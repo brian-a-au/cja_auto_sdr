@@ -14,7 +14,9 @@ def escape_markdown_inline(value: object) -> str:
     Markdown removes an unknown HTML tag such as ``<Page Name>`` from the page, and
     turns ``[text](target)`` into a link. The text of a name must stay as it is.
     """
+    # cja-rule: allow CJA011 this is the shared helper
     text = str(value).replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+    # cja-rule: allow CJA011 this is the shared helper
     text = text.replace("<", "\\<").replace("](", "]\\(")
     return _CHARACTER_REFERENCE.sub("&amp;", text)
 
@@ -30,6 +32,7 @@ def markdown_code(value: object) -> str:
     Markdown shows a backslash escape inside a code span as it is, so only the pipe is
     escaped, and a value with backticks gets a longer fence.
     """
+    # cja-rule: allow CJA011 this is the shared helper
     text = re.sub(r"\s*[\r\n]+\s*", " ", str(value)).replace("|", "\\|")
     if not text.strip():
         return ""

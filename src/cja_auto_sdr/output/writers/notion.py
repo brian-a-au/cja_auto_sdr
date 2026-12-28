@@ -14,7 +14,6 @@ a fresh page (the old one is left untouched, becoming an orphan).
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Callable, Iterator
@@ -24,6 +23,9 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 
 import pandas as pd
 
+from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.pools import cancel_on_error
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_registry import (
     add_orphaned_page_id,
@@ -132,11 +134,8 @@ class NotionAPIError(Exception):
 
 
 def _rich_text(content: object) -> list[dict[str, Any]]:
-    """Return one Notion rich text object. Text over the Notion limit is cut and ends with an ellipsis."""
-    text = str(content)
-    if len(text) > _MAX_TEXT_CHARS:
-        text = text[: _MAX_TEXT_CHARS - 1] + "…"
-    return [{"type": "text", "text": {"content": text}}]
+    """Return one Notion rich text object. Text over the Notion limit is cut with a mark."""
+    return [{"type": "text", "text": {"content": cut_text(str(content), _MAX_TEXT_CHARS)}}]
 
 
 def _heading2_block(content: str) -> dict[str, Any]:
@@ -164,7 +163,7 @@ def _callout_block(content: str, emoji: str = "📋", color: str = "default") ->
         "object": "block",
         "type": "callout",
         "callout": {
-            "rich_text": _rich_text(content),
+            "rich_text": _rich_text(cut_text(content, _MAX_TEXT_CHARS, "…")),
             "icon": {"type": "emoji", "emoji": emoji},
             "color": color,
         },
@@ -211,7 +210,7 @@ def _is_missing(val: object) -> bool:
 def _has_value(val: object) -> bool:
     if not pd.api.types.is_scalar(val):
         return bool(val)
-    return bool(val) and not pd.isna(val)
+    return bool(val) and not _is_missing(val)
 
 
 def _section_blocks(section_name: str, df: pd.DataFrame | None) -> list[dict[str, Any]]:
@@ -485,7 +484,7 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
         _delete_one(block_ids[0])
         return
 
-    with ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT) as pool:
+    with cancel_on_error(ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT)) as pool:
         futures = [pool.submit(_delete_one, bid) for bid in block_ids]
         for fut in as_completed(futures):
             # Re-raise the first delete failure; remaining futures complete
@@ -502,7 +501,7 @@ def _block_batches(blocks: list[dict[str, Any]], batch_size: int) -> Iterator[li
     count = size = 0
     for block in blocks:
         block_count = 1 + len(block.get(block["type"], {}).get("children", ()))
-        block_size = len(json.dumps(block, ensure_ascii=False).encode("utf-8"))
+        block_size = len(dumps_json(block, ensure_ascii=False).encode("utf-8"))
         if batch and (
             len(batch) >= batch_size
             or count + block_count > _MAX_REQUEST_BLOCKS

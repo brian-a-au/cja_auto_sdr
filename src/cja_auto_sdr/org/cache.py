@@ -8,7 +8,6 @@ repeat analysis runs, and a lock mechanism to prevent concurrent runs.
 from __future__ import annotations
 
 import contextlib
-import errno
 import json
 import logging
 import math
@@ -129,29 +128,7 @@ class OrgReportLock:
     @staticmethod
     def _is_process_running(pid: int) -> bool:
         """Legacy helper kept for compatibility with existing tests."""
-        if isinstance(pid, bool):
-            return False
-        try:
-            normalized_pid = int(pid)
-        except (TypeError, ValueError, OverflowError):
-            return False
-        if normalized_pid <= 0:
-            return False
-        if _lock_backends._IS_WINDOWS:
-            # Signal 0 is CTRL_C_EVENT on Windows, so os.kill is not a probe there.
-            return _lock_backends._is_windows_process_running(normalized_pid)
-        try:
-            os.kill(normalized_pid, 0)  # Signal 0 doesn't kill, just checks
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            # EPERM means the process exists but we do not have permission to signal it.
-            return True
-        except OverflowError:
-            return False
-        except OSError as e:
-            return e.errno == errno.EPERM
+        return _lock_backends.is_process_running(pid)
 
     def get_lock_info(self) -> dict[str, Any] | None:
         """Get information about the current lock holder.
@@ -782,8 +759,8 @@ class OrgReportCache:
         return {
             "data_view_id": summary.data_view_id,
             "data_view_name": summary.data_view_name,
-            "metric_ids": list(summary.metric_ids),
-            "dimension_ids": list(summary.dimension_ids),
+            "metric_ids": sorted(summary.metric_ids),
+            "dimension_ids": sorted(summary.dimension_ids),
             "metric_count": summary.metric_count,
             "dimension_count": summary.dimension_count,
             "status": summary.status,

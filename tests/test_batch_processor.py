@@ -524,7 +524,10 @@ class TestBatchProcessorProcessBatch:
         with (
             patch("cja_auto_sdr.generator.as_completed", return_value=[mock_future]),
             patch("cja_auto_sdr.pipeline.batch.emit_diagnostic") as mock_emit_diagnostic,
+            patch("cja_auto_sdr.generator.SharedValidationCache") as mock_cache_class,
         ):
+            mock_shared_cache = mock_cache_class.return_value
+            mock_shared_cache.get_statistics.return_value = {"hits": 0, "misses": 0, "hit_rate": 0.0}
             processor = BatchProcessor(
                 config_file=mock_config_file,
                 output_dir=temp_output_dir,
@@ -532,9 +535,6 @@ class TestBatchProcessorProcessBatch:
                 enable_cache=True,
                 shared_cache=True,
             )
-            mock_shared_cache = Mock()
-            mock_shared_cache.get_statistics.return_value = {"hits": 0, "misses": 0, "hit_rate": 0.0}
-            processor._shared_cache = mock_shared_cache
 
             with pytest.raises(KeyboardInterrupt):
                 processor.process_batch(["dv_test_12345"])
@@ -652,13 +652,13 @@ class TestBatchProcessorProcessBatch:
         parent.attach_mock(fake_executor.shutdown, "executor_shutdown")
         parent.attach_mock(mock_shared_cache.shutdown, "cache_shutdown")
 
-        processor = BatchProcessor(
-            config_file=mock_config_file,
-            output_dir=temp_output_dir,
-            enable_cache=True,
-            shared_cache=True,
-        )
-        processor._shared_cache = mock_shared_cache
+        with patch("cja_auto_sdr.generator.SharedValidationCache", return_value=mock_shared_cache):
+            processor = BatchProcessor(
+                config_file=mock_config_file,
+                output_dir=temp_output_dir,
+                enable_cache=True,
+                shared_cache=True,
+            )
         with (
             patch("cja_auto_sdr.generator.ProcessPoolExecutor", return_value=fake_executor),
             patch("cja_auto_sdr.generator.as_completed", side_effect=interrupted_as_completed),

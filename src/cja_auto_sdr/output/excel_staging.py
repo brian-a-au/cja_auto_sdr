@@ -58,7 +58,7 @@ def prepare_staged_destination(destination: str | Path, *, label: str = "Excel")
 
 
 @contextmanager
-def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:
+def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:  # noqa: TID251 - this is the helper
     """Stage beside the resolved target, retaining symlinks and ordinary file modes.
 
     New workbooks are created normally inside a short sibling directory,
@@ -71,11 +71,12 @@ def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:
     staging_dir = Path(tempfile.mkdtemp(prefix=".xlsx-", dir=target.parent))
     staged = staging_dir / "workbook.xlsx"
     try:
+        # cja-rule: allow CJA002 this is a shared writer, in a staging folder
         workbook_file = staged.open("wb")
         try:
             # Cell text from the API is data, never a formula (e.g. a name like "=Revenue") and never a
             # hyperlink (xlsxwriter would rewrite "mailto:a@b" and drop URLs over 2079 characters).
-            writer = pd.ExcelWriter(
+            writer = pd.ExcelWriter(  # noqa: TID251 - this is the helper
                 workbook_file,
                 engine="xlsxwriter",
                 engine_kwargs={"options": {"strings_to_formulas": False, "strings_to_urls": False}},
@@ -96,7 +97,8 @@ def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:
         else:
             workbook_file.close()
         if previous_mode is not None:
+            # cja-rule: allow CJA002 this is a shared writer, in a staging folder
             staged.chmod(previous_mode)
-        os.replace(staged, target)
+        os.replace(staged, target)  # noqa: TID251 - this is the Excel helper
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)

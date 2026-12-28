@@ -17,7 +17,6 @@ Version: 1.0.0
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 from functools import partial
@@ -27,6 +26,7 @@ import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
 from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
     SEGMENT_CHILD_KEYS,
     SEGMENT_OPERAND_KEYS,
@@ -516,9 +516,9 @@ class SegmentsInventoryBuilder:
 
         # Serialize definition to JSON string for full fidelity
         try:
-            definition_json_str = json.dumps(definition, separators=(",", ":"))
+            definition_json_str = dumps_json(definition, separators=(",", ":"))
         except (TypeError, ValueError):
-            definition_json_str = json.dumps(str(definition))
+            definition_json_str = dumps_json(str(definition))
 
         return SegmentSummary(
             segment_id=segment_id,

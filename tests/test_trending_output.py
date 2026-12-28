@@ -393,7 +393,7 @@ class TestHtmlWithTrending:
         logger = MagicMock()
         path = write_org_report_html(result, tmp_path / "test.html", str(tmp_path), logger, trending=None)
         content = Path(path).read_text(encoding="utf-8")
-        assert "trending" not in content.lower() or "Trending" not in content
+        assert "trending" not in content.lower()
 
     def test_trending_adds_section(self, tmp_path):
         result = _make_result()

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from cja_auto_sdr.core.frames import component_records
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
     BatchProcessingStats,
     child_nodes,
@@ -432,7 +433,7 @@ class DerivedFieldInventoryBuilder:
         if isinstance(field_def_str, str):
             definition_json_str = field_def_str
         else:
-            definition_json_str = json.dumps(functions, separators=(",", ":"))
+            definition_json_str = dumps_json(functions, separators=(",", ":"))
 
         return DerivedFieldSummary(
             component_id=component_id,
@@ -1628,7 +1629,7 @@ class DerivedFieldInventoryBuilder:
                 continue
 
             # Profile references can have various attribute identifiers
-            attr_name = func_obj.get("attribute", func_obj.get("name", func_obj.get("id", "")))
+            attr_name = func_obj.get("attribute") or func_obj.get("name") or func_obj.get("id") or ""
             namespace = func_obj.get("namespace", "")
 
             if attr_name:

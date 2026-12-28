@@ -28,6 +28,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.cja_mock import make_cja_mock
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -355,7 +357,7 @@ class TestValidateConfigPlatformNonDarwin:
         )
         # Make credentials available so we skip further checks
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = []
         gen.cjapy.CJA.return_value = mock_cja
 
@@ -380,7 +382,7 @@ class TestValidateConfigPlatformNonDarwin:
             python_version_info=(3, 14, 0),
         )
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = []
         gen.cjapy.CJA.return_value = mock_cja
 
@@ -410,7 +412,7 @@ class TestValidateConfigOptionalPackageFound:
         gen = _make_generator_mock(python_version_info=(3, 14, 0))
         gen._CORE_DEPENDENCIES = []
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = []
         gen.cjapy.CJA.return_value = mock_cja
 
@@ -537,7 +539,7 @@ def _run_validate_with_output_dir_result(gen, access_result, capsys):
     """Helper: run validate_config_only with mocked output dir result."""
     from cja_auto_sdr.cli.commands.config import validate_config_only
 
-    mock_cja = MagicMock()
+    mock_cja = make_cja_mock(magic=True)
     mock_cja.getDataViews.return_value = []
     gen.cjapy.CJA.return_value = mock_cja
 
