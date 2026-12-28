@@ -463,7 +463,8 @@ class Lab:
             # The performance summary is sorted by time.
             if not re.search(r" - [A-Z]+ - |<percent>", line)
         ]
-        if not any(word.startswith("--b") for word in result.argv):  # The workers of --batch print at the same time.
+        # The workers of a batch print at the same time.
+        if not any("SDR_Batch" in name for name in result.written):
             facts.add(("order of stdout", *printed))
         facts.update(("stderr", line) for line in _lines(result.stderr, self.folder))
         facts.update(("request", *request, str(count)) for request, count in Counter(result.requests).items())

@@ -49,7 +49,7 @@ MODE_IDS = [mode.name for mode in MODES]
 _ONE_DATA_VIEW = "it is for several data views, and the command line of the test has one"
 
 NO_VISIBLE_EFFECT: dict[str, tuple[frozenset[str] | None, str]] = {
-    "allow_partial": (None, "it needs an API that answers only in part, see tests/test_contract_faults.py"),
+    "allow_partial": (None, "it needs an API that answers only in part"),
     "batch": (frozenset({"quality_report"}), _ONE_DATA_VIEW),
     "cache_ttl": (None, "no time passes in a test"),
     "circuit_timeout": (None, "no time passes in a test"),
@@ -388,7 +388,10 @@ def test_every_spelling_of_an_option_does_the_same(dest, lab):
     """argparse accepts aliases and abbreviations, so code that looks for one name in sys.argv is wrong."""
     names = [name for name in ACTIONS[dest].option_strings if name != option_flag(ACTIONS[dest])]
     short = _shortest_abbreviation(dest)
-    problems = _differences(lab, home_argv(dest), dest, [*names, *([short] if short else [])])
+    argv = home_argv(dest)
+    if dest in CHANCE and dest != "org_sample_seed":
+        argv = (*argv, *sample(ACTIONS["org_sample_seed"]))  # Then two runs take the same sample.
+    problems = _differences(lab, argv, dest, [*names, *([short] if short else [])])
     assert not problems, "Ask args.options_given or the parsed value, not sys.argv:\n" + "\n".join(problems)
 
 
