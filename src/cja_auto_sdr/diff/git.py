@@ -53,6 +53,9 @@ def _run_git_command(
         "text": text,
         "timeout": timeout,
     }
+    if text:
+        # Git writes UTF-8 on every system. Without this, Windows decodes it with the local code page.
+        run_kwargs |= {"encoding": "utf-8", "errors": "replace"}
     if env is not None:
         run_kwargs["env"] = env
     try:
@@ -136,7 +139,7 @@ def git_get_user_info() -> tuple[str, str]:
     return name, email
 
 
-def _write_snapshot_part(path: Path, payload: Any) -> None:
+def _write_snapshot_part(path: Path, payload: object) -> None:
     write_json_atomic_compatible(path, payload, indent=2, ensure_ascii=False, default=str, trailing_newline=False)
 
 

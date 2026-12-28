@@ -37,6 +37,7 @@ def _generator_module() -> ModuleType:
 
 if TYPE_CHECKING:
     from cja_auto_sdr import generator
+    from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
     from cja_auto_sdr.pipeline.models import ProcessingResult
 else:
     generator = LazyModule(__name__, "_generator_module")
@@ -473,8 +474,8 @@ def _run_quality_report_mode(
     effective_log_level: str,
     sdr_format: str,
     processing_start_time: float,
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
     successful_results: list[Any] = []
     quality_report_results: list[Any] = []
@@ -562,8 +563,8 @@ def _run_batch_mode(
     workers_auto: bool,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
     if workers_auto:
         args.workers = generator.auto_detect_workers(num_data_views=len(data_views))
@@ -679,7 +680,7 @@ def _component_counts_text(result: ProcessingResult) -> str:
 
 
 def _print_single_mode_inventory_summary(
-    result: Any,
+    result: ProcessingResult,
     *,
     inventory_order: list[str],
     include_segments: bool,
@@ -722,7 +723,7 @@ def _print_single_mode_inventory_summary(
         )
 
 
-def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> bool:
+def _handle_single_mode_git_commit(args: argparse.Namespace, result: ProcessingResult) -> bool:
     """Run the optional --git-commit step.
 
     Returns False when the Git step failed and must fail the run (inconclusive
@@ -845,7 +846,7 @@ def _run_batch_git_commits(
     return all_ok
 
 
-def _handle_single_mode_open(args: argparse.Namespace, result: Any) -> None:
+def _handle_single_mode_open(args: argparse.Namespace, result: ProcessingResult) -> None:
     if not (getattr(args, "open", False) and result.emitted_output_files):
         return
 
@@ -868,8 +869,8 @@ def _run_single_mode(
     processing_start_time: float,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
     # When streaming the SDR JSON to stdout (--output stdout/- with --format json),
     # keep stdout clean by routing all human-facing output to stderr.
@@ -993,8 +994,8 @@ def execute_sdr_processing_modes(
     workers_auto: bool,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
     workers_requested_value: str | int | None = None,
     api_auto_tune_requested: bool = False,
     circuit_breaker_enabled: bool = False,

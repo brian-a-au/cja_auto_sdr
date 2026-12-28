@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from cja_auto_sdr.cli.commands.discovery import _extract_dataset_info, _fetch_datasets
+from tests.cja_mock import make_cja_mock
 
 
 def _run_dataset_fetch(
@@ -22,7 +23,7 @@ def _run_dataset_fetch(
     exclude_pattern: str | None = None,
     sort_expression: str | None = None,
 ) -> tuple[str, MagicMock]:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = connections or []
     cja.getDataViews.return_value = data_views or []
     result = _fetch_datasets(
@@ -243,7 +244,7 @@ def test_repeated_dataset_ids_keep_connection_scoped_metadata_separate() -> None
 
 
 def test_json_hydrates_schema_by_id_only_for_referenced_connections() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": "dg_used",
@@ -308,7 +309,7 @@ def test_json_hydrates_schema_by_id_only_for_referenced_connections() -> None:
 
 
 def test_schema_detail_failure_preserves_collection_metadata_without_permission_warning() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": "dg_1",
@@ -345,7 +346,7 @@ def test_schema_detail_failure_preserves_collection_metadata_without_permission_
 
 
 def test_partial_schema_detail_response_preserves_collection_metadata() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": "dg_1",
@@ -381,7 +382,7 @@ def test_partial_schema_detail_response_preserves_collection_metadata() -> None:
 
 
 def test_schema_detail_hydrates_matching_subset_without_changing_other_datasets() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": "dg_1",
@@ -421,7 +422,7 @@ def test_schema_detail_hydrates_matching_subset_without_changing_other_datasets(
 
 
 def test_mismatched_connection_detail_cannot_cross_contaminate_shared_dataset_id() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": "dg_1",
@@ -502,7 +503,7 @@ def test_enriched_json_projects_exactly_to_the_legacy_contract() -> None:
 
 
 def test_schema_hydration_is_limited_to_connections_in_final_json_rows() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getConnections.return_value = [
         {
             "id": f"dg_{suffix}",

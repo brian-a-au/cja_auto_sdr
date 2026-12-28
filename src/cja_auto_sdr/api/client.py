@@ -353,8 +353,7 @@ def initialize_cja(
             try:
                 # Attempt to list data views to verify connection with retry
                 test_call = make_api_call_with_retry(
-                    # cja-rule: allow CJA001 a sign-in test, which needs no complete list
-                    cja.getDataViews,
+                    cja.getDataViews,  # type: ignore[deprecated]  # one page is enough for a connection test
                     logger=logger,
                     operation_name="getDataViews (connection test)",
                 )

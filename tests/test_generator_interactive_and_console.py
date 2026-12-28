@@ -17,6 +17,7 @@ from cja_auto_sdr.core.exceptions import CJASDRError
 from cja_auto_sdr.org.cache import DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST, OrgReportCache
 from cja_auto_sdr.org.models import ComponentInfo, OrgReportComparison, OrgReportConfig
 from cja_auto_sdr.org.writers import build_org_report_json_data
+from tests.cja_mock import make_cja_mock
 
 
 def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
@@ -53,7 +54,7 @@ def _history_eligible_result(result):
 @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
 @patch("cja_auto_sdr.generator.cjapy")
 def test_interactive_select_dataviews_retries_and_parses_ranges(mock_cjapy: Mock, _mock_config: Mock):
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getDataViews.return_value = _mock_data_views()
     mock_cjapy.CJA.return_value = mock_cja
 
@@ -66,7 +67,7 @@ def test_interactive_select_dataviews_retries_and_parses_ranges(mock_cjapy: Mock
 @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
 @patch("cja_auto_sdr.generator.cjapy")
 def test_interactive_select_dataviews_cancelled(mock_cjapy: Mock, _mock_config: Mock):
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getDataViews.return_value = _mock_data_views()
     mock_cjapy.CJA.return_value = mock_cja
 
@@ -82,7 +83,7 @@ def test_interactive_select_dataviews_config_failure(_mock_config: Mock):
 @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
 @patch("cja_auto_sdr.generator.cjapy")
 def test_interactive_wizard_full_flow_with_retries(mock_cjapy: Mock, _mock_config: Mock):
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getDataViews.return_value = _mock_data_views()
     mock_cjapy.CJA.return_value = mock_cja
 
@@ -112,7 +113,7 @@ def test_interactive_wizard_full_flow_with_retries(mock_cjapy: Mock, _mock_confi
 @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
 @patch("cja_auto_sdr.generator.cjapy")
 def test_interactive_wizard_cancelled_at_confirmation(mock_cjapy: Mock, _mock_config: Mock):
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getDataViews.return_value = _mock_data_views()
     mock_cjapy.CJA.return_value = mock_cja
 
@@ -131,7 +132,7 @@ def test_interactive_wizard_config_failure(_mock_config: Mock):
 def test_interactive_wizard_quit_at_yes_no_prompt(mock_cjapy: Mock, _mock_config: Mock):
     """cli/interactive.py line 291: entering 'q' at a yes/no prompt returns None,
     cancelling the wizard from the Segments-inventory question."""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getDataViews.return_value = _mock_data_views()
     mock_cjapy.CJA.return_value = mock_cja
 
@@ -252,7 +253,7 @@ def test_run_org_report_all_formats_branch(tmp_path: Path, rich_org_report_resul
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary") as mock_append_summary,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_analyzer = Mock()
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
@@ -291,7 +292,7 @@ def test_run_org_report_stats_only_and_csv_stdout_guard(tmp_path: Path, rich_org
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_analyzer = Mock()
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
@@ -319,7 +320,7 @@ def test_run_org_report_stats_only_and_csv_stdout_guard(tmp_path: Path, rich_org
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         mock_analyzer = Mock()
         mock_analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = mock_analyzer
@@ -369,7 +370,7 @@ def test_run_org_report_reports_alias_and_individual_format_branches(tmp_path: P
         stack.enter_context(patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"))
         stack.enter_context(patch("cja_auto_sdr.generator.append_github_step_summary"))
 
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -414,7 +415,7 @@ def test_run_org_report_cache_and_comparison_error_paths(tmp_path: Path, rich_or
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         cache = Mock()
         cache.get_stats.return_value = {"entries": 3}
         mock_cache_cls.return_value = cache
@@ -461,7 +462,7 @@ def test_run_org_report_trending_window_uses_persistent_snapshot_cache(tmp_path:
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.side_effect = [first_result, second_result]
         mock_analyzer_cls.return_value = analyzer
@@ -529,7 +530,7 @@ def test_run_org_report_trending_window_includes_legacy_snapshot_history(tmp_pat
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -573,7 +574,7 @@ def test_run_org_report_trending_window_prunes_snapshot_history(tmp_path: Path, 
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -632,7 +633,7 @@ def test_run_org_report_trending_window_pins_compare_baseline_into_window(tmp_pa
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -697,7 +698,7 @@ def test_run_org_report_trending_window_deduplicates_explicit_previous_trending_
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -749,7 +750,7 @@ def test_run_org_report_trending_window_renders_across_file_formats_with_persist
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -828,7 +829,7 @@ def test_run_org_report_trending_window_persists_sampled_history_for_inspection(
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = sampled_result
         mock_analyzer_cls.return_value = analyzer
@@ -895,7 +896,7 @@ def test_run_org_report_trending_window_preserves_eligible_history_across_inelig
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -932,7 +933,7 @@ def test_run_org_report_without_trending_window_leaves_output_unchanged(tmp_path
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -970,7 +971,7 @@ def test_run_org_report_comparison_os_error_still_writes_report_then_fails(
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1021,7 +1022,7 @@ def test_run_org_report_comparison_ineligible_legacy_baseline_still_writes_repor
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1062,7 +1063,7 @@ def test_run_org_report_failure_paths(tmp_path: Path, rich_org_report_result):
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = empty_result
         mock_analyzer_cls.return_value = analyzer
@@ -1083,7 +1084,7 @@ def test_run_org_report_failure_paths(tmp_path: Path, rich_org_report_result):
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.side_effect = CJASDRError("analysis failed")
         mock_analyzer_cls.return_value = analyzer
@@ -1110,7 +1111,7 @@ def test_run_org_report_alias_output_value_error_returns_controlled_failure(
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1190,7 +1191,7 @@ def test_run_org_report_org_stats_json_stdout_branch(tmp_path: Path, capsys, ric
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1246,7 +1247,7 @@ def test_run_org_report_org_stats_console_uses_cached_trending_for_low_fidelity_
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -1308,7 +1309,7 @@ def test_run_org_report_trending_window_uses_current_snapshot_when_persist_fails
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = current
         mock_analyzer_cls.return_value = analyzer
@@ -1381,7 +1382,7 @@ def test_run_org_report_defensive_unsupported_format_fallback(tmp_path: Path, ri
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1410,7 +1411,7 @@ def test_run_org_report_data_alias_and_internal_csv_stdout_branch(tmp_path: Path
         patch("cja_auto_sdr.generator.build_org_step_summary", return_value="summary"),
         patch("cja_auto_sdr.generator.append_github_step_summary"),
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1435,7 +1436,7 @@ def test_run_org_report_data_alias_and_internal_csv_stdout_branch(tmp_path: Path
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.return_value = result
         mock_analyzer_cls.return_value = analyzer
@@ -1469,7 +1470,7 @@ def test_run_org_report_file_not_found_and_keyboard_interrupt_paths(tmp_path: Pa
         patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         patch("cja_auto_sdr.generator.OrgComponentAnalyzer") as mock_analyzer_cls,
     ):
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         analyzer = Mock()
         analyzer.run_analysis.side_effect = KeyboardInterrupt
         mock_analyzer_cls.return_value = analyzer

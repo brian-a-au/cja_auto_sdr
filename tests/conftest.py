@@ -1,10 +1,12 @@
 """Pytest configuration and fixtures for CJA SDR Generator tests"""
 
+import itertools
 import json
 import os
+import random
 import sys
+import time
 from pathlib import Path
-from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -18,8 +20,77 @@ from cja_auto_sdr.org.models import (
     OrgReportResult,
     SimilarityPair,
 )
+from tests import hermetic
 from tests.category_rules import auto_test_markers_for_file
+from tests.cja_mock import make_cja_mock
 from tests.logging_isolation import restore_logging_state, snapshot_logging_state
+
+_SNAPSHOT = pytest.StashKey[hermetic.Snapshot]()
+_ROOT_ENTRIES = pytest.StashKey[set[str]]()
+_LEFT_IN_ROOT = pytest.StashKey[set[str]]()
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--order-seed",
+        default=None,
+        help="Run the tests in a random order. Give a number to repeat an order, or 'random' for a new one.",
+    )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config):
+    # The workers of pytest-xdist must all collect the same order. They read the option from the command
+    # line again, so the main process hands them its number in the environment.
+    if config.getoption("--order-seed") == "random":
+        config.option.order_seed = os.environ.setdefault("PYTEST_ORDER_SEED", str(random.randrange(1_000_000)))
+    hermetic.install()
+    if config.option.basetemp:
+        hermetic.allow_folder(config.option.basetemp)
+    hermetic.block_network_for_child_processes(os.environ)
+    config.stash[_ROOT_ENTRIES] = hermetic.root_entries()
+
+
+def pytest_report_header(config):
+    seed = config.getoption("--order-seed")
+    return f"random test order, repeat it with: --order-seed {seed}" if seed else None
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    """Remember the state of the process before any fixture of the test runs."""
+    item.stash[_SNAPSHOT] = hermetic.begin(item.nodeid)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    """Fail a test that touched the outside world or left something behind, after its own teardown."""
+    try:
+        result = yield
+    finally:
+        problems = hermetic.end(item.stash[_SNAPSHOT])
+    if problems:
+        pytest.fail("\n\n".join(problems), pytrace=False)
+    return result
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail the run when a child process of a test left a new file in the repository root."""
+    config = session.config
+    if hasattr(config, "workerinput"):
+        return  # a pytest-xdist worker; the controller checks once, after all of them
+    left = hermetic.root_entries() - config.stash[_ROOT_ENTRIES]
+    if left and exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    config.stash[_LEFT_IN_ROOT] = left
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    left = config.stash.get(_LEFT_IN_ROOT, None)
+    if left:
+        terminalreporter.section("files left in the repository root", red=True)
+        terminalreporter.line(f"{sorted(left)}: a command that a test started wrote them. {hermetic.WHY}")
 
 
 @pytest.fixture(autouse=True)
@@ -37,19 +108,34 @@ def restore_logging_state_after_test():
     restore_logging_state(saved)
 
 
+@pytest.fixture(scope="session")
+def private_folders(tmp_path_factory):
+    """Yield a new empty folder for each request. mktemp() would list all earlier ones every time."""
+    base = tmp_path_factory.mktemp("private")
+    return (base / str(number) for number in itertools.count())
+
+
 @pytest.fixture(autouse=True)
-def isolate_home_dir(tmp_path_factory, monkeypatch):
-    """Point the home directory at an empty temporary folder for every test.
+def isolate_home_and_working_folder(private_folders, monkeypatch):
+    """Give every test an empty home folder and an empty working folder.
 
     The org report lock and cache default to ~/.cja_auto_sdr/, and profiles to
     ~/.cja/. Without this, tests wrote lock and cache files into the real home
     folder, and parallel workers that used the same org ID blocked each other
     on one shared lock file. Path.home() reads HOME on POSIX and USERPROFILE on
     Windows. Tests that need a specific home still set HOME themselves.
+
+    config.json, .env and logs/ are looked up in the working folder. In the
+    repository root a test would find the files of the developer there, pass or
+    fail because of them, and leave its output behind.
     """
-    home = tmp_path_factory.mktemp("home")
+    folder = next(private_folders)
+    home, work = folder / "home", folder / "work"
+    home.mkdir(parents=True)
+    work.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(work)
 
 
 CREDENTIAL_VARIABLES = ("ORG_ID", "CLIENT_ID", "SECRET", "SCOPES", "SANDBOX", "CJA_PROFILE", "CJA_HOME")
@@ -84,6 +170,18 @@ def block_adobe_sign_in(monkeypatch):
         raise AssertionError("A test tried to call Adobe's sign-in service. Stub sign_in.post_token_request.")
 
     monkeypatch.setattr(sign_in, "post_token_request", _blocked)
+
+
+@pytest.fixture
+def pass_time(monkeypatch):
+    """Move the monotonic clock forward, so that a test of a time limit needs no sleep: ``pass_time(1.5)``."""
+    real_clock, moved = time.monotonic, [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: real_clock() + moved[0])
+
+    def advance(seconds: float) -> None:
+        moved[0] += seconds
+
+    return advance
 
 
 @pytest.fixture
@@ -153,8 +251,6 @@ def pytest_collection_modifyitems(config, items):
     and local development can target fast unit runs, smoke checks, and broader
     integration coverage without requiring per-test boilerplate.
     """
-    del config  # Hook signature requires config even though classification is static.
-
     for item in items:
         module_name = Path(str(item.fspath)).name
         existing_markers = {marker.name for marker in item.iter_markers()}
@@ -164,6 +260,10 @@ def pytest_collection_modifyitems(config, items):
             if marker_name not in existing_markers:
                 item.add_marker(getattr(pytest.mark, marker_name))
                 existing_markers.add(marker_name)
+
+    seed = config.getoption("--order-seed")
+    if seed:
+        random.Random(seed).shuffle(items)
 
 
 @pytest.fixture
@@ -425,7 +525,7 @@ def mock_config_file(tmp_path):
 @pytest.fixture
 def mock_cja_instance():
     """Create a mock CJA instance"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
 
     # Mock data views
     mock_cja.getDataViews.return_value = [
@@ -931,7 +1031,7 @@ def sample_complex_calculated_metric():
 @pytest.fixture
 def mock_cja_with_calculated_metrics(sample_simple_calculated_metric, sample_complex_calculated_metric):
     """Create a mock CJA instance that returns calculated metrics"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
 
     # Return calculated metrics as a DataFrame
     mock_cja.getCalculatedMetrics.return_value = pd.DataFrame(
@@ -944,6 +1044,6 @@ def mock_cja_with_calculated_metrics(sample_simple_calculated_metric, sample_com
 @pytest.fixture
 def mock_cja_with_no_calculated_metrics():
     """Create a mock CJA instance with no calculated metrics"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getCalculatedMetrics.return_value = pd.DataFrame()
     return mock_cja

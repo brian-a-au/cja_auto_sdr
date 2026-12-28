@@ -213,7 +213,7 @@ class OrgComponentAnalyzer:
         self._lock_runtime_state.ownership_lost = True
 
     @staticmethod
-    def _normalize_lock_info_text(value: Any) -> str | None:
+    def _normalize_lock_info_text(value: object) -> str | None:
         if value is None:
             return None
         text = str(value).strip()
@@ -241,11 +241,11 @@ class OrgComponentAnalyzer:
         return None
 
     @classmethod
-    def _normalize_lock_info_pid(cls, value: Any) -> int | None:
+    def _normalize_lock_info_pid(cls, value: object) -> int | None:
         return cls._normalize_lock_info_int(value)
 
     @classmethod
-    def _normalize_lock_info_version(cls, value: Any) -> int | None:
+    def _normalize_lock_info_version(cls, value: object) -> int | None:
         return cls._normalize_lock_info_int(value)
 
     @classmethod
@@ -289,7 +289,7 @@ class OrgComponentAnalyzer:
         return host_identity or owner_identity
 
     @classmethod
-    def _extract_contention_lock_info(cls, lock_info: Any) -> tuple[int | None, str | None, str | None, str | None]:
+    def _extract_contention_lock_info(cls, lock_info: object) -> tuple[int | None, str | None, str | None, str | None]:
         """Normalize holder metadata with legacy-aware host/owner precedence."""
         if not isinstance(lock_info, Mapping):
             return None, None, None, None
@@ -954,7 +954,7 @@ class OrgComponentAnalyzer:
         validation), so callers fall back to the per-data-view lookup.
         """
 
-        def _present(value: Any) -> Any:
+        def _present(value: object) -> object:
             # DataFrame-sourced rows use NaN for missing values.
             if value is None or (isinstance(value, float) and math.isnan(value)):
                 return None
@@ -1497,7 +1497,8 @@ class OrgComponentAnalyzer:
         # Build cluster objects
         cluster_members: dict[int, list[int]] = defaultdict(list)
         for idx, label in enumerate(labels):
-            cluster_members[label].append(idx)
+            # fcluster labels are numpy int32, which json cannot serialize.
+            cluster_members[int(label)].append(idx)
 
         clusters = []
         for cluster_id, member_indices in cluster_members.items():
@@ -1524,8 +1525,7 @@ class OrgComponentAnalyzer:
 
             clusters.append(
                 DataViewCluster(
-                    # fcluster labels are numpy int32, which json cannot serialize.
-                    cluster_id=int(cluster_id),
+                    cluster_id=cluster_id,
                     cluster_name=cluster_name,
                     data_view_ids=dv_ids,
                     data_view_names=dv_names,

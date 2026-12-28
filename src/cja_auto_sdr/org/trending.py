@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
 from cja_auto_sdr.core.json_io import load_json_cached
@@ -38,6 +38,9 @@ from cja_auto_sdr.org.snapshot_utils import (
     snapshot_mapping_int,
     snapshot_mapping_list,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +170,7 @@ def _trim_snapshot_window(
 # ---------------------------------------------------------------------------
 
 
-def _data_view_row_has_error(data_view: Any) -> bool:
+def _data_view_row_has_error(data_view: object) -> bool:
     """Return True when a serialized data-view row represents a failed fetch."""
     return org_report_data_view_row_has_error(data_view)
 
@@ -178,7 +181,7 @@ def _successful_data_view_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
     return list(state.successful_data_views)
 
 
-def _snapshot_threshold_labels(data: dict[str, Any]) -> dict[str, str]:
+def _snapshot_threshold_labels(data: Mapping[str, Any]) -> dict[str, str]:
     """Return the thresholds that a snapshot was made with, as they apply to its counts."""
     parameters = _mapping_dict(data.get("parameters", {}))
     labels: dict[str, str] = {}
@@ -196,7 +199,7 @@ def _snapshot_threshold_labels(data: dict[str, Any]) -> dict[str, str]:
 
 
 def _extract_snapshot_from_json(
-    data: dict[str, Any],
+    data: Mapping[str, Any],
     *,
     source_path: str | Path | None = None,
 ) -> TrendingSnapshot | None:

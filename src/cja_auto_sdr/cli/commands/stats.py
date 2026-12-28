@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import sys
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, overload
+from typing import TYPE_CHECKING, Literal, TypedDict, overload
 
 import cjapy
 
@@ -39,6 +39,7 @@ def _generator_module() -> ModuleType:
 
 if TYPE_CHECKING:
     from cja_auto_sdr import generator
+    from cja_auto_sdr.cli.commands.discovery import _ComponentFetchSpec
     from cja_auto_sdr.core.logging import AnyLogger
 else:
     generator = LazyModule(__name__, "_generator_module")
@@ -368,7 +369,7 @@ def _require_numeric_component_count_for_stats(
     cja: cjapy.CJA,
     data_view_id: str,
     *,
-    fetch_spec: Any,
+    fetch_spec: _ComponentFetchSpec,
     component_label: str,
 ) -> int:
     """Return a strict numeric component count for stats rows or raise for invalid payloads."""

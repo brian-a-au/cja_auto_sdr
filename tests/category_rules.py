@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 PRIMARY_TEST_MARKERS = ("unit", "integration", "e2e", "smoke")
-ALL_TEST_MARKERS = (*PRIMARY_TEST_MARKERS, "slow")
+# Markers on top of the primary one. "contract" selects tests/test_contract_*.py, which also run on
+# Windows and macOS.
+ALL_TEST_MARKERS = (*PRIMARY_TEST_MARKERS, "slow", "contract")
 
 
 def _module_name_tokens(module_name: str) -> frozenset[str]:
@@ -26,6 +28,9 @@ def file_scoped_test_markers(module_name: str) -> tuple[str, ...]:
 
     if "slow" in tokens or "perf" in tokens:
         markers.append("slow")
+
+    if module_name.startswith("test_contract_"):
+        markers.append("contract")
 
     return tuple(markers)
 

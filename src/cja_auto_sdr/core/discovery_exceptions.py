@@ -22,7 +22,7 @@ _DATAVIEW_LOOKUP_NOT_FOUND_MESSAGE_MARKERS = (
 _HTTP_STATUS_CODE_RE = re.compile(r"\b([1-5]\d{2})\b")
 
 
-def coerce_http_status_code(value: Any) -> int | None:
+def coerce_http_status_code(value: object) -> int | None:
     """Best-effort coercion of status-like values into an HTTP status code."""
     if isinstance(value, bool):
         return None
@@ -88,7 +88,7 @@ def extract_http_status_codes(error: Exception) -> set[int]:
     return status_codes
 
 
-def is_service_failure_payload(payload: Any) -> bool:
+def is_service_failure_payload(payload: object) -> bool:
     """Return True when an API answer says that the request failed, not that the item is missing.
 
     A data view that does not exist, or that the credentials cannot see, answers 404 or 403.
@@ -110,7 +110,7 @@ def is_service_failure_payload(payload: Any) -> bool:
     return not any(marker in text for marker in _DATAVIEW_LOOKUP_NOT_FOUND_MESSAGE_MARKERS)
 
 
-def payload_error_text(payload: Any) -> str:
+def payload_error_text(payload: object) -> str:
     """Return the status and the message of an API error body in one line."""
     if not isinstance(payload, Mapping):
         return f"unexpected answer of type {type(payload).__name__}"

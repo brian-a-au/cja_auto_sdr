@@ -19,6 +19,7 @@ Version: 1.0.0
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -29,7 +30,9 @@ from cja_auto_sdr.api.resilience import make_api_call_with_retry
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
+    FORMULA_CHILD_KEYS,
     BatchProcessingStats,
+    child_nodes,
     coerce_display_text,
     coerce_scalar_text,
     extract_owner,
@@ -550,9 +553,11 @@ class CalculatedMetricsInventoryBuilder:
         parsed = self._parse_formula(formula, extra_nodes=top_filters)
 
         # Extract format metadata
-        polarity = metric_data.get("polarity", "positive")
-        metric_type = metric_data.get("type", "decimal")
+        polarity = self._coerce_display_text(metric_data.get("polarity", "positive"))
+        metric_type = self._coerce_display_text(metric_data.get("type", "decimal"))
         precision = metric_data.get("precision", 0)
+        if isinstance(precision, float) and not math.isfinite(precision):
+            precision = None  # JSON output cannot hold an infinite number
 
         # Extract governance fields
         approved = bool(metric_data.get("approved", False))
@@ -578,7 +583,7 @@ class CalculatedMetricsInventoryBuilder:
         site_title = self._coerce_display_text(metric_data.get("siteTitle", ""), fallback="")
 
         # Generate formula summary
-        summary_formula: Any = formula
+        summary_formula: object = formula
         if any(isinstance(f, dict) for f in top_filters):
             summary_formula = {"func": "calc-metric", "formula": formula, "filters": top_filters}
         formula_summary = self._generate_formula_summary(summary_formula, parsed)
@@ -620,19 +625,19 @@ class CalculatedMetricsInventoryBuilder:
             definition_json=definition_json_str,
         )
 
-    def _normalize_func_name(self, value: Any) -> str:
+    def _normalize_func_name(self, value: object) -> str:
         """Normalize function names to comparable string keys."""
         return normalize_func_name(value)
 
-    def _coerce_scalar_text(self, value: Any) -> str:
+    def _coerce_scalar_text(self, value: object) -> str:
         """Convert scalar values to text while ignoring null/object payloads."""
         return coerce_scalar_text(value)
 
-    def _coerce_display_text(self, value: Any, fallback: str = "") -> str:
+    def _coerce_display_text(self, value: object, fallback: str = "") -> str:
         """Normalize text values for summaries/dataclass fields."""
         return coerce_display_text(value, fallback=fallback)
 
-    def _normalize_reference_value(self, value: Any) -> str:
+    def _normalize_reference_value(self, value: object) -> str:
         """Normalize IDs and reference values from mixed payload shapes."""
         if value is None:
             return ""
@@ -656,7 +661,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _parse_formula(
         self,
-        formula: Any,
+        formula: object,
         depth: int = 0,
         extra_nodes: list[Any] | None = None,
     ) -> dict[str, Any]:
@@ -680,7 +685,7 @@ class CalculatedMetricsInventoryBuilder:
         max_nesting = depth
         total_conditionals = 0
 
-        def traverse(node: Any, current_depth: int) -> None:
+        def traverse(node: object, current_depth: int) -> None:
             nonlocal total_operators, max_nesting, total_conditionals
 
             if not isinstance(node, dict):
@@ -733,36 +738,8 @@ class CalculatedMetricsInventoryBuilder:
                     if clean_segment:
                         segment_refs.add(clean_segment)
 
-            # Traverse child nodes
-            for key in [
-                "col1",
-                "col2",
-                "col",
-                "metric",
-                "val",
-                "formula",
-                "then",
-                "else",
-                "left",
-                "right",
-                "condition",
-                "cond",
-                "field",
-                "value",
-                "operand",
-                "dividend",
-                "divisor",
-                "success-metric",  # Experiment functions, e.g. waskr-lift
-            ]:
-                if key in node and isinstance(node[key], dict):
-                    traverse(node[key], current_depth + 1)
-
-            # Handle lists of operands
-            for key in ["operands", "values", "metrics", "columns", "cols", "filters"]:
-                if key in node and isinstance(node[key], list):
-                    for item in node[key]:
-                        if isinstance(item, dict):
-                            traverse(item, current_depth + 1)
+            for _key, child in child_nodes(node, FORMULA_CHILD_KEYS):
+                traverse(child, current_depth + 1)
 
         traverse(formula, depth)
         for extra in extra_nodes or []:
@@ -829,7 +806,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _generate_formula_summary(
         self,
-        formula: Any,
+        formula: object,
         parsed: dict[str, Any],
     ) -> str:
         """Generate a brief human-readable summary of what the calculated metric does."""
@@ -1028,7 +1005,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return "Custom calculated metric"
 
-    def _build_formula_expression(self, node: Any, max_depth: int = 4) -> str:
+    def _build_formula_expression(self, node: object, max_depth: int = 4) -> str:
         """Build a formula expression string like 'A / B' or 'SUM(A, B)'."""
         if not isinstance(node, dict) or max_depth <= 0:
             return ""
@@ -1182,7 +1159,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _get_add_operands(self, formula: Any) -> list[str]:
+    def _get_add_operands(self, formula: object) -> list[str]:
         """Extract all operands from an add operation."""
         if not isinstance(formula, dict):
             return []
@@ -1200,7 +1177,7 @@ class CalculatedMetricsInventoryBuilder:
                     operands.append(name)
         return operands
 
-    def _describe_condition(self, formula: Any) -> str:
+    def _describe_condition(self, formula: object) -> str:
         """Generate a brief description of an if condition."""
         if not isinstance(formula, dict):
             return ""
@@ -1245,7 +1222,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _get_short_id(self, full_id: Any) -> str:
+    def _get_short_id(self, full_id: object) -> str:
         """Get a shortened version of an ID for display."""
         normalized_id = self._normalize_reference_value(full_id)
         if not normalized_id:
@@ -1295,7 +1272,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _normalize_formula_node(self, node: Any) -> dict[str, Any] | None:
+    def _normalize_formula_node(self, node: object) -> dict[str, Any] | None:
         """Normalize formula payloads to a dict node for downstream parsing."""
         if isinstance(node, dict):
             return node

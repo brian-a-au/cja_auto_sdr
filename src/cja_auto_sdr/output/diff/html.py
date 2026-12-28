@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -54,7 +54,7 @@ def write_diff_html_output(
 
         _html_escape = html.escape  # Capture before nested functions shadow 'html'
 
-        def _safe_html_escape(value: Any) -> str:
+        def _safe_html_escape(value: object) -> str:
             """Escape arbitrary values safely for HTML rendering."""
             return _html_escape("" if value is None else str(value))
 

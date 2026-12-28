@@ -47,7 +47,7 @@ class TestCJASDRError:
         assert issubclass(CJASDRError, Exception)
 
     def test_raise_and_catch(self):
-        with pytest.raises(Exception):
+        with pytest.raises(Exception, match="test"):
             raise CJASDRError("test")
 
     def test_empty_details(self):

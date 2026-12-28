@@ -23,6 +23,8 @@ from cja_auto_sdr.output.watch_event import ErrorEvent, serialize_event
 from cja_auto_sdr.pipeline.watch import WatchCycleRunner
 
 if TYPE_CHECKING:
+    import argparse
+
     import cjapy
 
     from cja_auto_sdr.core.logging import AnyLogger
@@ -148,7 +150,7 @@ class _NullCja:
         raise ConnectionError("test mode: no real CJA client")
 
 
-def _resolve_cja_client(args: Any) -> cjapy.CJA:
+def _resolve_cja_client(args: argparse.Namespace) -> cjapy.CJA:
     """Resolve a configured cja client for the watch loop.
 
     Mirrors the two-step pattern used by cli/commands/list.py:150-163:
@@ -172,7 +174,7 @@ def _resolve_cja_client(args: Any) -> cjapy.CJA:
     return generator.cjapy.CJA()
 
 
-def run_watch(args: Any, *, cja: cjapy.CJA | None = None) -> int:
+def run_watch(args: argparse.Namespace, *, cja: cjapy.CJA | None = None) -> int:
     """Run the watch loop. Returns the process exit code (always 0 on clean exit)."""
     # Imported lazily to avoid a circular import with generator → cli.commands.watch.
     from cja_auto_sdr.generator import RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS, _exit_error

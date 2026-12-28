@@ -10,16 +10,15 @@ Validates that parallel validation:
 import logging
 import os
 import sys
+import threading
 import time
+from unittest.mock import patch
 
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cja_auto_sdr.api.cache import ValidationCache
 from cja_auto_sdr.generator import DataQualityChecker
-
-_TIMING_RUNS = 5
-_PARALLEL_ABSOLUTE_OVERHEAD_SECONDS = 0.05
 
 
 class TestParallelValidation:
@@ -145,58 +144,30 @@ class TestParallelValidation:
         assert not any(issue["Category"] == "Duplicates" for issue in dimensions_cached)
 
     def test_parallel_performance_improvement(self, large_metrics_df, large_dimensions_df):
-        """Verify parallel validation performs reasonably (may have overhead on small datasets)"""
-        logger = logging.getLogger("test")
+        """Metrics and dimensions are checked at the same time, and each only once.
 
-        # Interleave sequential and parallel runs and compare the best of each
-        iterations = _TIMING_RUNS
-        seq_times = []
-        par_times = []
+        A comparison of measured times failed at random on busy machines.
+        """
+        checker = DataQualityChecker(logging.getLogger("test"))
+        both_run = threading.Barrier(2, timeout=30)
+        real_check = checker.check_all_quality_issues_optimized
+        checked = []
 
-        for _ in range(iterations):
-            # Sequential timing
-            seq_checker = DataQualityChecker(logger)
-            seq_start = time.perf_counter()
-            seq_checker.check_all_quality_issues_optimized(
-                large_metrics_df,
-                "Metrics",
-                ["id", "name", "type"],
-                ["id", "name", "description"],
-            )
-            seq_checker.check_all_quality_issues_optimized(
-                large_dimensions_df,
-                "Dimensions",
-                ["id", "name", "type"],
-                ["id", "name", "description"],
-            )
-            seq_times.append(time.perf_counter() - seq_start)
+        def check(df, item_type, *args, **kwargs):
+            checked.append(item_type)
+            both_run.wait()  # raises BrokenBarrierError when the other check has not started
+            return real_check(df, item_type, *args, **kwargs)
 
-            # Parallel timing
-            par_checker = DataQualityChecker(logger)
-            par_start = time.perf_counter()
-            par_checker.check_all_parallel(
+        with patch.object(checker, "check_all_quality_issues_optimized", side_effect=check):
+            checker.check_all_parallel(
                 metrics_df=large_metrics_df,
                 dimensions_df=large_dimensions_df,
                 metrics_required_fields=["id", "name", "type"],
                 dimensions_required_fields=["id", "name", "type"],
                 critical_fields=["id", "name", "description"],
             )
-            par_times.append(time.perf_counter() - par_start)
 
-        # Minimum is the least noise-sensitive estimate of real cost
-        seq_duration = min(seq_times)
-        par_duration = min(par_times)
-
-        speedup = seq_duration / par_duration if par_duration > 0 else 0
-        print(f"\nSpeedup: {speedup:.2f}x (Sequential best: {seq_duration:.3f}s, Parallel best: {par_duration:.3f}s)")
-
-        # Verify parallel doesn't add excessive overhead (within 200% of sequential, or a small
-        # absolute allowance for millisecond-scale runs where thread and tqdm setup dominate).
-        # Real performance gains are seen with larger, more complex data views (seconds)
-        max_allowed = max(seq_duration * 3.0, seq_duration + _PARALLEL_ABSOLUTE_OVERHEAD_SECONDS)
-        assert par_duration <= max_allowed, (
-            f"Parallel adds excessive overhead: seq={seq_duration:.3f}s, par={par_duration:.3f}s (>200% slower)"
-        )
+        assert sorted(checked) == ["Dimensions", "Metrics"]
 
     def test_parallel_with_empty_dataframes(self):
         """Verify parallel validation handles empty DataFrames"""

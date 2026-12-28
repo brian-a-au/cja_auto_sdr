@@ -23,8 +23,10 @@ from cja_auto_sdr.output.watch_event import (
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.diff.models import DataViewSnapshot, DiffSummary
 
-def _changes_by_category(summary: Any) -> dict[str, dict[str, int]]:
+
+def _changes_by_category(summary: DiffSummary) -> dict[str, dict[str, int]]:
     return {
         "dimensions": {
             "added": summary.dimensions_added,
@@ -49,7 +51,7 @@ def _changes_by_category(summary: Any) -> dict[str, dict[str, int]]:
     }
 
 
-def _snapshot_id(snap: Any) -> str:
+def _snapshot_id(snap: DataViewSnapshot) -> str:
     # Stable per-snapshot identifier for the event stream. Falls back to id() if
     # the snapshot has no `created_at` (legacy snapshots) — never raises.
     created = getattr(snap, "created_at", None) or ""

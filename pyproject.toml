@@ -100,6 +100,8 @@ dev = [
     "types-tqdm>=4.67",
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
+    # The HTTP client of notion-client. The tests answer its requests.
+    "httpx>=0.27",
     "markdown-it-py>=4.0",
     "jsonschema>=4.0",
     "apache-ossie",
@@ -142,6 +144,7 @@ select = [
     "TID",  # tidy imports
     "A",    # flake8-builtins
     "PLE",  # pylint errors
+    "PGH",  # pygrep-hooks (a mock assertion that is not called, a blanket type: ignore or noqa)
     "RSE",  # unnecessary parens on raise
     "PLW",  # pylint warnings
     "T",    # flake8-print (catch stray print statements)
@@ -164,6 +167,7 @@ select = [
     "Q",    # flake8-quotes
     "COM",  # flake8-commas (trailing commas)
     "TCH",  # flake8-type-checking
+    "ANN401", # no Any for a parameter or a return value, because mypy checks nothing on an Any
     # The next rules are here because of past bugs. See "Code rules" in CONTRIBUTING.md.
     "BLE001",   # blind except: log the error with its traceback, raise, or give the reason (a hidden profile error)
     "PLW1514",  # open() without encoding (credential files were read with the locale encoding)
@@ -197,6 +201,8 @@ check-typed-exception = true
 "getpass.getpass".msg = "It shows the secret when there is no terminal. Use read_secret() from core/profiles.py."
 "json.dump".msg = "It writes NaN, which is not JSON, and it can leave half a file. Use write_json_atomic_compatible() or dumps_json() from core/json_io.py."
 "json.dumps".msg = "It writes NaN, which is not JSON. Use dumps_json() from core/json_io.py."
+"json.load".msg = "It returns Any, so mypy checks nothing on the result. Use load_json() from core/json_io.py, and test the type before you read a field."
+"json.loads".msg = "It returns Any, so mypy checks nothing on the result. Use parse_json() from core/json_io.py, and test the type before you read a field."
 "multiprocessing.Manager".msg = "Its server process must be stopped on every exit path. Use SharedValidationCache."
 "os.chmod".msg = "The file is open to other users until the call. Give file_mode= to a writer in core/json_io.py."
 "os.kill".msg = "On Windows os.kill(pid, 0) sends Ctrl+C. Use is_process_running() from core/locks/backends.py."
@@ -228,15 +234,19 @@ check-typed-exception = true
 "src/cja_auto_sdr/output/diff/grouped.py" = ["RUF001"]  # intentional Unicode arrow (→) in output
 "src/cja_auto_sdr/output/diff/pr_comment.py" = ["RUF001", "RUF003", "PERF401"]  # intentional Unicode emoji (➕➖✏️); PERF401: append-in-slice-loop pattern preserved from generator.py
 "src/cja_auto_sdr/output/sdr/__init__.py" = ["ERA001", "RUF001", "RUF003"]  # ERA001: section header comments; RUF001/3: intentional Unicode symbols
-"tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002", "BLE001", "PLW1510", "PLW1514", "S112", "TID251"]
+"tests/**" = ["ANN401", "B007", "B009", "B023", "B026", "B905", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002", "BLE001", "PLW1510", "PLW1514", "S112", "TID251"]
 "tests/contract_site/**" = ["INP001"]  # a folder for PYTHONPATH that holds one sitecustomize module, not a package
 "tests/test_notion_writer.py" = ["RUF001", "RUF003"]  # intentional Unicode emoji (ℹ ⚠ 🔴) in severity-icon assertions
+"scripts/**" = ["ANN401"]  # standalone scripts, not checked by mypy
 "scripts/check_code_rules.py" = ["T201", "SIM102"]  # intentional CLI output; SIM102: a rule reads better with one test on each line
 "scripts/orchestrator.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/create_sample_outputs.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/stress_test.py" = ["T201"]  # intentional CLI output in standalone script
 "scripts/smoke_test_production.py" = ["T201"]  # intentional CLI output in standalone script
-"examples/**" = ["INP001", "T201"]  # INP001: not a package; T201: example scripts use print
+"examples/**" = ["ANN401", "TID251", "INP001", "T201"]  # INP001: not a package; T201: example scripts use print
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true  # a wrapper passes *args and **kwargs on as they are
 
 [tool.ruff.lint.isort]
 known-first-party = ["cja_auto_sdr"]
@@ -246,11 +256,16 @@ known-first-party = ["cja_auto_sdr"]
 # file. Fix a new error with a real type or a real None check. When an ignore cannot be
 # avoided, give it its error code and a reason.
 files = ["src/cja_auto_sdr"]
-mypy_path = "typings"  # local types for cjapy, which ships none
+plugins = ["scripts/mypy_api_text.py"]  # reports a raw API text inside an f-string
+mypy_path = "typings"  # local types for cjapy and scipy, which ship none
 python_version = "3.11"
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+extra_checks = true
 check_untyped_defs = true
 strict_equality = true
 warn_redundant_casts = true
@@ -258,7 +273,10 @@ warn_unused_ignores = true
 warn_unused_configs = true
 warn_return_any = true
 enable_error_code = [
+    "deprecated",  # typings/cjapy marks the calls that need a wrapper
+    "exhaustive-match",
     "ignore-without-code",
+    "mutable-override",
     "possibly-undefined",
     "redundant-self",
     "truthy-bool",
@@ -269,7 +287,7 @@ enable_error_code = [
 # Libraries that ship no types. Name each one here. Never set ignore_missing_imports for all
 # modules, because a misspelled import would then pass.
 [[tool.mypy.overrides]]
-module = ["argcomplete.*", "scipy.*", "xlsxwriter.*"]
+module = ["argcomplete.*", "xlsxwriter.*"]
 ignore_missing_imports = true
 
 [tool.uv.sources]

@@ -18,7 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A dry run no longer shows a component count of 0 when the components could not be read:** it now shows `N/A` and a warning, and it no longer says that all validations passed. The summary of an `--inventory-only` run shows `N/A` in the same case.
 - **A full disk no longer destroys the old output file:** the tool now makes sure that the new content fits before it overwrites a file. The error message names the file.
 - **`--prune-snapshots` with an `--output` file in a folder that cannot be written no longer deletes snapshots:** it now checks the folder first and exits 1.
+- **`--prune-snapshots` no longer stops with a traceback** when the folder holds a snapshot file whose data view ID is not a text. It skips that file.
+- **`--profile-import` for a profile that already exists now writes its message to stderr.**
 - **Progress bars no longer appear in logs:** they are shown only when the stream is a terminal.
+- **Names in Markdown reports are escaped everywhere:** a name with a `<`, a link or a backtick could change the page, for example in the headings of a diff report, in the pull request comment and in the GitHub step summary. Such a name is now shown as it is.
+- **Data quality issues name each item:** items without a name were listed as `nan`. They are now listed with their ID.
+- **A large Notion page is sent in smaller requests,** because Notion refuses a request that is too large.
+- **Text that an Excel cell cannot hold is cut with a mark:** a cell holds 32,767 characters. A longer text, for example a long description, was cut without a sign. It now ends with `…` in every Excel report.
+- **A data view without an owner no longer gets the owner `None` in a snapshot.**
+- **The inventories show functions that this version does not know:** a new Adobe function inside a calculated metric, a segment or a derived field was left out, and the references inside it were lost. The function name is now listed, and its references are kept. `--ignore-fields` for references covers them too. A segment summary now says how many conditions it does not show.
+- **An unusual tag name or polarity no longer stops an inventory:** when the API sends a number or a list there, the value is shown as text.
+- **`--org-report --use-cache` gives the same report as a run without the cache:** with `--no-component-types` the cached report still counted the types of the components.
 - **`--profile-add` no longer shows the client secret while you type it** when Python cannot hide the text, e.g. when no terminal is available. It now stops and tells you to use `--profile-import`. This check existed before, but it never took effect.
 - **A JSON file that is not UTF-8 text, or that holds a very long number, now gives a clear error in every place that reads one.** Profile files, lock files, the config file check and `--push-to-notion` still ended in a traceback for some of these files.
 - **An error or Ctrl+C now leaves the old file as it was** for the `--output` file of the discovery commands and `--stats`, the quality report, the sample config, the CSV files of the org report and of a diff, and the files that `--git-commit` writes. Before, the old file could be left empty or half written.
@@ -26,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The same input now gives the same output each time** in the message about unknown config fields, the valid types of `--show-only`, the interactive selection of data views and the drift scores.
 - **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
 - **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
+- **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
 
 ## [3.18.0] - 2026-12-24
 

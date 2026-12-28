@@ -30,7 +30,6 @@ import re
 import subprocess
 import sys
 import threading
-import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -427,7 +426,7 @@ class FakeAdobe:
                 if "delay" in answer:
                     if marker := os.environ.get(DELAY_MARKER_VARIABLE):
                         Path(marker).touch()
-                    time.sleep(answer["delay"])
+                    threading.Event().wait(answer["delay"])
                     break
                 if error := answer.get("raise"):
                     raise exception_type(error)(f"contract test: {error}")

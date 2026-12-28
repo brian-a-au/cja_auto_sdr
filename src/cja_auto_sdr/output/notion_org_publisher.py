@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_database import (
@@ -30,12 +30,13 @@ from cja_auto_sdr.output.writers.notion import (
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
+    from cja_auto_sdr.org.models import OrgReportResult
 
 __all__ = ["publish_org_report_catalog_to_notion"]
 
 
 def publish_org_report_catalog_to_notion(
-    org_report: Any,
+    org_report: OrgReportResult,
     *,
     output_dir: str | Path,
     logger: AnyLogger,

@@ -920,7 +920,7 @@ class TestDiffRunSummaryAdvisoryRollup:
         from cja_auto_sdr.diff.commands import _populate_diff_advisory_rollup
 
         result = _make_minimal_diff_result()
-        _populate_diff_advisory_rollup(None, result, changes_only=False)  # no error
+        assert _populate_diff_advisory_rollup(None, result, changes_only=False) is None  # no error
 
     def test_populate_diff_advisory_rollup_with_breaking_changes(self):
         from cja_auto_sdr.diff.commands import _populate_diff_advisory_rollup
@@ -1008,7 +1008,7 @@ class TestOrgReportRunSummaryAdvisories:
         from cja_auto_sdr.generator import _populate_org_report_advisory_rollup
 
         result = _make_minimal_org_result()
-        _populate_org_report_advisory_rollup(None, result, trending=None)  # no error
+        assert _populate_org_report_advisory_rollup(None, result, trending=None) is None  # no error
 
     def test_advisory_rollup_with_failures(self):
         """Advisory rollup captures fetch_failures from OrgReportResult."""

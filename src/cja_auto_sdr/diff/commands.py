@@ -28,6 +28,8 @@ from cja_auto_sdr.output.diff.common import _display_name
 from cja_auto_sdr.output.excel_staging import prepare_staged_destination
 
 if TYPE_CHECKING:
+    import cjapy
+
     from cja_auto_sdr.core.api_types import ApiText
     from cja_auto_sdr.diff.models import DiffResult
 
@@ -186,7 +188,7 @@ def _emit_api_failure_hint(exc: Exception) -> None:
         generator._print_api_hint(exc, file=sys.stderr)
 
 
-def _sign_in() -> Any:
+def _sign_in() -> cjapy.CJA:
     """Create the CJA client, which signs in, and mark a failure as one of the sign-in."""
     try:
         return generator.cjapy.CJA()

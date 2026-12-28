@@ -93,7 +93,7 @@ def test_format_notion_allowed_in_org_report_mode():
         workers=1,
         watch_data_views=None,
     )
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.ORG_REPORT)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.ORG_REPORT) is None
 
 
 def test_format_notion_allowed_in_push_to_notion_mode():
@@ -103,7 +103,7 @@ def test_format_notion_allowed_in_push_to_notion_mode():
         push_to_notion="./sdr.json",
         skip_validation=False,
     )
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.PUSH_TO_NOTION)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.PUSH_TO_NOTION) is None
 
 
 def test_format_notion_allowed_in_sdr_mode():
@@ -112,7 +112,7 @@ def test_format_notion_allowed_in_sdr_mode():
         format="notion",
         skip_validation=False,
     )
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR) is None
 
 
 # Mode flags that --push-to-notion must reject. _run_mode_checks dispatches by

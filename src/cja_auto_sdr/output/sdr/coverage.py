@@ -196,7 +196,7 @@ def _skip_reason(detail: str) -> str:
     return text
 
 
-def _status_field(status: Any, name: str) -> str:
+def _status_field(status: object, name: str) -> str:
     value = status.get(name) if isinstance(status, Mapping) else getattr(status, name, None)
     return str(value or "")
 
@@ -316,7 +316,7 @@ def build_sdr_coverage(
     return SdrCoverage(rows=tuple(rows), quality=quality)
 
 
-def coverage_frame_from_json(value: Any) -> pd.DataFrame | None:
+def coverage_frame_from_json(value: object) -> pd.DataFrame | None:
     """Rebuild the ``Coverage`` sheet from the ``coverage`` object of a saved SDR JSON file.
 
     Returns ``None`` when *value* is absent or does not have the shape that

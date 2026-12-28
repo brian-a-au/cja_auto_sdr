@@ -25,6 +25,7 @@ from cja_auto_sdr.generator import (
     write_org_report_json,
 )
 from cja_auto_sdr.org.cache import OrgReportCache
+from tests.cja_mock import make_cja_mock
 
 
 def create_mock_data_views(count: int = 5, prefix: str = "DV") -> list:
@@ -477,7 +478,7 @@ class TestOrgReportIntegration:
 
     def test_empty_org_handling(self):
         """Test handling of organization with no data views."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = []
 
         logger = logging.getLogger("test_empty")
@@ -492,7 +493,7 @@ class TestOrgReportIntegration:
 
     def test_data_view_with_error(self):
         """Test handling of data views that return errors."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = create_mock_data_views(2)
 
         # First DV succeeds, second raises error
@@ -535,7 +536,7 @@ class TestCacheValidationBatch:
         """Test that cache validation uses metadata from getDataViews() instead of individual calls."""
         from cja_auto_sdr.org.cache import OrgReportCache
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
 
         # Data views with modification dates
         data_views = [

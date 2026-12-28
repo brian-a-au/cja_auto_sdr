@@ -60,6 +60,6 @@ class LazyModule:
         self._module_name = module_name
         self._loader_name = loader_name
 
-    def __getattr__(self, name: str) -> Any:
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         load = getattr(sys.modules[self._module_name], self._loader_name)
         return getattr(load(), name)

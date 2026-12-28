@@ -64,6 +64,7 @@ from cja_auto_sdr.generator import (
     validate_data_view,
     write_html_output,
 )
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -229,7 +230,7 @@ class TestParseEnvCredentialsContent:
 class TestValidateDataViewException:
     def test_recoverable_api_exception_returns_false(self):
         """A recoverable API exception in validate_data_view is caught and logged."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = ValueError("Unexpected crash")
         logger = _make_logger()
         logger.setLevel(logging.DEBUG)
@@ -239,7 +240,7 @@ class TestValidateDataViewException:
 
     def test_exception_with_non_string_id(self):
         """Edge case: validate_data_view with a non-standard ID that causes issues."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = TypeError("NoneType has no attribute")
         logger = _make_logger()
         result = validate_data_view(mock_cja, "dv_bad", logger)
@@ -567,7 +568,7 @@ class TestProcessInventorySummaryImportErrors:
         mock_logger = MagicMock()
         mock_setup_log.return_value = mock_logger
         mock_log_ctx.return_value = mock_logger
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV"}
         mock_init_cja.return_value = mock_cja
         mock_display.return_value = {"data_view_id": "dv_test"}
@@ -596,7 +597,7 @@ class TestProcessInventorySummaryImportErrors:
         mock_logger = MagicMock()
         mock_setup_log.return_value = mock_logger
         mock_log_ctx.return_value = mock_logger
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV"}
         mock_init_cja.return_value = mock_cja
         mock_display.return_value = {"data_view_id": "dv_test"}
@@ -707,7 +708,7 @@ class TestResolveDataViewNamesFuzzyError:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "Production Analytics"},
         ]
@@ -836,7 +837,7 @@ class TestHandleDiffCommand:
         capsys,
     ):
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
 
         mock_sm = MagicMock()
@@ -900,7 +901,7 @@ class TestHandleDiffCommand:
         tmp_path,
     ):
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
 
         mock_sm = MagicMock()
@@ -958,7 +959,7 @@ class TestHandleDiffCommand:
         capsys,
     ):
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
 
         mock_sm = MagicMock()
@@ -1096,7 +1097,7 @@ class TestHandleDiffSnapshotCommand:
         capsys,
     ):
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
 
         mock_sm = MagicMock()
@@ -1154,7 +1155,7 @@ class TestHandleDiffSnapshotCommand:
         capsys,
     ):
         mock_config.return_value = (True, "mock", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
 
         mock_sm = MagicMock()
@@ -2049,7 +2050,7 @@ class TestProcessSingleDataviewExceptions:
         mock_logger.handlers = []
         mock_setup_log.return_value = mock_logger
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_init_cja.return_value = mock_cja
 
         metrics_df = pd.DataFrame({"id": ["m1"], "name": ["Met 1"], "type": ["std"]})

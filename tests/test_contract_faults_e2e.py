@@ -1,6 +1,6 @@
 """Faults that need real processes: worker processes, closed pipes, no terminal, and signals.
 
-The rules are in ``contract_oracles``, as for ``test_contract_faults.py``. Every run has a
+The rules are in ``contract_run_oracles``, as for ``test_contract_faults.py``. Every run has a
 time limit, so a command that waits for ever is a failure.
 """
 
@@ -26,7 +26,7 @@ from tests.contract_harness import (
     run_cli_subprocess,
     subprocess_environment,
 )
-from tests.contract_oracles import (
+from tests.contract_run_oracles import (
     error_report_problems,
     json_document,
     stream_problems,

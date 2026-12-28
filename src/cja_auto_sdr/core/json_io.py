@@ -11,7 +11,7 @@ import stat
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ParamSpec
+from typing import IO, TYPE_CHECKING, Any, ParamSpec, TypeAlias, TypeGuard
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -37,7 +37,38 @@ _DEFAULT_ATOMIC_FILE_MODE = 0o600
 _PASSTHROUGH_SCALAR_TYPES = frozenset({str, int, bool, type(None)})
 
 
-def replace_non_finite(value: Any) -> Any:
+# ---------------------------------------------------------------------------
+# Reading JSON
+# ---------------------------------------------------------------------------
+
+# Any value that a JSON file or an API answer can hold.
+JsonValue: TypeAlias = "dict[str, JsonValue] | list[JsonValue] | str | int | float | bool | None"
+JsonObject: TypeAlias = dict[str, JsonValue]
+
+
+def load_json(file: IO[str] | IO[bytes]) -> JsonValue:
+    """Parse JSON from an open file. Use this in place of ``json.load``, which ruff forbids in ``src/``.
+
+    ``json.load`` returns ``Any``, and mypy checks nothing on it. A file on disk can be damaged
+    or edited, so its root can be a list or a number, and a field can have any type. With
+    ``JsonValue``, mypy reports each ``.get()`` or index that has no ``isinstance`` check before it.
+    """
+    value: JsonValue = json.load(file)  # noqa: TID251 - this is the helper
+    return value
+
+
+def parse_json(text: str | bytes) -> JsonValue:
+    """Parse JSON from text. Use this in place of ``json.loads``, for the reason in ``load_json``."""
+    value: JsonValue = json.loads(text)  # noqa: TID251 - this is the helper
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Writing JSON
+# ---------------------------------------------------------------------------
+
+
+def replace_non_finite(value: object) -> object:
     """Return a copy of *value* with every float NaN/inf/-inf replaced by ``None``.
 
     Recurses into dicts, lists, and tuples. numpy floating scalars are handled too;
@@ -58,7 +89,7 @@ def replace_non_finite(value: Any) -> Any:
     return value
 
 
-def _is_numpy_floating(value: Any) -> bool:
+def _is_numpy_floating(value: object) -> TypeGuard[float]:
     """True for numpy floating scalars (np.float32/64) without importing numpy."""
     cls = type(value)
     return cls.__module__ == "numpy" and isinstance(value, numbers.Real) and cls.__name__.startswith("float")
@@ -89,9 +120,9 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def dumps_json(
-    value: Any,
+    value: object,
     *,
-    default: Callable[[Any], Any] | None = None,
+    default: Callable[[Any], object] | None = None,
     reject_non_finite: bool = False,
     **options: Any,
 ) -> str:
@@ -107,7 +138,7 @@ def dumps_json(
         if reject_non_finite or "Out of range float" not in str(exc):
             raise
 
-    def finite_default(item: Any) -> Any:
+    def finite_default(item: object) -> object:
         assert default is not None  # For type checkers. It is used only when there is a default.
         return replace_non_finite(default(item))
 
@@ -119,7 +150,7 @@ def dumps_json(
 
 
 def _dumps_json_text(
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -172,7 +203,7 @@ def _errors_name_the_target(writer: Callable[_P, Path]) -> Callable[_P, Path]:
 @_errors_name_the_target
 def write_json_atomic(
     path: str | Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None = 2,
     ensure_ascii: bool = True,
@@ -307,7 +338,7 @@ def _write_direct_text_compatible(
 
 def _write_direct_json_compatible(
     path: Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -330,7 +361,7 @@ def _write_direct_json_compatible(
 
 def _stage_json_write(
     tmp_path: Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -391,7 +422,7 @@ def _write_new_atomic_compatible(
 @_errors_name_the_target
 def write_json_atomic_compatible(
     path: str | Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None = 2,
     ensure_ascii: bool = True,
@@ -521,12 +552,12 @@ def _load_json_cached_by_stat(
     _inode: int,
     _mtime_ns: int,
     _size: int,
-) -> Any:
+) -> JsonValue:
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        return load_json(f)
 
 
-def load_json_cached(path: str | os.PathLike[str]) -> Any:
+def load_json_cached(path: str | os.PathLike[str]) -> JsonValue:
     """Parse a JSON file, memoized by path, file identity, mtime, and size.
 
     The file can hold any JSON value, so callers check the type of the result.

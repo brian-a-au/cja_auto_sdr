@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 from cja_auto_sdr.generator import process_single_dataview
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -170,7 +171,7 @@ def _setup_api_mocks(
     logger.setLevel(logging.DEBUG)
     mock_setup_logging.return_value = logger
 
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_init_cja.return_value = mock_cja
 
     mock_fetcher = Mock()
@@ -717,7 +718,7 @@ class TestEndToEndPipeline:
         logger = logging.getLogger("e2e_fail")
         logger.handlers = []
         mock_setup_logging.return_value = logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         # Simulate invalid DV by returning empty lookup_data
         mock_fetcher = Mock()
@@ -752,7 +753,7 @@ class TestEndToEndPipeline:
         logger = logging.getLogger("e2e_empty")
         logger.handlers = []
         mock_setup_logging.return_value = logger
-        mock_init_cja.return_value = Mock()
+        mock_init_cja.return_value = make_cja_mock()
 
         mock_fetcher = Mock()
         mock_fetcher.fetch_all_data.return_value = (

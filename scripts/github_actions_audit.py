@@ -110,7 +110,7 @@ def run_cja_command(
 
 
 def _parse_discovered_data_views(stdout: str) -> list[str]:
-    payload = json.loads(stdout)
+    payload = json.loads(stdout)  # noqa: TID251 - mypy does not check scripts
     if isinstance(payload, list):
         views = payload
     elif isinstance(payload, dict):
@@ -318,7 +318,7 @@ def run_audit(
 
 def _load_manifest(manifest_path: str | Path) -> list[str]:
     with open(manifest_path, encoding="utf-8") as f:
-        payload = json.load(f)
+        payload = json.load(f)  # noqa: TID251 - mypy does not check scripts
 
     if isinstance(payload, list):
         candidates = payload
@@ -339,7 +339,7 @@ def validate_manifest_snapshots(manifest_path: str | Path) -> list[str]:
         if not candidate.is_file():
             raise FileNotFoundError(f"Manifest entry does not exist: {entry}")
         with open(candidate, encoding="utf-8") as f:
-            payload = json.load(f)
+            payload = json.load(f)  # noqa: TID251 - mypy does not check scripts
         if not isinstance(payload, dict) or "snapshot_version" not in payload:
             raise ValueError(f"Manifest entry is not a valid snapshot JSON file: {entry}")
     return manifest_entries

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -26,6 +26,7 @@ from cja_auto_sdr.inventory.calculated_metrics import (
     CalculatedMetricSummary,
 )
 from cja_auto_sdr.inventory.utils import BatchProcessingStats
+from tests.cja_mock import make_cja_mock
 
 # ==================== FIXTURES ====================
 
@@ -169,7 +170,7 @@ def sample_addition_calc_metric():
 @pytest.fixture
 def mock_cja_instance(sample_simple_calc_metric, sample_complex_calc_metric):
     """Create a mock CJA instance with calculated metrics"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getCalculatedMetrics.return_value = pd.DataFrame([sample_simple_calc_metric, sample_complex_calc_metric])
     return mock_cja
 
@@ -177,7 +178,7 @@ def mock_cja_instance(sample_simple_calc_metric, sample_complex_calc_metric):
 @pytest.fixture
 def mock_cja_instance_list_response(sample_simple_calc_metric, sample_complex_calc_metric):
     """Create a mock CJA instance that returns a list (not DataFrame)"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric, sample_complex_calc_metric]
     return mock_cja
 
@@ -185,7 +186,7 @@ def mock_cja_instance_list_response(sample_simple_calc_metric, sample_complex_ca
 @pytest.fixture
 def mock_cja_instance_empty():
     """Create a mock CJA instance with no calculated metrics"""
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_cja.getCalculatedMetrics.return_value = pd.DataFrame()
     return mock_cja
 
@@ -237,7 +238,7 @@ class TestCalculatedMetricsInventoryBuilder:
 
     def test_metric_references_extracted(self, sample_simple_calc_metric):
         """Test that metric references are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -250,7 +251,7 @@ class TestCalculatedMetricsInventoryBuilder:
 
     def test_segment_references_extracted(self, sample_complex_calc_metric):
         """Test that segment references are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_complex_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -262,7 +263,7 @@ class TestCalculatedMetricsInventoryBuilder:
 
     def test_functions_extracted(self, sample_simple_calc_metric):
         """Test that functions are extracted correctly"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -273,7 +274,7 @@ class TestCalculatedMetricsInventoryBuilder:
 
     def test_owner_extracted(self, sample_simple_calc_metric):
         """Test that owner is extracted from nested structure"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -290,7 +291,7 @@ class TestCalculatedMetricsInventoryBuilder:
             "description": "",
             "owner": {"name": "Test"},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric_no_def]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -307,7 +308,7 @@ class TestCalculatedMetricsInventoryBuilder:
             "owner": {"name": "Test"},
             "definition": {"formula": {"func": "metric", "name": "metrics/revenue"}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric_nan_id]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -390,7 +391,7 @@ class TestComplexityScore:
 
     def test_simple_metric_low_complexity(self, sample_simple_calc_metric):
         """Test that simple metrics have low complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -401,7 +402,7 @@ class TestComplexityScore:
 
     def test_nested_metric_higher_complexity(self, sample_nested_calc_metric):
         """Test that nested metrics have higher complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_nested_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -412,7 +413,7 @@ class TestComplexityScore:
 
     def test_segment_metric_adds_complexity(self, sample_complex_calc_metric):
         """Test that segment filters add complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_complex_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -425,7 +426,7 @@ class TestComplexityScore:
 
     def test_conditional_metric_adds_complexity(self, sample_conditional_calc_metric):
         """Test that conditional logic adds complexity"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_conditional_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -443,7 +444,7 @@ class TestFormulaSummary:
 
     def test_division_summary(self, sample_simple_calc_metric):
         """Test formula summary for division"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_simple_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -455,7 +456,7 @@ class TestFormulaSummary:
 
     def test_addition_summary(self, sample_addition_calc_metric):
         """Test formula summary for addition"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_addition_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -471,7 +472,7 @@ class TestFormulaSummary:
 
     def test_segment_summary(self, sample_complex_calc_metric):
         """Test formula summary for segmented metric"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_complex_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -487,7 +488,7 @@ class TestFormulaSummary:
 
     def test_conditional_summary(self, sample_conditional_calc_metric):
         """Test formula summary for conditional metric"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [sample_conditional_calc_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -512,7 +513,7 @@ class TestEdgeCases:
             "description": "",
             "definition": {"func": "calc-metric", "formula": {"func": "metric", "name": "metrics/visits"}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -530,7 +531,7 @@ class TestEdgeCases:
             "owner": "string_owner",
             "definition": {"func": "calc-metric", "formula": {"func": "metric", "name": "metrics/visits"}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -546,7 +547,7 @@ class TestEdgeCases:
             "description": "",
             "definition": {"func": "calc-metric", "formula": {}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -557,7 +558,7 @@ class TestEdgeCases:
 
     def test_api_error_handling(self):
         """Test handling of API errors"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.side_effect = Exception("API Error")
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -569,7 +570,7 @@ class TestEdgeCases:
 
     def test_none_response(self):
         """Test handling of None API response"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = None
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -579,7 +580,7 @@ class TestEdgeCases:
 
     def test_unexpected_response_type(self):
         """Test handling of unexpected response type"""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = "unexpected"
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -595,7 +596,7 @@ class TestEdgeCases:
             "description": "",
             "definition": {"func": "calc-metric", "formula": 1.0},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -615,7 +616,7 @@ class TestEdgeCases:
                 "formula": {"func": "metric", "name": 123},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -637,7 +638,7 @@ class TestEdgeCases:
                 },
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -653,7 +654,7 @@ class TestEdgeCases:
             "description": "",
             "definition": {"func": "calc-metric", "formula": {"func": "metric", "name": "metrics/revenue"}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = ["bad_payload", valid_metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -677,7 +678,7 @@ class TestEdgeCases:
                 },
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -697,7 +698,7 @@ class TestEdgeCases:
                 "formula": {"func": {"bad": "metric"}, "name": "metrics/revenue"},
             },
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -715,7 +716,7 @@ class TestEdgeCases:
             "modified": pd.Timestamp("2025-01-16T11:45:00Z"),
             "definition": {"func": "calc-metric", "formula": {"func": "metric", "name": "metrics/revenue"}},
         }
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getCalculatedMetrics.return_value = [metric]
 
         builder = CalculatedMetricsInventoryBuilder()
@@ -1867,7 +1868,7 @@ class TestGenerateFormulaSummary:
         }
         parsed = self._make_parsed(formula)
         result = self.builder._generate_formula_summary(formula, parsed)
-        assert "ombine" in result or "metric" in result.lower() or len(result) > 0
+        assert "ombine" in result
 
     def test_generic_single_metric_ref(self):
         """Generic fallback: based on single metric."""
@@ -1882,7 +1883,7 @@ class TestGenerateFormulaSummary:
         }
         parsed = self._make_parsed(formula)
         result = self.builder._generate_formula_summary(formula, parsed)
-        assert "based on" in result.lower() or len(result) > 0
+        assert "based on" in result.lower()
 
     def test_generic_no_metric_refs_returns_custom(self):
         """Generic fallback with no metric refs returns default."""

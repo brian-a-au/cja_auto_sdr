@@ -15,12 +15,15 @@ import os
 import sys
 from collections.abc import Callable
 from contextvars import ContextVar
-from typing import Any, ParamSpec, TextIO, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TextIO, TypeVar
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.exceptions import api_connection_hint
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.logging import JSONFormatter
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.pipeline.models import ProcessingResult
 
 _ERRORS_AS_JSON: ContextVar[bool] = ContextVar("cja_auto_sdr_errors_as_json", default=False)
 _P = ParamSpec("_P")
@@ -143,7 +146,7 @@ _ERROR_TYPE_OF_FAILURE_CODE = {
 
 
 def report_failed_result(
-    result: Any, *, label: str = "FAILED", with_id: bool = False, file: TextIO | None = None
+    result: ProcessingResult, *, label: str = "FAILED", with_id: bool = False, file: TextIO | None = None
 ) -> None:
     """Report the failure of one data view in SDR mode. *result* is a ``ProcessingResult``."""
     message = str(result.error_message)

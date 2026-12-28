@@ -2,7 +2,7 @@
 
 The modes come from ``MODES`` of the harness, the endpoints from the requests of a healthy
 run, and the options that take a path from the real parser. The rules are in
-``contract_oracles``. A new mode, endpoint or option is therefore covered with no edit here.
+``contract_run_oracles``. A new mode, endpoint or option is therefore covered with no edit here.
 Runs that need real processes are in ``test_contract_faults_e2e.py``.
 """
 
@@ -33,7 +33,7 @@ from tests.contract_harness import (
     mode_ids,
     run_cli,
 )
-from tests.contract_oracles import (
+from tests.contract_run_oracles import (
     Accepted,
     error_report_problems,
     hidden_failure_problems,

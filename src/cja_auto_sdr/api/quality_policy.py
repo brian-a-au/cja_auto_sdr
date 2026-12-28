@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
@@ -14,7 +13,7 @@ import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
 from cja_auto_sdr.core.error_output import print_document
-from cja_auto_sdr.core.json_io import dumps_json, write_csv_atomic_compatible, write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import dumps_json, load_json, write_csv_atomic_compatible, write_json_atomic_compatible
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -48,12 +47,12 @@ QUALITY_POLICY_ALLOWED_KEYS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _canonical_quality_policy_key(raw_key: Any) -> str:
+def _canonical_quality_policy_key(raw_key: object) -> str:
     """Normalize policy keys so `fail-on-quality` and `fail_on_quality` are equivalent."""
     return str(raw_key).strip().lower().replace("-", "_")
 
 
-def _parse_non_negative_policy_int(value: Any, *, key: str) -> int:
+def _parse_non_negative_policy_int(value: object, *, key: str) -> int:
     """Validate a quality policy integer field.
 
     Strictly accepts JSON integer values (rejects bool, float, and string
@@ -66,7 +65,7 @@ def _parse_non_negative_policy_int(value: Any, *, key: str) -> int:
     return value
 
 
-def _parse_boolean_policy_flag(value: Any, *, key: str) -> bool:
+def _parse_boolean_policy_flag(value: object, *, key: str) -> bool:
     """Validate a quality policy boolean field."""
     if not isinstance(value, bool):
         raise ValueError(f"quality policy '{key}' must be a boolean")
@@ -85,16 +84,17 @@ def load_quality_policy(policy_file: str | Path) -> dict[str, Any]:
         raise FileNotFoundError(f"Policy file not found: {policy_path}")
 
     with open(policy_path, encoding="utf-8") as f:
-        payload = json.load(f)
+        payload = load_json(f)
 
     if not isinstance(payload, dict):
         raise ValueError("Quality policy must be a JSON object")
 
     # Allow either flat policy or nested payloads.
-    if isinstance(payload.get("quality_policy"), dict):
-        payload = payload["quality_policy"]
-    elif isinstance(payload.get("quality"), dict):
-        payload = payload["quality"]
+    for wrapper_key in ("quality_policy", "quality"):
+        nested = payload.get(wrapper_key)
+        if isinstance(nested, dict):
+            payload = nested
+            break
 
     normalized_payload = {_canonical_quality_policy_key(key): value for key, value in payload.items()}
     unknown_keys = sorted(set(normalized_payload) - QUALITY_POLICY_ALLOWED_KEYS)

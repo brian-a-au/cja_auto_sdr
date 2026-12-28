@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from cja_auto_sdr.generator import __version__, main
 else:
 
-    def __getattr__(name: str) -> Any:
+    def __getattr__(name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         if name in __all__:
             from cja_auto_sdr import generator
 

@@ -20,7 +20,6 @@ lock on a sidecar ``.notion_pages.json.lock`` file.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from collections.abc import Iterator
@@ -28,7 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import parse_json, write_json_atomic_compatible
 
 REGISTRY_FILENAME = ".notion_pages.json"
 _LOCK_SUFFIX = ".lock"
@@ -68,7 +67,7 @@ def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
     lock_path = _lock_path_for(registry_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # cja-rule: allow CJA002 the lock file, which has no content
-    fd = lock_path.open("a+")
+    fd = lock_path.open("a+", encoding="utf-8")
     try:
         try:
             import fcntl  # POSIX
@@ -123,7 +122,7 @@ def _coerce_entry(raw: object) -> RegistryEntry:
 
 def _parse_registry(text: str) -> dict[str, RegistryEntry]:
     """Parse registry text. Raises ValueError when it is not a JSON object."""
-    data = json.loads(text)
+    data = parse_json(text)
     if not isinstance(data, dict):
         raise ValueError(f"expected a JSON object, found {type(data).__name__}")
     return {str(k): _coerce_entry(v) for k, v in data.items()}
