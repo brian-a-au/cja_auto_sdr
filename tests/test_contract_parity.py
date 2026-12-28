@@ -146,19 +146,36 @@ def _diff(**options: Any) -> DiffResult:
     return comparator.compare(_snapshot("old"), _snapshot("new"), "Before", "After")
 
 
-@pytest.mark.parametrize("options", [{}, {"changes_only": True}, {"side_by_side": True}], ids=str)
-def test_every_diff_renderer_shows_every_field(options, tmp_path):
+LONG_TAIL = " with a long tail" * 1200
+"""Two such texts do not fit into one Excel cell."""
+
+DIFF_CASES: dict[str, tuple[dict[str, bool], str, str]] = {
+    "default": ({}, "", "After"),
+    "changes_only": ({"changes_only": True}, "", "After"),
+    "side_by_side": ({"side_by_side": True}, "", "After"),
+    "long_texts": ({"changes_only": True}, LONG_TAIL, "After"),
+    "equal_labels": ({}, "", "Before"),
+}
+"""Name -> (options of the renderers, what follows each marker, label of the target)."""
+
+
+@pytest.mark.parametrize("case", DIFF_CASES)
+def test_every_diff_renderer_shows_every_field(case, tmp_path):
     """A field of ``DiffResult`` that one renderer shows is in all of them, for each kind of change."""
-    markers = Markers()
-    sample = _diff()
+    options, tail, target_label = DIFF_CASES[case]
+    markers = Markers(tail, shared=lambda text: text == "Before")
+    sample = replace(_diff(), target_label=target_label)
     empty = [item.name for item in fields(DiffResult) if not getattr(sample, item.name)]
     assert not empty, f"Give the sample a value for {empty}, so that the test covers it."
-    marked = markers.mark(sample)
+    # Coverage holds the names of fields and options, so its values are never long.
+    marked = markers.mark(sample, keep=lambda place, _value: bool(tail) and place.startswith("coverage."))
     texts = {
         name: _render(function, marked, tmp_path, use_color=False, limit=0, **options)
         for name, function in DIFF_RENDERERS.items()
     }
-    exceptions = dict(DIFF_EXCEPTIONS)
+    damaged = [f"{name}: {text[-80:]}" for name, text in texts.items() for text in cut_problems(text, tail) if tail]
+    assert not damaged, "End a text that is cut with '...'.\n" + "\n".join(damaged[:20])
+    exceptions = {key: why for key, why in DIFF_EXCEPTIONS.items() if not (tail and key[1].startswith("coverage"))}
     if "changes_only" not in options:
         exceptions["console|html|markdown|grouped_by_field|pr_comment", r".*_diffs\[unchanged\].*"] = (
             "A reader needs the changes."

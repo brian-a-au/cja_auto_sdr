@@ -119,7 +119,8 @@ def _problems(
     mode: Mode, output_format: str, result: CliResult, documents: list[Document], unused: set
 ) -> Iterator[str]:
     yield from crash_problems(result)
-    for document in documents:
+    for item in documents:
+        document = item
         if document.name == "standard output" and document.problems and (mode.name, output_format) in TEXT_ONLY:
             unused.discard((mode.name, output_format))
             document = read_text(document.name, ANSI_CODE.sub("", result.stdout))

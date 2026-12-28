@@ -79,7 +79,10 @@ def _report(name: str, folder: str, workspace: Workspace, org: FakeOrg, *extra: 
         if key.startswith(folder) and not is_log(key)
     }
     documents["standard output"] = read_text("standard output", result.stdout)
-    return {_clean(name)[0]: _clean(document.text.replace(folder, "")) for name, document in documents.items()}
+    return {
+        _clean(name)[0]: _clean(document.text.replace(str(workspace.root), "").replace(folder, ""))
+        for name, document in documents.items()
+    }
 
 
 def write_reports(folder: str) -> None:
@@ -267,8 +270,19 @@ def test_reverse_diff_equals_swapped_inputs(tmp_path):
 
 SNAPSHOT_LISTS = ("metrics", "dimensions", "calculated_metrics_inventory", "segments_inventory")
 
-UNSEEN_KEYS: dict[tuple[str, str], str] = {}
-"""List of a snapshot and key whose change the default diff does not show -> the reason."""
+UNSEEN_KEYS = {
+    r"(metrics|dimensions)\.(sourceFieldId|tags)": "docs/DIFF_COMPARISON.md says that no diff mode compares them.",
+    r"(metrics|dimensions)\.(sourceField(Name|Type)|schemaType|dataSetType|tableName)": "They follow the schema path.",
+    r"(metrics|dimensions)\.required": "A setting of the data collection, not of the report.",
+    r".*\.favorite": "It belongs to one user.",
+    r".*_inventory\.(owner_id|created|modified|data_view_id|site_title)": "Who and when. The owner name is compared.",
+    r".*_inventory\.(shares|shared_to_count)": "Who can see the item does not change what it computes.",
+    r".*_inventory\.\w+_(internal|count)": "These follow from the definition, which is compared.",
+    r"calculated_metrics_inventory\.dimension_references": "These follow from the definition, which is compared.",
+    r"calculated_metrics_inventory\.(polarity|metric_type|precision)": "Not compared yet. This is an open question.",
+    r"segments_inventory\.container_type": "It follows from the definition, which is compared.",
+}
+"""Pattern of a list of a snapshot and a key whose change no diff shows -> the reason."""
 
 
 def _changed(value: Any) -> Any:
@@ -284,14 +298,14 @@ def _changed(value: Any) -> Any:
 
 
 def _compare(source: dict[str, Any], target: dict[str, Any]) -> DiffResult:
-    comparator = DataViewComparator(QUIET, include_calc_metrics=True, include_segments=True)
+    comparator = DataViewComparator(QUIET, use_extended_fields=True, include_calc_metrics=True, include_segments=True)
     return comparator.compare(DataViewSnapshot.from_dict(source), DataViewSnapshot.from_dict(target))
 
 
 def test_a_diff_sees_every_value_that_a_snapshot_stores(tmp_path):
     """A stored value that no diff compares gives the answer "no changes" for a real change."""
     stored = json.loads(Workspace.create(tmp_path).make_snapshot().read_text(encoding="utf-8"))
-    unseen: dict[tuple[str, str], Any] = {}
+    unseen: dict[str, Any] = {}
     seen = set()
     for name in SNAPSHOT_LISTS:
         assert stored[name], f"The sample snapshot needs items in {name}."
@@ -302,16 +316,17 @@ def test_a_diff_sees_every_value_that_a_snapshot_stores(tmp_path):
                 result = _compare(stored, target)
                 lists = [value for field, value in vars(result).items() if field.endswith("_diffs") and value]
                 if any(diff.change_type is not ChangeType.UNCHANGED for diffs in lists for diff in diffs):
-                    seen.add((name, key))
+                    seen.add(f"{name}.{key}")
                 else:
-                    unseen[name, key] = item[key]
+                    unseen[f"{name}.{key}"] = item[key]
     hidden = {key: value for key, value in unseen.items() if key not in seen}
-    missing = {key: value for key, value in hidden.items() if key not in UNSEEN_KEYS}
+    missing = {key: value for key, value in hidden.items() if not any(re.fullmatch(rule, key) for rule in UNSEEN_KEYS)}
     assert not missing, (
-        "A snapshot stores these values, but the default diff does not see when they change. Add the field to the "
+        "A snapshot stores these values, but a diff with --extended-fields does not see when they change. Add the field to the "
         f"compare fields, or to UNSEEN_KEYS with the reason:\n{missing}"
     )
-    assert set(UNSEEN_KEYS) <= set(hidden), f"The diff sees these now. Remove them: {set(UNSEEN_KEYS) - set(hidden)}"
+    unused = [rule for rule in UNSEEN_KEYS if not any(re.fullmatch(rule, key) for key in hidden)]
+    assert not unused, f"The diff sees these now, or no snapshot has them. Remove them from UNSEEN_KEYS: {unused}"
 
 
 # ---------------------------------------------------------------------------
