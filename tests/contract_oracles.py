@@ -14,7 +14,7 @@ import re
 from argparse import Namespace
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from tests.contract_harness import CliResult
@@ -25,6 +25,8 @@ FAILURE_WORDS = re.compile(
     r"fail|error|unavailable|incomplete|could not|cannot|not found|\bn/a\b|denied|unauthori[sz]ed|partial|no longer|already exists",
     re.IGNORECASE,
 )
+PROGRESS_LINE = re.compile(r"\W*[A-Z][a-z]+ing\b.*\.\.\.\s*$")
+"""A line like ``Connecting to CJA API...``."""
 SUCCESS_CLAIM = re.compile(
     r"^\W*(?:SUCCESS\b(?! rate)|.*\ball validations passed\b|.*\b(?:generated|created|saved|completed|imported) successfully\b)",
     re.IGNORECASE | re.MULTILINE,
@@ -111,6 +113,9 @@ def stream_problems(result: CliResult) -> list[str]:
             problems.append(f"--quiet, but stderr has: {noise[0]!r}")
         if report_files(result) and result.stdout.strip():
             problems.append(f"--quiet and the result is in a file, but stdout has: {out_lines[0]!r}")
+        progress = [line for line in out_lines if PROGRESS_LINE.match(line)]
+        if progress:
+            problems.append(f"--quiet, but stdout has a progress line: {progress[0]!r}")
     if len(repeated := echoed_messages(result)) > 2:
         problems.append(f"{len(repeated)} messages are both a log record and a printed line, e.g. {repeated[0]!r}")
     return problems
@@ -240,6 +245,11 @@ def hidden_failure_problems(result: CliResult, healthy: CliResult) -> list[str]:
     """A run in which a request failed exits 1, or its output says that something is missing."""
     if result.exit_code == 1:
         return []
+    if json_document(healthy.stdout) is not None:
+        # A program reads only the document, so a warning on stderr is not enough.
+        in_document = (replace(run, stderr="") for run in (result, healthy))
+        if not set.difference(*map(_failure_lines, in_document)):
+            return [f"a request failed, but the run exits {result.exit_code} and the JSON document does not say so"]
     if _failure_lines(result) - _failure_lines(healthy):
         return []
     return [f"a request failed, but the run exits {result.exit_code} and nothing says that a part is missing"]

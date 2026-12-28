@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +13,7 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
+from cja_auto_sdr.core.error_output import print_document
 from cja_auto_sdr.core.json_io import dumps_json, write_csv_atomic_compatible, write_json_atomic_compatible
 
 # ---------------------------------------------------------------------------
@@ -232,10 +232,9 @@ def write_quality_report_output(
 
     if output_to_stdout:
         if report_format == "json":
-            sys.stdout.write(dumps_json(issues, indent=2, ensure_ascii=False))
-            print()
+            print_document(dumps_json(issues, indent=2, ensure_ascii=False))
         else:
-            issues_df.to_csv(sys.stdout, index=False)
+            print_document(issues_df.to_csv(index=False, lineterminator="\n"), end="")
         return "stdout"
 
     if output:

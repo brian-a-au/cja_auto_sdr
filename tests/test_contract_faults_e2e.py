@@ -7,6 +7,7 @@ time limit, so a command that waits for ever is a failure.
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -16,7 +17,6 @@ import pytest
 
 from tests.contract_harness import (
     DELAY_MARKER_VARIABLE,
-    MODES,
     MODES_BY_NAME,
     CliResult,
     Workspace,
@@ -118,7 +118,7 @@ def test_signal_ends_a_long_run(mode, stop, tmp_path):
 
 
 PIPE_MODES = [
-    mode for mode in MODES if not mode.subprocess_only and mode.name in ("list_dataviews", "exit_codes", "sdr")
+    MODES_BY_NAME[name] for name in ("list_dataviews", "exit_codes", "sdr", "quality_report", "org_report", "diff")
 ]
 
 
@@ -134,6 +134,8 @@ def test_reader_that_closes_the_pipe_early_causes_no_traceback(mode, tmp_path):
     result = CliResult(mode.argv, process.returncode, "", err.decode("utf-8"), {})
     assert not traceback_problems(result), result.describe()
     assert "Exception ignored" not in result.stderr, result.describe()
+    # The reader wanted no more lines, so there is no failure to report.
+    assert not re.search(r"^\W*(ERROR|FAILED)|\"error\"", result.stderr, re.MULTILINE), result.describe()
 
 
 @pytest.mark.parametrize(

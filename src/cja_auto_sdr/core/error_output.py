@@ -70,6 +70,17 @@ def discard_stdout() -> None:
     os.close(null_device)
 
 
+def print_document(text: str, end: str = "\n") -> None:
+    """Print a document to stdout, and exit 1 with no message when the reader has closed the pipe."""
+    try:
+        print(text, end=end)
+        # Without the flush, a short text would only fail when the interpreter exits.
+        sys.stdout.flush()
+    except BrokenPipeError:
+        discard_stdout()
+        raise SystemExit(1) from None
+
+
 def set_errors_as_json(enabled: bool) -> None:
     """Set whether the errors of this run are JSON lines on stderr.
 
@@ -101,7 +112,15 @@ def report_error(
     ``file`` and ``label`` apply to the plain text only; JSON always goes to stderr. ``cause``
     adds the API guidance for that exception to the JSON line, because a separate hint line
     would not be JSON. The remaining keywords become extra keys of the JSON line.
+
+    A closed stdout pipe is not an error of the run: the reader, e.g. ``head``, wants no more.
     """
+    if isinstance(sys.exc_info()[1], BrokenPipeError):
+        try:
+            print(flush=True)  # This fails again if the closed pipe is stdout, and not e.g. a socket.
+        except BrokenPipeError:
+            discard_stdout()
+            raise SystemExit(1) from None
     if errors_as_json():
         payload: dict[str, Any] = {"error": message, "error_type": error_type, **fields}
         hint = api_connection_hint(cause) if cause is not None else None

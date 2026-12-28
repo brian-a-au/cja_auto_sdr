@@ -153,8 +153,8 @@ from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload as _assess_dataview_lookup_payload,
 )
 from cja_auto_sdr.core.error_output import (
-    discard_stdout,
     errors_as_json,
+    print_document,
     report_error,
     scoped_error_output,
     set_errors_as_json,
@@ -4412,9 +4412,7 @@ def process_single_dataview(
                             coverage=sdr_coverage,
                         )
                         if stdout_json_output:
-                            sys.stdout.write(serialize_typed_json(typed_payload))
-                            sys.stdout.write("\n")
-                            sys.stdout.flush()
+                            print_document(serialize_typed_json(typed_payload))
                             output_files.append("<stdout>")
                         else:
                             output_files.append(
@@ -4429,9 +4427,7 @@ def process_single_dataview(
                     elif stdout_json_output:
                         # Stream the SDR JSON to stdout for piping (no file written).
                         payload = build_json_payload(data_dict, metadata_dict, inventory_objects, coverage=sdr_coverage)
-                        sys.stdout.write(dumps_json(payload, indent=2, ensure_ascii=False))
-                        sys.stdout.write("\n")
-                        sys.stdout.flush()
+                        print_document(dumps_json(payload, indent=2, ensure_ascii=False))
                         output_files.append("<stdout>")
                     else:
                         json_output = write_json_output(
@@ -5409,13 +5405,7 @@ def _emit_output_or_exit(data: str, output_file: str | None, is_stdout: bool) ->
 
 def _print_to_stdout(text: str) -> None:
     """Print *text*, and exit 1 with no message when the reader has closed the pipe."""
-    try:
-        print(text)
-        # Without the flush, a short text would only fail when the interpreter exits.
-        sys.stdout.flush()
-    except BrokenPipeError:
-        discard_stdout()
-        raise SystemExit(1) from None
+    print_document(text)
 
 
 def _emit_output(data: str, output_file: str | None, is_stdout: bool) -> None:
@@ -6655,10 +6645,9 @@ def run_org_report(
             # Still output JSON if requested for CI integration (directly or via an alias)
             if stats_json_requested:
                 if output_to_stdout:
-                    sys.stdout.write(
+                    print_document(
                         dumps_json(build_org_report_json_data(result, trending=trending), indent=2, ensure_ascii=False)
                     )
-                    print()
                 else:
                     file_path = write_org_report_json(result, output_path_obj, output_dir, logger, trending=trending)
                     if not quiet:
@@ -6698,10 +6687,9 @@ def run_org_report(
             write_org_report_console(result, org_config, console_writer_quiet, trending=trending)
         elif output_format == "json":
             if output_to_stdout:
-                sys.stdout.write(
+                print_document(
                     dumps_json(build_org_report_json_data(result, trending=trending), indent=2, ensure_ascii=False)
                 )
-                print()
             else:
                 file_path = write_org_report_json(result, output_path_obj, output_dir, logger, trending=trending)
                 if not quiet:

@@ -9,12 +9,12 @@ status inference remain in ``generator.py``.
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.api.quality_policy import count_quality_issues_by_severity
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER
+from cja_auto_sdr.core.error_output import print_document
 from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell
 
@@ -41,8 +41,7 @@ def write_run_summary_output(summary: dict[str, Any], output: str, output_dir: s
     """Write structured run summary JSON to file or stdout."""
     output_to_stdout = output in ("-", "stdout")
     if output_to_stdout:
-        sys.stdout.write(dumps_json(summary, indent=2, ensure_ascii=False))
-        print()
+        print_document(dumps_json(summary, indent=2, ensure_ascii=False))
         return "stdout"
 
     output_path = Path(output)

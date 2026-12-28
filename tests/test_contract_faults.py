@@ -168,7 +168,7 @@ API_RULE = (
 )
 
 ACCEPTED_UNKNOWN: tuple[Accepted, ...] = ()
-_NOT_NAMED = "nothing says that a part is missing"
+_NOT_NAMED = "a request failed, but the run exits 0"
 ACCEPTED_API = (
     *(
         Accepted(
@@ -445,23 +445,37 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
     settle(mode.name, problems, ACCEPTED_FILES, FILE_RULE)
 
 
+def _switches() -> list[str]:
+    """Every option without a value."""
+    from cja_auto_sdr.cli.parser import parse_arguments
+
+    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    return [name for action in parser._actions if action.nargs == 0 for name in action.option_strings[-1:]]
+
+
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs file permissions that bind")
 @pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
 def test_log_or_state_folder_that_cannot_be_written_stops_nothing(mode, tmp_path):
     """The logs, the cache and the locks are not what the user asked for. The run goes on with a warning, or says why not."""
     problems = {}
+    argv = mode.argv
+    if mode.network:  # Add the switches that turn a cache on, where the mode takes them.
+        with_cache = (*argv, *(flag for flag in _switches() if re.search("(?:use|enable)-.*cache", flag)))
+        healthy = [run_cli(line, Workspace.create(tmp_path / f"healthy {len(line)}")) for line in (argv, with_cache)]
+        if healthy[0].exit_code == healthy[1].exit_code:
+            argv = with_cache
     for name in ("logs", ".cja_auto_sdr"):
         for fault in ("is a file", "is read-only"):
             workspace = Workspace.create(tmp_path / f"{name} {fault}")
-            workspace.expand(mode.argv)
+            workspace.expand(argv)
             folder = (workspace.home if name.startswith(".") else workspace.root) / name
             shutil.rmtree(folder, ignore_errors=True)
             folder.write_text("") if fault == "is a file" else folder.mkdir()
             folder.chmod(0o500)
-            result = run_cli(mode.argv, workspace)
+            result = run_cli(argv, workspace)
             folder.chmod(0o700)
             found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
-            if name == "logs" and result.exit_code == 1 and run_cli(mode.argv, workspace).exit_code != 1:
+            if name == "logs" and result.exit_code == 1 and run_cli(argv, workspace).exit_code != 1:
                 found.append("the log file could not be written, and the run stops")
             problems[f"{name} {fault}"] = found
     settle(mode.name, problems, (), FILE_RULE)
