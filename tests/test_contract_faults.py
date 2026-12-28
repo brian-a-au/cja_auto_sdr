@@ -39,6 +39,8 @@ from tests.contract_oracles import (
     hidden_failure_problems,
     json_document,
     json_errors,
+    lost_neighbour_problems,
+    misplaced_error_problems,
     settle,
     stream_problems,
     traceback_problems,
@@ -104,7 +106,7 @@ ACCEPTED_STREAMS = (
         Accepted(name, "csv to stdout", _NO_DOCUMENT, "JSON is the only machine format, and a warning says so.")
         for name in ("show_config", "profile_list", "profile_test")
     ),
-    Accepted("notion_prune_orphans", _TO_STDOUT, "neither on stdout nor in a file", "The mode has no document."),
+    Accepted("notion_prune_orphans", _TO_STDOUT, _NO_DOCUMENT, "The mode has no document."),
     *(
         Accepted(name, "quiet( json)?", "--quiet and the result", "The text is the only answer of a setup command.")
         for name in ("sample_config", "git_init")
@@ -210,26 +212,28 @@ def endpoints(result: CliResult) -> list[str]:
 
 def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace: Workspace) -> dict[str, list[str]]:
     argv = (*mode.argv, *options)
-    if options:
-        # The run with JSON output also covers the lookup by name, and the inventories where the mode takes them.
+    if options:  # The run with JSON output also covers the lookup by name.
         argv = (*by_name(mode.argv), *options)
-        with_inventory = (*argv, "--include-segments", "--include-calculated")
-        attempt = run_cli(with_inventory, workspace, org=org)
-        if attempt.exit_code != 1:
-            argv = with_inventory
+    with_inventory = (*argv, "--include-segments", "--include-calculated")
+    if run_cli(with_inventory, workspace, org=org).exit_code != 1:
+        argv = with_inventory
     healthy = run_cli(argv, workspace, org=org)
     streams_json = bool(options) and json_document(healthy.stdout) is not None
     problems = {}
-    if options and attempt.exit_code == 1:
-        problems["the inventory options json"] = error_report_problems(attempt, json_expected=streams_json)
     for path in endpoints(healthy):
         for number, (fault, answer) in enumerate(API_FAULTS.items()):
             if number % 2 == bool(options) and fault not in ("HTTP 500", "ConnectionError"):
                 continue  # Each fault runs with one of the two outputs, the two common ones with both.
             result = run_cli(argv, workspace, org=org.fail(re.escape(path) + "$", **answer))
-            found = [*traceback_problems(result), *hidden_failure_problems(result, healthy)]
+            # cjapy itself fails on a JSON answer that is no object.
+            client_fails = not isinstance(answer.get("body", {}), dict)
+            found = [*traceback_problems(result, client_fails=client_fails), *hidden_failure_problems(result, healthy)]
             found += error_report_problems(result, json_expected=streams_json)
             found += zero_problems(result, healthy, endpoint_kind(path))
+            if "diff" not in mode.name:  # A comparison needs both of its data views.
+                here = [name for name in (DV_ID, DV_ID_2) if name in path]
+                neighbours = [name for name in (DV_ID, DV_ID_2) if here and name not in here]
+                found += lost_neighbour_problems(result, healthy, neighbours)
             if '"error_type": "not_found"' in result.stderr and fault not in MAY_BE_NOT_FOUND:
                 found.append("error_type is not_found, but the service failed and nothing is known about the item")
             if re.search(
@@ -541,14 +545,17 @@ INPUT_RULE = (
     "Fix: check that the file holds a JSON object with the expected types before the code uses it, and report "
     "OSError and ValueError (it covers JSON and UTF-8 errors) with the name of the file."
 )
-ACCEPTED_INPUTS: tuple[Accepted, ...] = ()
+_ON_STDOUT = "message is on stdout and not on stderr"
+ACCEPTED_INPUTS = (
+    Accepted("--validate-config", ".*", _ON_STDOUT, "The list of the checks is the answer of this command."),
+    Accepted("--compare-org-report", ".*", _ON_STDOUT, "The text form of the org report prints its status on stdout."),
+)
 
 
 @pytest.mark.parametrize("option", READ_CASES)
 def test_damaged_input_file_is_one_clear_error(option, tmp_path):
     argv, good_text = READ_CASES[option]
-    workspace = Workspace.create(tmp_path)
-    good = good_text(workspace)
+    good = good_text(Workspace.create(tmp_path / "good"))
     document = json.loads(good)
     contents = NO_JSON_OBJECT | {"cut": good[: len(good) // 2].encode(), "directory": b"directory"}
     contents |= {
@@ -556,16 +563,17 @@ def test_damaged_input_file_is_one_clear_error(option, tmp_path):
         for key in document
         for value in (None, 5, [], "x")
     }
-    path, problems = workspace.root / BAD_FILE, {}
-    for name, content in contents.items():
+    problems = {}
+    for number, (name, content) in enumerate(contents.items()):
+        workspace = Workspace.create(tmp_path / str(number))
+        path = workspace.root / BAD_FILE
         if name == "directory":
-            path.unlink(missing_ok=True)
             path.mkdir()
         elif content is not None:
-            path.rmdir() if path.is_dir() else path.unlink(missing_ok=True)
             path.write_bytes(content)
         result = run_cli(argv, workspace)
         found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+        found += misplaced_error_problems(result)
         if not name.startswith("key "):
             if result.exit_code != 1:
                 found.append(f"the file is useless, but the run exits {result.exit_code}")

@@ -25,6 +25,11 @@ FAILURE_WORDS = re.compile(
     r"fail|error|unavailable|incomplete|could not|cannot|not found|\bn/a\b|denied|unauthori[sz]ed|partial|no longer|already exists",
     re.IGNORECASE,
 )
+INTERPRETER_MESSAGE = re.compile(
+    r"not supported between instances of|object has no attribute|object is not (?:subscriptable|iterable|callable)"
+    r"|unexpected keyword argument|(?:list|string) indices must be|object of type '\w+' has no len"
+)
+"""What Python says about a bug in the code. A broad ``except`` can print it as if a request had failed."""
 PROGRESS_LINE = re.compile(r"\W*[A-Z][a-z]+ing\b.*\.\.\.\s*$")
 """A line like ``Connecting to CJA API...``."""
 SUCCESS_CLAIM = re.compile(
@@ -102,8 +107,7 @@ def stream_problems(result: CliResult) -> list[str]:
     if to_stdout and result.exit_code in (0, 2, 3) and not result.stdout.strip() and not report_files(result):
         problems.append("the run succeeded, but the document is neither on stdout nor in a file")
 
-    if result.exit_code == 1 and FAILURE_WORDS.search(result.stdout) and not FAILURE_WORDS.search(result.stderr):
-        problems.append("exit 1, but the error message is on stdout and not on stderr")
+    problems += misplaced_error_problems(result)
     if args.log_format == "json" and (
         records := [line for line in out_lines + err_lines if TEXT_LOG_RECORD.match(line)]
     ):
@@ -122,6 +126,13 @@ def stream_problems(result: CliResult) -> list[str]:
     if len(repeated := echoed_messages(result)) > 2:
         problems.append(f"{len(repeated)} messages are both a log record and a printed line, e.g. {repeated[0]!r}")
     return problems
+
+
+def misplaced_error_problems(result: CliResult) -> list[str]:
+    """An error message is on stderr, so it is still seen when stdout goes to a file or to a program."""
+    if result.exit_code == 1 and FAILURE_WORDS.search(result.stdout) and not FAILURE_WORDS.search(result.stderr):
+        return ["exit 1, but the error message is on stdout and not on stderr"]
+    return []
 
 
 def echoed_messages(result: CliResult) -> list[str]:
@@ -145,11 +156,12 @@ def report_files(result: CliResult) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def traceback_problems(result: CliResult) -> list[str]:
+def traceback_problems(result: CliResult, *, client_fails: bool = False) -> list[str]:
     """No exception may leave ``main()``, and none may be printed.
 
     The record of a logger can hold a traceback on purpose (``logger.exception``), so a
-    traceback after a log record of the level ERROR is allowed.
+    traceback after a log record of the level ERROR is allowed. With *client_fails* the error
+    comes from inside cjapy, so its message may be one of Python.
     """
     if result.escaped is not None:
         return [f"{type(result.escaped).__name__} left main(): {result.escaped}"]
@@ -160,6 +172,8 @@ def traceback_problems(result: CliResult) -> list[str]:
         records = [line for line in before.splitlines() if TEXT_LOG_RECORD.match(line)]
         if found and not any(re.search(r"(ERROR|CRITICAL) - ", record) for record in records):
             return ["a Python traceback is on the terminal"]
+        if (found := INTERPRETER_MESSAGE.search(text)) and not client_fails:
+            return [f"a message for the user is an error text of Python itself: {found[0]!r}"]
     return []
 
 
@@ -259,6 +273,16 @@ def hidden_failure_problems(result: CliResult, healthy: CliResult) -> list[str]:
     if _failure_lines(result) - _failure_lines(healthy):
         return []
     return [f"a request failed, but the run exits {result.exit_code} and nothing says that a part is missing"]
+
+
+def lost_neighbour_problems(result: CliResult, healthy: CliResult, neighbours: Iterable[str]) -> list[str]:
+    """When a request for one data view fails, the results of the others stay in the output."""
+    seen, expected = readable_text(result), readable_text(healthy)
+    return [
+        f"{name} did not fail, but the output has lost it"
+        for name in neighbours
+        if name in expected and name not in seen
+    ]
 
 
 def report(problems: dict[str, list[str]], rule: str) -> str:

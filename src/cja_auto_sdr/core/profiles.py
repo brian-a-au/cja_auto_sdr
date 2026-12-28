@@ -800,8 +800,10 @@ def import_profile_non_interactive(profile_name: str, source_file: str | Path, o
     profile_path = generator.get_profile_path(profile_name)
     profile_exists = os.path.exists(profile_path)
     if profile_exists and not overwrite:
-        print(f"Profile '{profile_name}' already exists at: {profile_path}")
-        print("Use --profile-overwrite with --profile-import to replace it.")
+        print(
+            ConsoleColors.error(f"Error: Profile '{profile_name}' already exists at: {profile_path}"), file=sys.stderr
+        )
+        print("Use --profile-overwrite with --profile-import to replace it.", file=sys.stderr)
         return False
 
     try:
