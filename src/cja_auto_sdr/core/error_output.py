@@ -78,6 +78,7 @@ def print_document(text: str, end: str = "\n") -> None:
         sys.stdout.flush()
     except BrokenPipeError:
         discard_stdout()
+        # cja-rule: allow CJA018 only the main process prints, and there is no reader to report to
         raise SystemExit(1) from None
 
 
@@ -120,6 +121,7 @@ def report_error(
             print(flush=True)  # This fails again if the closed pipe is stdout, and not e.g. a socket.
         except BrokenPipeError:
             discard_stdout()
+            # cja-rule: allow CJA018 only the main process prints, and there is no reader to report to
             raise SystemExit(1) from None
     if errors_as_json():
         payload: dict[str, Any] = {"error": message, "error_type": error_type, **fields}
