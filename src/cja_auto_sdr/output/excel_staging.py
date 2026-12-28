@@ -11,8 +11,10 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pandas as pd
+from xlsxwriter.exceptions import FileCreateError
 
 from cja_auto_sdr.core.exceptions import OutputError
+from cja_auto_sdr.core.json_io import name_the_target
 
 
 def prepare_staged_destination(destination: str | Path, *, label: str = "Excel") -> tuple[Path, int | None]:
@@ -75,5 +77,15 @@ def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:
         if previous_mode is not None:
             staged.chmod(previous_mode)
         os.replace(staged, target)
+    except FileCreateError as exc:
+        # xlsxwriter wraps the OSError of a failed write. Give the caller the real error.
+        cause = exc.args[0] if exc.args else None
+        if not isinstance(cause, OSError):
+            raise
+        name_the_target(cause, destination)
+        raise cause from None
+    except OSError as exc:
+        name_the_target(exc, destination)
+        raise
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)

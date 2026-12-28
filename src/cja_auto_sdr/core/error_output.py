@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import sys
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -36,6 +37,16 @@ def scoped_error_output(function: Callable[_P, _R]) -> Callable[_P, _R]:
             _ERRORS_AS_JSON.reset(token)
 
     return wrapper
+
+
+def discard_stdout() -> None:
+    """Send the rest of stdout nowhere, because the reader, e.g. ``head``, has closed the pipe.
+
+    The text that is still in the buffer then raises no second error at exit.
+    """
+    null_device = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null_device, sys.stdout.fileno())
+    os.close(null_device)
 
 
 def set_errors_as_json(enabled: bool) -> None:

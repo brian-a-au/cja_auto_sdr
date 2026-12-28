@@ -62,6 +62,8 @@ class ProcessingResult:
     derived_fields_count: int = 0
     derived_fields_high_complexity: int = 0
     inventory_statuses: dict[str, str] = field(default_factory=dict)
+    unread_components: list[str] = field(default_factory=list)
+    """The component types ("metrics", "dimensions") that could not be read, so their count is not known."""
 
     def __post_init__(self) -> None:
         """Normalize output and partial-run observability fields."""
@@ -73,6 +75,13 @@ class ProcessingResult:
             self.partial_output,
             self.partial_reasons,
         )
+
+    @property
+    def component_counts_text(self) -> str:
+        """Return the counts for people, with N/A for a type that could not be read."""
+        metrics = "N/A" if "metrics" in self.unread_components else self.metrics_count
+        dimensions = "N/A" if "dimensions" in self.unread_components else self.dimensions_count
+        return f"Metrics: {metrics}, Dimensions: {dimensions}"
 
     @property
     def file_size_formatted(self) -> str:

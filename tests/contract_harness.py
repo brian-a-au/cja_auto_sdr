@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -68,7 +69,7 @@ class FakeOrg:
     segments: list[dict[str, Any]] = field(default_factory=list)
     connections: list[dict[str, Any]] = field(default_factory=list)
     failures: dict[str, dict[str, Any]] = field(default_factory=dict)
-    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}`` or ``{"raise": "ConnectionError"}``."""
+    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}``, ``{"raise": "ConnectionError"}`` or ``{"delay": 5}``."""
 
     def clone(self) -> FakeOrg:
         return copy.deepcopy(self)
@@ -353,6 +354,10 @@ def exception_type(name: str) -> type[BaseException]:
     return getattr(requests.exceptions, name, None) or getattr(builtins, name)
 
 
+DELAY_MARKER_VARIABLE = "CJA_CONTRACT_DELAY_MARKER"
+"""A file with this path is made when a slow request starts, so that a test can wait for it."""
+
+
 class UnroutedRequestError(AssertionError):
     """The CLI asked for a URL that the fake API does not know."""
 
@@ -418,6 +423,11 @@ class FakeAdobe:
             self.requests.append((method.upper(), path))
         for pattern, answer in self.org.failures.items():
             if re.search(pattern, path):
+                if "delay" in answer:
+                    if marker := os.environ.get(DELAY_MARKER_VARIABLE):
+                        Path(marker).touch()
+                    time.sleep(answer["delay"])
+                    break
                 if error := answer.get("raise"):
                     raise exception_type(error)(f"contract test: {error}")
                 return self._response(url, int(answer["status"]), answer.get("body"))
@@ -530,7 +540,7 @@ MODES: tuple[Mode, ...] = (
     Mode("notion_repair_database", "notion_repair_database", ("--notion-repair-database",)),
     Mode("notion_prune_orphans", "notion_prune_orphans", ("--notion-prune-orphans",)),
     Mode("push_to_notion", "push_to_notion", ("--push-to-notion", "{sdr_json}")),
-    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "60s"), subprocess_only=True),
+    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "1h"), subprocess_only=True),
 )
 
 MODES_BY_NAME = {mode.name: mode for mode in MODES}

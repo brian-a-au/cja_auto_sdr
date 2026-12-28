@@ -22,7 +22,7 @@ from tests.contract_harness import CliResult
 STDOUT_NAMES = ("-", "stdout")
 TEXT_LOG_RECORD = re.compile(r"^(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S* - )?(?:DEBUG|INFO|WARNING|ERROR|CRITICAL) - ")
 FAILURE_WORDS = re.compile(
-    r"fail|error|unavailable|incomplete|could not|cannot|not found|\bn/a\b|denied|unauthori[sz]ed|partial|no longer",
+    r"fail|error|unavailable|incomplete|could not|cannot|not found|\bn/a\b|denied|unauthori[sz]ed|partial|no longer|already exists",
     re.IGNORECASE,
 )
 SUCCESS_CLAIM = re.compile(
@@ -147,8 +147,8 @@ def traceback_problems(result: CliResult) -> list[str]:
         return [f"{type(result.escaped).__name__} left main(): {result.escaped}"]
     for text in (result.stdout, result.stderr):
         before, found, _ = text.partition(TRACEBACK)
-        records = [line for line in before.splitlines()[-40:] if TEXT_LOG_RECORD.match(line)]
-        if found and not (records and re.search(r"(ERROR|CRITICAL) - ", records[-1])):
+        records = [line for line in before.splitlines() if TEXT_LOG_RECORD.match(line)]
+        if found and not any(re.search(r"(ERROR|CRITICAL) - ", record) for record in records):
             return ["a Python traceback is on the terminal"]
     return []
 

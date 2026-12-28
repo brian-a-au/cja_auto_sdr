@@ -10,15 +10,28 @@ from __future__ import annotations
 
 import errno
 import io
+import json
 import os
 import re
 import shutil
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from tests.contract_harness import MODES, CliResult, FakeOrg, Mode, Workspace, healthy_org, mode_ids, run_cli
+from tests.contract_harness import (
+    CREDENTIALS,
+    DV_ID,
+    MODES,
+    CliResult,
+    FakeOrg,
+    Mode,
+    Workspace,
+    healthy_org,
+    mode_ids,
+    run_cli,
+)
 from tests.contract_oracles import (
     Accepted,
     error_report_problems,
@@ -242,7 +255,7 @@ class FullDisk:
 
             def write(self, data):
                 self.file.write(data[: len(data) // 2])
-                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(self.file.name))
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
             def writelines(self, lines):
                 self.write("".join(lines))
@@ -292,7 +305,7 @@ def _write_options(mode: Mode) -> dict[str, tuple[str, ...]]:
         cases |= {f"--diff-output, {name}": ("--format", name, "--diff-output", TARGET) for name in single}
         cases["--snapshot-dir"] = ("--auto-snapshot", "--snapshot-dir", TARGET)
     if mode.name in ("snapshot", "git_init"):
-        cases["own target"] = ()
+        return {"own target": ()}
     if mode.name in ("sdr", "batch"):
         cases["--git-dir"] = ("--git-commit", "--git-dir", TARGET)
         cases["--run-summary-json"] = ("--run-summary-json", TARGET)
@@ -370,3 +383,113 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
             (workspace.root / TARGET_PARENT).chmod(0o700)
             problems[f"{name} / {fault}"] = _file_problems(result, target, fault, folder=folder)
     settle(mode.name, problems, ACCEPTED_FILES, FILE_RULE)
+
+
+# ---------------------------------------------------------------------------
+# 4. Bad input files
+# ---------------------------------------------------------------------------
+
+BAD_FILE = "bad_input.json"
+READ_OPTIONS: dict[str, tuple[tuple[str, ...], Callable[[Workspace], str]]] = {
+    "--config-file": ((DV_ID, "--config-file", BAD_FILE), lambda _: json.dumps(CREDENTIALS)),
+    "--quality-policy": (
+        (DV_ID, "--quality-policy", BAD_FILE),
+        lambda _: json.dumps({"fail_on_quality": "CRITICAL", "quality_report": "json", "max_issues": 5}),
+    ),
+    "--compare-org-report": (
+        ("--org-report", "--compare-org-report", BAD_FILE),
+        lambda workspace: workspace.make_org_snapshot().read_text(encoding="utf-8"),
+    ),
+}
+"""Options that read a file next to a mode. The files of the modes themselves come from ``MODES``."""
+
+
+def _read_cases() -> Iterator[tuple[str, tuple[str, ...], Callable[[Workspace], str]]]:
+    """Each file that a command line reads: its option, the command line with a bad file there, and a good content."""
+    for option, (argv, good) in READ_OPTIONS.items():
+        yield option, argv, good
+    for mode in IN_PROCESS:
+        for index, argument in enumerate(mode.argv):
+            placeholder = re.fullmatch(r"\{(\w+)\}", argument)
+            option = next((item for item in reversed(mode.argv[:index]) if item.startswith("--")), "")
+            if argument == "config.json" or (placeholder and not placeholder[1].endswith("_dir")):
+
+                def good(workspace: Workspace, source: str = argument) -> str:
+                    return (workspace.root / workspace.expand([source])[0]).read_text(encoding="utf-8")
+
+                yield f"{option} {index}", (*mode.argv[:index], BAD_FILE, *mode.argv[index + 1 :]), good
+
+
+READ_CASES = {name: (argv, good) for name, argv, good in _read_cases()}
+NO_JSON_OBJECT = {
+    "missing": None,
+    "empty": b"",
+    "list": b"[]",
+    "number": b"5",
+    "null": b"null",
+    "not UTF-8": b'\xff\xfe{"a": 1}',
+}
+
+INPUT_RULE = (
+    "Why: a damaged file must give one clear message, and never a traceback or a report made from half of the data.\n"
+    "Fix: check that the file holds a JSON object with the expected types before the code uses it, and report "
+    "OSError and ValueError (it covers JSON and UTF-8 errors) with the name of the file."
+)
+ACCEPTED_INPUTS: tuple[Accepted, ...] = ()
+
+
+@pytest.mark.parametrize("option", READ_CASES)
+def test_damaged_input_file_is_one_clear_error(option, tmp_path):
+    argv, good_text = READ_CASES[option]
+    workspace = Workspace.create(tmp_path)
+    good = good_text(workspace)
+    document = json.loads(good)
+    contents = NO_JSON_OBJECT | {"cut": good[: len(good) // 2].encode(), "directory": b"directory"}
+    contents |= {
+        f"key {key} is {json.dumps(value)}": json.dumps(document | {key: value}).encode()
+        for key in document
+        for value in (None, 5, [], "x")
+    }
+    path, problems = workspace.root / BAD_FILE, {}
+    for name, content in contents.items():
+        if name == "directory":
+            path.unlink(missing_ok=True)
+            path.mkdir()
+        elif content is not None:
+            path.rmdir() if path.is_dir() else path.unlink(missing_ok=True)
+            path.write_bytes(content)
+        result = run_cli(argv, workspace)
+        found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+        if not name.startswith("key "):
+            if result.exit_code != 1:
+                found.append(f"the file is useless, but the run exits {result.exit_code}")
+            if BAD_FILE not in result.stdout + result.stderr:
+                found.append("no message names the file")
+        problems[name] = found
+    settle(option, problems, ACCEPTED_INPUTS, INPUT_RULE)
+
+
+def test_every_path_option_is_in_a_fault_test():
+    """An option that takes a path is read by a case of part 4 or written by a case of part 3."""
+    from cja_auto_sdr.cli.parser import parse_arguments
+
+    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    tested = {argument for mode in IN_PROCESS for argument in mode.argv}
+    tested |= {argument for mode in IN_PROCESS for options in _write_options(mode).values() for argument in options}
+    tested |= {argument for argv, _ in READ_CASES.values() for argument in argv}
+    missing = []
+    for action in parser._actions:
+        hint = f"{action.metavar} {action.dest}"
+        if (
+            action.nargs == 0
+            or action.choices
+            or not re.search(r"(?<!pro)file|path|json|dir\b|output", hint, re.IGNORECASE)
+        ):
+            continue
+        if not tested & set(action.option_strings):
+            missing.append(action.option_strings[-1])
+    assert not missing, (
+        f"No fault test covers these options that take a path: {missing}.\n"
+        "Why: a wrong path or a damaged file is the most common user error, and it must give a clear message.\n"
+        "Fix: add an option that reads a file to READ_OPTIONS, and one that writes to _write_options()."
+    )

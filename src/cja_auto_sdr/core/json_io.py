@@ -10,7 +10,9 @@ import os
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
+
+_P = ParamSpec("_P")
 
 _DIRECTORY_FSYNC_BEST_EFFORT_ERRNOS = {
     errno.EACCES,
@@ -108,6 +110,32 @@ def _dumps_json_text(
     return text + "\n" if trailing_newline else text
 
 
+def name_the_target(exc: OSError, target: str | Path) -> None:
+    """Put the path of *target* into *exc* when it names no file, or only a temporary one.
+
+    A full disk raises ``OSError`` without a file name, and an error about a temporary file
+    names a path that the user does not know. An error without a number shows only its own
+    text, so a file name would hide that text.
+    """
+    if exc.errno is not None and (exc.filename is None or str(exc.filename).endswith(".tmp")):
+        exc.filename = str(target)
+
+
+def _errors_name_the_target(writer: Callable[_P, Path]) -> Callable[_P, Path]:
+    """Apply ``name_the_target`` to the errors of *writer*, whose first argument is the target."""
+
+    @functools.wraps(writer)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Path:
+        try:
+            return writer(*args, **kwargs)
+        except OSError as exc:
+            name_the_target(exc, str(args[0] if args else kwargs["path"]))
+            raise
+
+    return wrapper
+
+
+@_errors_name_the_target
 def write_json_atomic(
     path: str | Path,
     payload: Any,
@@ -321,6 +349,7 @@ def _write_new_atomic_compatible(
     return target_path
 
 
+@_errors_name_the_target
 def write_json_atomic_compatible(
     path: str | Path,
     payload: Any,
@@ -382,6 +411,7 @@ def write_json_atomic_compatible(
     )
 
 
+@_errors_name_the_target
 def write_text_atomic_compatible(
     path: str | Path,
     content: str,

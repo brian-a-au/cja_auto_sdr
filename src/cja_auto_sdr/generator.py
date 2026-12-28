@@ -151,7 +151,13 @@ from cja_auto_sdr.core.discovery_payloads import (
 from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload as _assess_dataview_lookup_payload,
 )
-from cja_auto_sdr.core.error_output import errors_as_json, report_error, scoped_error_output, set_errors_as_json
+from cja_auto_sdr.core.error_output import (
+    discard_stdout,
+    errors_as_json,
+    report_error,
+    scoped_error_output,
+    set_errors_as_json,
+)
 from cja_auto_sdr.core.exceptions import (
     APIError,
     CircuitBreakerOpen,
@@ -170,7 +176,7 @@ from cja_auto_sdr.core.exceptions import (
     api_connection_hint,
 )
 from cja_auto_sdr.core.frames import frame_records
-from cja_auto_sdr.core.json_io import write_text_atomic_compatible
+from cja_auto_sdr.core.json_io import name_the_target, write_text_atomic_compatible
 from cja_auto_sdr.core.locks.manager import normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
@@ -4674,6 +4680,7 @@ def process_single_dataview(
                     for key, status in inventory_statuses.items()
                     if status != INVENTORY_STATUS_NOT_REQUESTED
                 },
+                unread_components=sorted(unread),
             )
 
         except PermissionError as e:
@@ -5435,11 +5442,7 @@ def _print_to_stdout(text: str) -> None:
         # Without the flush, a short text would only fail when the interpreter exits.
         sys.stdout.flush()
     except BrokenPipeError:
-        # The reader, e.g. ``head``, wants no more output. Point stdout at the null device,
-        # so that the text still in the buffer raises no second error at exit.
-        null_device = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(null_device, sys.stdout.fileno())
-        os.close(null_device)
+        discard_stdout()
         raise SystemExit(1) from None
 
 
@@ -6890,7 +6893,10 @@ def run_org_report(
         raise
 
     except RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        _fail(f"Org report failed: {e!s}", _org_report_failure_type(e, signed_in=analyzer is not None), cause=e)
+        failure_type = _org_report_failure_type(e, signed_in=analyzer is not None)
+        if isinstance(e, OSError) and failure_type == "output_error":
+            name_the_target(e, output_path or output_dir)
+        _fail(f"Org report failed: {e!s}", failure_type, cause=e)
         _print_api_hint(e, file=status_stream, enabled=not errors_as_json())
         # The "org_report" logger has no handler, so a traceback here would go to the terminal.
         if isinstance(e, RECOVERABLE_ORG_REPORT_EXCEPTIONS):

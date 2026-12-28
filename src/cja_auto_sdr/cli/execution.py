@@ -932,7 +932,7 @@ def _run_single_mode(
             _summary(
                 generator.ConsoleColors.success(f"SUCCESS: Quality validation completed for {result.data_view_name}")
             )
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {result.component_counts_text}")
             _summary(f"  Data Quality Issues: {result.dq_issues_count}")
         else:
             _summary(generator.ConsoleColors.success(f"SUCCESS: SDR generated for {result.data_view_name}"))
@@ -943,7 +943,7 @@ def _run_single_mode(
             else:
                 _summary(f"  Output: {result.output_file}")
             _summary(f"  Size: {result.file_size_formatted}")
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {result.component_counts_text}")
             if result.dq_issues_count > 0:
                 _summary(generator.ConsoleColors.warning(f"  Data Quality Issues: {result.dq_issues_count}"))
 

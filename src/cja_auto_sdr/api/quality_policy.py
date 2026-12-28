@@ -14,6 +14,7 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
+from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -243,12 +244,10 @@ def write_quality_report_output(
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         output_path = Path(output_dir) / f"quality_report_{timestamp}.{report_format}"
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
     if report_format == "json":
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(issues, f, indent=2, ensure_ascii=False)
+        write_text_atomic_compatible(output_path, json.dumps(issues, indent=2, ensure_ascii=False))
     else:
-        issues_df.to_csv(output_path, index=False, encoding="utf-8")
+        # to_csv() already writes the line ends of the platform, so open() must not change them.
+        write_text_atomic_compatible(output_path, issues_df.to_csv(index=False), newline="")
 
     return str(output_path)

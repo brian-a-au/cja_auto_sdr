@@ -16,7 +16,8 @@ import os
 import shlex
 import sys
 import types
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple, NoReturn
 
@@ -517,8 +518,57 @@ def _completion_fast_path_shell(argv: list[str]) -> str | None:
     return request.completion_shell
 
 
+@contextmanager
+def _sigterm_as_exit() -> Iterator[None]:
+    """End the run with ``SystemExit(143)`` on SIGTERM.
+
+    The default action kills the process at once. Then the workers of a batch run stay
+    alive with no parent, and an org report leaves its lock.
+    """
+    import signal
+    import threading
+
+    in_main_thread = threading.current_thread() is threading.main_thread()
+    if not in_main_thread or signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+        yield
+        return
+
+    owner = os.getpid()
+
+    def _handler(signum: int, _frame: object) -> None:
+        if os.getpid() != owner:  # A forked worker inherits the handler, but it must just stop.
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, _handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
 def main() -> None:
-    """Entry point with fast-path for lightweight flags."""
+    """Run the command line. Ctrl+C, SIGTERM and a closed pipe end it with no traceback."""
+    with _sigterm_as_exit():
+        try:
+            try:
+                _run()
+            finally:
+                # Without the flush, a short text would only fail when the interpreter exits.
+                sys.stdout.flush()
+        except KeyboardInterrupt:
+            print("Interrupted.", file=sys.stderr)
+            raise SystemExit(130) from None
+        except BrokenPipeError:
+            from cja_auto_sdr.core.error_output import discard_stdout
+
+            discard_stdout()
+            raise SystemExit(1) from None
+
+
+def _run() -> None:
+    """Handle the lightweight flags on a fast path, and pass all others to the generator."""
     # Argcomplete shell completion relies on parser-side hooks in
     # parse_arguments(); do not short-circuit fast-path in that mode.
     if _is_argcomplete_completion_active():
