@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from cja_auto_sdr.core.constants import EXTENSION_TO_FORMAT
+
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
@@ -34,10 +36,13 @@ from tests.contract_harness import (
 )
 from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_oracles import (
+    ANSI_CODE,
     Document,
     crash_problems,
+    file_name_problems,
     is_log,
     output_formats,
+    read_document,
     read_text,
     single_formats,
     stream_document,
@@ -55,7 +60,6 @@ TEXT_ONLY = {
     ("dry_run", "json"): "The dry run is a check for people. It has no machine format.",
     ("dry_run", "csv"): "The dry run is a check for people. It has no machine format.",
     ("inventory_summary", "csv"): "The CLI warns that the inventory summary is console or JSON only.",
-    ("org_stats", "csv"): "The CLI warns that the statistics are console or JSON only.",
     ("validate_config", "json"): "The check prints progress lines for people.",
     ("validate_config", "csv"): "The check prints progress lines for people.",
     ("profile_test", "csv"): "Profile commands know the formats console and JSON only.",
@@ -63,8 +67,6 @@ TEXT_ONLY = {
     ("notion_prune_orphans", "csv"): "The command logs what it does and has no result data.",
     ("notion_repair_database", "json"): "The command logs what it does and has no result data.",
     ("notion_repair_database", "csv"): "The command logs what it does and has no result data.",
-    ("push_to_notion", "json"): "The result is the Notion page. The command prints one status line.",
-    ("push_to_notion", "csv"): "The result is the Notion page. The command prints one status line.",
 }
 """Pairs of mode and format that print text for people although the format is a machine format."""
 
@@ -103,14 +105,15 @@ def _run(mode: Mode, output_format: str, workspace: Workspace, org: FakeOrg) -> 
     notion = FakeNotion()
     step_summary = workspace.root / "step_summary.md"
     step_summary.unlink(missing_ok=True)
-    env = {**NOTION_ENV, "GITHUB_STEP_SUMMARY": str(step_summary)}
+    # Color is on, so that a color code that gets into a file is seen.
+    env = {**NOTION_ENV, "GITHUB_STEP_SUMMARY": str(step_summary), "NO_COLOR": "", "FORCE_COLOR": "1"}
     result = run_cli(argv, workspace, org=org, env=env, patches=[notion.patcher])
     documents = written_documents(result)
     documents.append(Document("the Notion page", notion.cells(), [f"was refused: {text}" for text in notion.refused]))
     if (stream := stream_document(result, output_format)) and result.exit_code in (0, 2):
         documents.append(stream)
     else:
-        documents.append(read_text("standard output", result.stdout))
+        documents.append(read_text("standard output", ANSI_CODE.sub("", result.stdout)))
     return result, documents
 
 
@@ -175,3 +178,108 @@ def test_output_is_valid_for_every_format_and_organization(mode, tmp_path):
         f"{len(problems)} problems in the output of {mode.name!r}. Escape or blank the value in the writer, "
         "with the shared helper of that format:\n" + "\n".join(problems[:25])
     )
+
+
+FILE_FORMATS = {name: suffix for suffix, name in reversed(EXTENSION_TO_FORMAT.items())}
+
+
+def _tops(result: CliResult) -> list[str]:
+    """The files and folders that the run put directly into its output folder."""
+    return sorted({"/".join(name.split("/")[:2]) for name in result.written if name.startswith("out")})
+
+
+@pytest.mark.parametrize("command", [("--batch",), ("--include-segments", "--inventory-summary")], ids=lambda c: c[-1])
+def test_data_views_with_equal_names_do_not_overwrite_each_other(command, tmp_path):
+    """CJA allows two data views with one name, and long names. Each one needs its own output file."""
+    workspace = Workspace.create(tmp_path)
+    ids = ["dv_twin_a", "dv_twin_b", "dv_twin_c"]
+    org = healthy_org()
+    for dv_id in ids:
+        org.data_views.append(data_view(dv_id, "\u540d" * 300))
+        org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    for output_format in FILE_FORMATS:
+        options = (*command, "--format", output_format, "--output-dir")
+        one = run_cli((*ids[:1], *options, f"out/one_{output_format}"), workspace, org=org)
+        every = run_cli((*ids, *options, f"out/all_{output_format}"), workspace, org=org)
+        files = [name for name in one.written if not is_log(name)]
+        expected = len(files) * len(ids)
+        written = [name for name in every.written if not is_log(name)]
+        assert len(written) == expected, (
+            f"{len(ids)} data views with equal names must give {expected} files. Put the data view ID into the "
+            f"file name.\n{every.describe()}"
+        )
+        assert not [problem for name in written for problem in file_name_problems(Path(name).name)], written
+
+
+RERUNS = {
+    "sdr": (DV_ID, "--include-all-inventory", "--output-dir", "{folder}"),
+    "org_report": ("--org-report", "--include-names", "--include-metadata", "--output", "{file}"),
+    "diff": ("--diff", DV_ID, DV_ID_2, "--diff-output", "{file}"),
+}
+
+
+def _rich_org() -> FakeOrg:
+    """Enough data for every optional file: a data view that fails, a duplicate, and names that break the rules."""
+    org = healthy_org()
+    org.metrics[DV_ID] += [component("metrics", "old_orders_test", None), component("metrics", "twin", "Orders")]
+    org.data_views += [data_view("dv_broken", "Broken"), data_view("dv_copy", "Copy")]
+    org.metrics["dv_copy"], org.dimensions["dv_copy"] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    return org
+
+
+def _without_times(text: str) -> str:
+    """*text* without times, durations and checksums."""
+    return re.sub(r"\d{4}-\d\d-\d\d[T ][\d:.+Z-]+( [A-Z]{2,4})?|\b\d+\.\d+s?\b|\b[0-9a-f]{64}\b", "#", text)
+
+
+def _poor_org() -> FakeOrg:
+    """One data view with almost nothing. Reports about it need fewer files and rows."""
+    org = healthy_org()
+    org.data_views = org.data_views[:2]
+    for table in (org.metrics, org.dimensions):
+        for dv_id in table:
+            table[dv_id] = [row for row in table[dv_id] if "fieldDefinition" not in row][:1]
+    org.calculated_metrics, org.segments = [], []
+    return org
+
+
+@pytest.mark.parametrize("name", RERUNS)
+def test_second_run_leaves_nothing_of_the_first(name, tmp_path):
+    """The same command in the same place shows the new state only, and the run summary describes the real files."""
+    workspace = Workspace.create(tmp_path)
+    for output_format in ("all", *FILE_FORMATS):
+        suffix = FILE_FORMATS.get(output_format, ".json")
+
+        def run(place: str, org: FakeOrg) -> tuple[CliResult, dict[str, str]]:
+            argv = [
+                argument.replace("{folder}", place).replace("{file}", f"{place}/report{suffix}")
+                for argument in RERUNS[name]
+            ]
+            summary = workspace.root / "run_summary.json"
+            argv += ["--format", output_format, "--run-summary-json", str(summary)]
+            result = run_cli(argv, workspace, org=org, env={"NO_COLOR": "", "FORCE_COLOR": "1"})
+            assert result.exit_code in (0, 2), result.describe()
+            root = workspace.root / place
+            documents = {str(path.relative_to(root)): read_document(path) for path in root.rglob("*") if path.is_file()}
+            problems = [f"{key} {text}" for key, item in documents.items() for text in [*item.problems, *text_problems(item)]]
+            assert not problems, f"{result.command} wrote broken files:\n" + "\n".join(problems)
+            for row in json.loads(summary.read_text(encoding="utf-8"))["results"]:
+                paths = [workspace.root / path for path in row["output_files"]]
+                files = [file for path in paths for file in (path.rglob("*") if path.is_dir() else [path])]
+                assert {str(file.relative_to(root)) for file in files} == set(documents), (
+                    f"{result.command}: output_files in the run summary must name every file of the run.\n{row}"
+                )
+                assert row["output_file"] in row["output_files"], row
+                size = sum(file.stat().st_size for file in files)
+                assert row["file_size_bytes"] == size, f"{result.command} reports {row['file_size_bytes']}, not {size}"
+            return result, {key: _without_times(document.text) for key, document in documents.items()}
+
+        run(f"out/{output_format}_twice", _rich_org())
+        again, second = run(f"out/{output_format}_twice", _poor_org())
+        _, fresh = run(f"out/{output_format}_fresh", _poor_org())
+        assert set(second) == set(fresh), (
+            f"{again.command} left {sorted(set(second) - set(fresh))} of an earlier run in the folder. "
+            "Remove the files that this tool wrote before and does not write now."
+        )
+        for key, text in second.items():
+            assert text == fresh[key], f"{again.command}: {key} differs from the same run in a new folder"
