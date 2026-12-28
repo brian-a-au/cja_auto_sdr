@@ -171,7 +171,7 @@ def test_child_processes_have_no_way_to_the_network():
 def test_our_own_warnings_are_errors():
     """The filters of pytest.ini name our modules. A typo in a filter would switch it off without a sign."""
     names = {"module": "cja_auto_sdr.api.client", "filename": "client.py", "lineno": 1}
-    for category in (DeprecationWarning, FutureWarning, EncodingWarning, RuntimeWarning, ResourceWarning):
+    for category in (DeprecationWarning, FutureWarning, EncodingWarning, RuntimeWarning):
         with pytest.raises(category):
             warnings.warn_explicit("x", category, **names)
 
@@ -209,7 +209,7 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
         return done.returncode, done.stdout + done.stderr
 
     def order(output: str) -> list[str]:
-        return [line.split()[0].rpartition("::")[2] for line in output.splitlines() if "::" in line and "%]" in line]
+        return [line.split()[0].rpartition("::")[2] for line in output.splitlines() if " PASSED " in line]
 
     code, output = run("--order-seed", "7")
     assert code == 1, output

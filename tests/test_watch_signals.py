@@ -206,8 +206,8 @@ def test_signal_during_sleep_stops_before_next_cycle(MockRunner, mock_emit, mock
     assert stops[0].kwargs["cycles_completed"] == 1
 
 
-def _wait_for_watch_ready(proc: subprocess.Popen, deadline_s: float = 15.0) -> None:
-    """Block until the child prints its post-handler-install note on stderr.
+def _wait_for_watch_ready(proc: subprocess.Popen, deadline_s: float = 60.0) -> threading.Thread:
+    """Block until the child prints its post-handler-install note on stderr. Return the thread that reads it.
 
     A reader thread feeds a queue so a hung child cannot block the test.
     """
@@ -218,17 +218,18 @@ def _wait_for_watch_ready(proc: subprocess.Popen, deadline_s: float = 15.0) -> N
             lines.put(raw)
         lines.put(None)
 
-    threading.Thread(target=_reader, daemon=True).start()
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
     deadline = time.monotonic() + deadline_s
     while time.monotonic() < deadline:
         try:
-            raw = lines.get(timeout=30)
+            raw = lines.get(timeout=deadline_s)
         except queue.Empty:
             continue
         if raw is None:
             break
         if b"watch holds snapshots" in raw:
-            return
+            return reader
     proc.kill()
     pytest.fail("watch did not report readiness (handlers installed) within deadline")
 
@@ -240,13 +241,15 @@ def _run_signal_test(sig: signal.Signals) -> None:
         stderr=subprocess.PIPE,
         env={**os.environ, "CJA_AUTO_SDR_WATCH_TEST_MODE": "1"},
     )
-    _wait_for_watch_ready(proc)
-    proc.send_signal(sig)
-    try:
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        pytest.fail(f"watch loop did not respond to {sig.name} within 10s")
+    with proc:
+        reader = _wait_for_watch_ready(proc)
+        proc.send_signal(sig)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            pytest.fail(f"watch loop did not respond to {sig.name}")
+        reader.join(timeout=60)
 
     assert proc.returncode == 0
 

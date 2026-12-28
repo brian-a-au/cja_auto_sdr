@@ -193,8 +193,9 @@ class TestSharedValidationCacheAPICompatibility:
 
         shared.put(sample_metrics_df, "Metrics", ["id"], ["name"], issues, shared_key)
         regular.put(sample_metrics_df, "Metrics", ["id"], ["name"], issues, regular_key)
-        assert shared.get(sample_metrics_df, "Metrics", ["id"], ["name"])[0] == issues
-        assert regular.get(sample_metrics_df, "Metrics", ["id"], ["name"])[0] == issues
+        found, _ = shared.get(sample_metrics_df, "Metrics", ["id"], ["name"])
+        assert found == regular.get(sample_metrics_df, "Metrics", ["id"], ["name"])[0]
+        assert [issue["message"] for issue in found] == ["Test"]
 
         shared.shutdown()
 

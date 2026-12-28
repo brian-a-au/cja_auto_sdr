@@ -1452,7 +1452,8 @@ class TestWriteOrgReportExcel:
         logger = logging.getLogger("test_excel_interrupt")
         out_path = tmp_path / "report.xlsx"
         write_org_report_excel(result, out_path, str(tmp_path), logger)
-        good_sheets = pd.ExcelFile(out_path).sheet_names
+        with pd.ExcelFile(out_path) as book:
+            good_sheets = book.sheet_names
 
         real_to_excel = pd.DataFrame.to_excel
         calls = {"n": 0}
@@ -1469,7 +1470,8 @@ class TestWriteOrgReportExcel:
         ):
             write_org_report_excel(result, out_path, str(tmp_path), logger)
 
-        assert pd.ExcelFile(out_path).sheet_names == good_sheets
+        with pd.ExcelFile(out_path) as book:
+            assert book.sheet_names == good_sheets
         assert not list(tmp_path.glob(".xlsx-*"))
 
     def test_excel_auto_generated_path(self, tmp_path):

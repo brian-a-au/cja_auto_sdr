@@ -158,9 +158,13 @@ def expect_violation() -> Iterator[list[str]]:
 
 def block_network_for_child_processes(environ: dict[str, str] | os._Environ[str]) -> None:
     """Send the HTTP requests of child processes to a port where nothing listens."""
-    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
-        environ[name] = environ[name.lower()] = "http://127.0.0.1:9"
-    environ["NO_PROXY"] = environ["no_proxy"] = "localhost,127.0.0.1,::1"
+    # One spelling each: the lower-case one wins, and a test that sets the other would have no effect.
+    for name in ("http_proxy", "HTTPS_PROXY", "ALL_PROXY"):
+        for other in {name.upper(), name.lower()} - {name}:
+            environ.pop(other, None)
+        environ[name] = "http://127.0.0.1:9"
+    environ.pop("no_proxy", None)
+    environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
 
 
 def root_entries() -> set[str]:

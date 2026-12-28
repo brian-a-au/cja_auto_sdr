@@ -373,11 +373,16 @@ class TestDataQualityExceptionNarrowing:
     def _make_checker(self) -> DataQualityChecker:
         return DataQualityChecker(logger=_make_logger())
 
-    def _mock_df_raising_on_empty(self, exc_type: type[Exception]) -> MagicMock:
-        """Return a MagicMock whose .empty property raises *exc_type*."""
-        df = MagicMock()
-        type(df).empty = PropertyMock(side_effect=exc_type("boom"))
-        return df
+    def _mock_df_raising_on_empty(self, exc_type: type[Exception]) -> object:
+        """Return an object whose .empty property raises *exc_type*.
+
+        A MagicMock does not work: it answers an AttributeError with a new mock.
+        """
+
+        class Frame:
+            empty = PropertyMock(side_effect=exc_type("boom"))
+
+        return Frame()
 
     # -- check_duplicates: KeyError, TypeError, AttributeError, ValueError --
 

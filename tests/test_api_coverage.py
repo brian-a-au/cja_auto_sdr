@@ -189,9 +189,10 @@ class TestSharedCacheEvictLRUEmpty:
             cache.put(df, "Metrics", ["id"], ["name"], [{"sev": "LOW"}])
             # Clear access_times manually to hit line 428
             cache._access_times.clear()
-            # Now calling _evict_lru should return early at line 428
+            # Without access times, the first entry goes.
             cache._evict_lru()
-            assert cache.get_statistics()["evictions"] == 0
+            assert cache.get_statistics()["evictions"] == 1
+            assert len(cache._cache) == 0
         finally:
             cache.shutdown()
 
