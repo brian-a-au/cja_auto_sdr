@@ -19,6 +19,7 @@ Version: 1.0.0
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -29,7 +30,9 @@ from cja_auto_sdr.api.resilience import make_api_call_with_retry
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
+    FORMULA_CHILD_KEYS,
     BatchProcessingStats,
+    child_nodes,
     coerce_display_text,
     coerce_scalar_text,
     extract_owner,
@@ -550,9 +553,11 @@ class CalculatedMetricsInventoryBuilder:
         parsed = self._parse_formula(formula, extra_nodes=top_filters)
 
         # Extract format metadata
-        polarity = metric_data.get("polarity", "positive")
-        metric_type = metric_data.get("type", "decimal")
+        polarity = self._coerce_display_text(metric_data.get("polarity", "positive"))
+        metric_type = self._coerce_display_text(metric_data.get("type", "decimal"))
         precision = metric_data.get("precision", 0)
+        if isinstance(precision, float) and not math.isfinite(precision):
+            precision = None  # JSON output cannot hold an infinite number
 
         # Extract governance fields
         approved = bool(metric_data.get("approved", False))
@@ -733,36 +738,8 @@ class CalculatedMetricsInventoryBuilder:
                     if clean_segment:
                         segment_refs.add(clean_segment)
 
-            # Traverse child nodes
-            for key in [
-                "col1",
-                "col2",
-                "col",
-                "metric",
-                "val",
-                "formula",
-                "then",
-                "else",
-                "left",
-                "right",
-                "condition",
-                "cond",
-                "field",
-                "value",
-                "operand",
-                "dividend",
-                "divisor",
-                "success-metric",  # Experiment functions, e.g. waskr-lift
-            ]:
-                if key in node and isinstance(node[key], dict):
-                    traverse(node[key], current_depth + 1)
-
-            # Handle lists of operands
-            for key in ["operands", "values", "metrics", "columns", "cols", "filters"]:
-                if key in node and isinstance(node[key], list):
-                    for item in node[key]:
-                        if isinstance(item, dict):
-                            traverse(item, current_depth + 1)
+            for _key, child in child_nodes(node, FORMULA_CHILD_KEYS):
+                traverse(child, current_depth + 1)
 
         traverse(formula, depth)
         for extra in extra_nodes or []:

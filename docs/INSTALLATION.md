@@ -412,6 +412,7 @@ dev = [
     "types-tqdm>=4.67",
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
+    "httpx>=0.27",
     "markdown-it-py>=4.0",
     "jsonschema>=4.0",
     "apache-ossie",

@@ -157,6 +157,12 @@ tests/
 ├── test_contract_test_suite.py     # The rules for the tests themselves, static and at run time
 ├── test_contract_workflows.py      # CI workflows: local checks match CI, gates, time limits, versions
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── contract_oracles.py              # Reads every output format and judges it (used by test_contract_*.py)
+├── contract_notion.py               # A small Notion workspace with the limits of the real API
+├── test_contract_outputs.py         # Every mode and format with complete, hostile and empty organizations
+├── test_contract_parity.py          # All formats of a report show the same values, whole
+├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
+├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -356,6 +362,10 @@ tests/
 | `test_contract_test_suite.py` | 0 | The rules for the tests themselves, static and at run time |
 | `test_contract_workflows.py` | 0 | CI workflows: local checks match CI, gates, time limits, versions |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
+| `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
+| `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
+| `test_contract_metamorphic.py` | 19 | Hash seed, row order, caches, filters and reversed diffs |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

@@ -271,6 +271,7 @@ build = [
 ]
 dev = [
     { name = "apache-ossie" },
+    { name = "httpx" },
     { name = "jsonschema" },
     { name = "markdown-it-py" },
     { name = "mypy" },
@@ -314,6 +315,7 @@ provides-extras = ["clustering", "completion", "env", "full", "notion"]
 build = [{ name = "hatchling" }]
 dev = [
     { name = "apache-ossie", git = "https://github.com/apache/ossie?subdirectory=python&rev=d168c31c3295a4b8d01e6061d6ad8b7ea8a99fcc" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", specifier = ">=4.0" },
     { name = "markdown-it-py", specifier = ">=4.0" },
     { name = "mypy", specifier = ">=1.18" },

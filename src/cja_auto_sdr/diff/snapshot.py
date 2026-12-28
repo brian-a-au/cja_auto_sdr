@@ -172,8 +172,8 @@ class SnapshotManager:
         # writers blank a null name for display.
         # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_name = dv_info.get("name", "Unknown")
-        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
-        dv_owner: OwnerPayload | ApiText = dv_info.get("owner", "")
+        # A null owner is no owner, not the text "None".
+        dv_owner: OwnerPayload | ApiText = dv_info.get("owner") or ""
         # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         owner_name = dv_owner.get("name", "") if isinstance(dv_owner, dict) else str(dv_owner)
         # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal

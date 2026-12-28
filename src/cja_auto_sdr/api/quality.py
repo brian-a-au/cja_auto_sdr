@@ -74,6 +74,24 @@ def _ids_for_mask(df: pd.DataFrame, mask: pd.Series) -> list[object]:
     return ids
 
 
+def _item_labels(df: pd.DataFrame, mask: pd.Series[bool]) -> str:
+    """Return the names of the masked rows as one text. A row without a name is shown with its ID."""
+    if "name" not in df.columns:
+        return ""
+    rows = df.loc[mask]
+    names = rows["name"].tolist()
+    ids = rows["id"].tolist() if "id" in df.columns else names
+    labels = []
+    for name, item_id in zip(names, ids, strict=True):
+        label = next((value for value in (name, item_id) if not _is_missing(value)), "Unknown")
+        labels.append(str(label))
+    return ", ".join(labels)
+
+
+def _is_missing(value: object) -> bool:
+    return pd.api.types.is_scalar(value) and bool(pd.isna(value))
+
+
 def _missing_description_mask(descriptions: pd.Series) -> pd.Series:
     """True where a description is null, empty, or only whitespace."""
     return descriptions.isna() | descriptions.astype(str).str.strip().eq("")
@@ -217,8 +235,7 @@ class DataQualityChecker:
                     null_mask = df[field].isna()
                     null_count = null_mask.sum()
                     if null_count > 0:
-                        null_items = df.loc[null_mask, "name"].tolist() if "name" in df.columns else []
-                        item_names = ", ".join(str(x) for x in null_items)
+                        item_names = _item_labels(df, null_mask)
                         self.add_issue(
                             severity="MEDIUM",
                             category="Null Values",
@@ -246,14 +263,14 @@ class DataQualityChecker:
             missing_desc = _missing_description_mask(df["description"])
             missing_desc_count = missing_desc.sum()
             if missing_desc_count > 0:
-                item_names = df.loc[missing_desc, "name"].tolist() if "name" in df.columns else []
+                item_names = _item_labels(df, missing_desc)
                 self.add_issue(
                     severity="LOW",
                     category="Missing Descriptions",
                     item_type=item_type,
                     item_name=f"{missing_desc_count} items",
                     description=f"{missing_desc_count} items without descriptions",
-                    details=f"Items: {', '.join(str(x) for x in item_names)}",
+                    details=f"Items: {item_names}",
                     component_ids=_ids_for_mask(df, missing_desc),
                     occurrences=int(missing_desc_count),
                 )
@@ -403,10 +420,8 @@ class DataQualityChecker:
                 # of re-scanning each flagged column.
                 null_mask = df[available_critical_fields].isna()
                 null_counts = null_mask.sum()
-                has_name_column = "name" in df.columns
                 for field, null_count in null_counts[null_counts > 0].items():
-                    null_items = df.loc[null_mask[field], "name"].tolist() if has_name_column else []
-                    item_names = ", ".join(str(x) for x in null_items)
+                    item_names = _item_labels(df, null_mask[field])
                     _record_issue(
                         severity="MEDIUM",
                         category="Null Values",
@@ -422,13 +437,13 @@ class DataQualityChecker:
                 missing_desc = _missing_description_mask(df["description"])
                 missing_desc_count = missing_desc.sum()
                 if missing_desc_count > 0:
-                    undescribed = df.loc[missing_desc, "name"].tolist() if "name" in df.columns else []
+                    item_names = _item_labels(df, missing_desc)
                     _record_issue(
                         severity="LOW",
                         category="Missing Descriptions",
                         item_name=f"{missing_desc_count} items",
                         description=f"{missing_desc_count} items without descriptions",
-                        details=f"Items: {', '.join(str(x) for x in undescribed)}",
+                        details=f"Items: {item_names}",
                         component_ids=_ids_for_mask(df, missing_desc),
                         occurrences=int(missing_desc_count),
                     )

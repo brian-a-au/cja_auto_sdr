@@ -645,6 +645,22 @@ class OrgReportCache:
             if include_component_types and not entry.get("include_component_types", False):
                 return None
 
+            # An entry can hold more than this run asked for. Leave that out, as a fresh fetch does.
+            # "modified" stays, because it is also the token that shows whether the entry is stale.
+            unwanted = {
+                "names": ("metric_names", "dimension_names"),
+                "metadata": ("owner", "owner_id", "created", "description", "has_description"),
+                "component_types": (
+                    "standard_metric_count",
+                    "derived_metric_count",
+                    "standard_dimension_count",
+                    "derived_dimension_count",
+                ),
+            }
+            wanted = {"names": include_names, "metadata": include_metadata, "component_types": include_component_types}
+            dropped = {field for part, fields in unwanted.items() if not wanted[part] for field in fields}
+            entry = {key: value for key, value in entry.items() if key not in dropped}
+
         # Reconstruct DataViewSummary from cached data
         try:
             return DataViewSummary(

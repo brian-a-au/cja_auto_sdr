@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -97,7 +97,11 @@ def extract_tags(tags_data: object) -> list[str]:
     """
     if isinstance(tags_data, list):
         names = [t.get("name") if isinstance(t, dict) else str(t) for t in tags_data]
-        return [str(t) if name is None else name for t, name in zip(tags_data, names, strict=True)]
+        # A name that is not text would stop the join of the names in the reports
+        return [
+            name if isinstance(name, str) else coerce_scalar_text(name) or str(t)
+            for t, name in zip(tags_data, names, strict=True)
+        ]
     return []
 
 
@@ -203,6 +207,55 @@ def normalize_func_name(value: object) -> str:
     if isinstance(value, str):
         return value.strip()
     return ""
+
+
+# Keys that hold the parts of a formula or of a segment condition. The inventory builders and the
+# reference mask of the diff read a definition with child_nodes() and these keys.
+FORMULA_CHILD_KEYS = (
+    "col1",
+    "col2",
+    "col",
+    "metric",
+    "val",
+    "formula",
+    "then",
+    "else",
+    "left",
+    "right",
+    "condition",
+    "cond",
+    "field",
+    "value",
+    "operand",
+    "dividend",
+    "divisor",
+    "success-metric",  # Experiment functions, e.g. waskr-lift
+    "operands",
+    "values",
+    "metrics",
+    "columns",
+    "cols",
+    "filters",
+)
+# 'checkpoints' holds the steps of a sequence, 'stream' does so in CJA payloads.
+SEGMENT_CHILD_KEYS = ("pred", "preds", "container", "exclude", "checkpoints", "stream")
+# CJA wraps what a condition compares: {"func": "attr", "name": "variables/x"} for a dimension and
+# {"func": "event", "name": "metrics/y"} for a metric, also inside aggregates such as
+# {"func": "total", "evt": {...}}. 'attribute' is what a sequence step holds constant.
+SEGMENT_OPERAND_KEYS = ("val", "evt", "attribute", "field")
+
+
+def child_nodes(node: dict[str, Any], known_keys: tuple[str, ...]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield ``(key, child)`` for each node inside *node*, also for the items of lists.
+
+    A dictionary under a known key is a node. Under any other key it is a node when it has a
+    ``func``, so that a function that this version does not know keeps its references.
+    """
+    for key in (*known_keys, *(key for key in node if key not in known_keys)):
+        value = node.get(key)
+        for child in value if isinstance(value, list) else (value,):
+            if isinstance(child, dict) and (key in known_keys or "func" in child):
+                yield key, child
 
 
 def coerce_scalar_text(value: object) -> str:

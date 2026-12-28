@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import pandas as pd
 
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.pools import cancel_on_error
 from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.core.version import __version__
@@ -93,6 +94,11 @@ _MAX_TEXT_CHARS = 2000
 # sibling tables under the same heading.
 _MAX_TABLE_DATA_ROWS = 99
 
+# Notion refuses a request with more than 1,000 blocks in total, where each table row is a
+# block, and a request of more than 500 KB. The byte limit here leaves room for the envelope.
+_MAX_REQUEST_BLOCKS = 1000
+_MAX_REQUEST_BYTES = 450_000
+
 # Concurrent block-deletes on update. Notion's API does not support bulk
 # delete, so an N-block page costs N round-trips. Keep the pool small to stay
 # well clear of Notion's per-integration rate limit (~3 rps default).
@@ -127,8 +133,9 @@ class NotionAPIError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _rich_text(content: str) -> list[dict[str, Any]]:
-    return [{"type": "text", "text": {"content": cut_text(str(content), 2000)}}]
+def _rich_text(content: object) -> list[dict[str, Any]]:
+    """Return one Notion rich text object. Text over the Notion limit is cut with a mark."""
+    return [{"type": "text", "text": {"content": cut_text(str(content), _MAX_TEXT_CHARS)}}]
 
 
 def _heading2_block(content: str) -> dict[str, Any]:
@@ -152,13 +159,11 @@ def _paragraph_block(content: str) -> dict[str, Any]:
 
 
 def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict[str, Any]:
-    if len(content) > _MAX_TEXT_CHARS:
-        content = content[: _MAX_TEXT_CHARS - 1] + "…"
     return {
         "object": "block",
         "type": "callout",
         "callout": {
-            "rich_text": _rich_text(content),
+            "rich_text": _rich_text(cut_text(content, _MAX_TEXT_CHARS, "…")),
             "icon": {"type": "emoji", "emoji": emoji},
             "color": color,
         },
@@ -170,7 +175,7 @@ def _table_row_block(cells: list[str]) -> dict[str, Any]:
         "object": "block",
         "type": "table_row",
         "table_row": {
-            "cells": [[{"type": "text", "text": {"content": cut_text(str(c), 2000)}}] for c in cells],
+            "cells": [_rich_text(cell) for cell in cells],
         },
     }
 
@@ -487,19 +492,39 @@ def _clear_page_blocks(client: Client, page_id: str) -> None:
             fut.result()
 
 
+def _block_batches(blocks: list[dict[str, Any]], batch_size: int) -> Iterator[list[dict[str, Any]]]:
+    """Split *blocks* so that each batch stays under the limits of one Notion request.
+
+    A table counts with all its rows. A block that is over a limit alone gets its own batch.
+    """
+    batch: list[dict[str, Any]] = []
+    count = size = 0
+    for block in blocks:
+        block_count = 1 + len(block.get(block["type"], {}).get("children", ()))
+        block_size = len(dumps_json(block, ensure_ascii=False).encode("utf-8"))
+        if batch and (
+            len(batch) >= batch_size
+            or count + block_count > _MAX_REQUEST_BLOCKS
+            or size + block_size > _MAX_REQUEST_BYTES
+        ):
+            yield batch
+            batch, count, size = [], 0, 0
+        batch.append(block)
+        count += block_count
+        size += block_size
+    if batch:
+        yield batch
+
+
 def _append_blocks(
     client: Client,
     page_id: str,
     blocks: list[dict[str, Any]],
     batch_size: int = 100,
 ) -> None:
-    """Append blocks to a Notion page in batches (API limit: 100 per call)."""
-    for i in range(0, len(blocks), batch_size):
-        _call_with_rate_limit_retry(
-            client.blocks.children.append,
-            block_id=page_id,
-            children=blocks[i : i + batch_size],
-        )
+    """Append blocks to a Notion page in batches (API limits: blocks per call, blocks in total, bytes)."""
+    for batch in _block_batches(blocks, batch_size):
+        _call_with_rate_limit_retry(client.blocks.children.append, block_id=page_id, children=batch)
 
 
 def create_or_update_page(
@@ -531,7 +556,7 @@ def create_or_update_page(
     page = _call_with_rate_limit_retry(
         client.pages.create,
         parent={"page_id": parent_page_id},
-        properties={"title": [{"type": "text", "text": {"content": page_title}}]},
+        properties={"title": _rich_text(page_title)},
     )
     page_id = str(page["id"])
     # Record the page before uploading content so a partial upload is retried
