@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import csv
 import io
+import itertools
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator
@@ -33,7 +34,7 @@ from markdown_it.rules_block.table import escapedSplit
 LEAKED_VALUE = re.compile(
     r"(?<![\w.'/\-])(nan|NaN|None|NaT|<NA>|undefined|\[object \w+\]|(?:np|numpy)\.\w+\(|<\w+(?:\.\w+)* object at 0x)(?![\w'/\-])"
 )
-ANSI_CODE = re.compile(r"\x1b\[")
+ANSI_CODE = re.compile(r"\x1b\[(?:[0-9;]*[A-Za-z])?")
 TRACEBACK = "Traceback (most recent call last)"
 CUT_MARKS = ("..", "\u2026")
 EXCEL_CELL_LIMIT = 32767
@@ -472,4 +473,65 @@ def cut_problems(text: str, tail: str) -> list[str]:
         shared = max(next((i for i, (a, b) in enumerate(zip(rest, form, strict=False)) if a != b), 0) for form in forms)
         if not rest[max(0, shared - 1) :].startswith(CUT_MARKS) and not rest[shared:].startswith(CUT_MARKS):
             problems.append(text[max(0, match.start() - 20) : match.end() + len(tail) + 10])
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# Tables on the console
+# ---------------------------------------------------------------------------
+
+_CELL = re.compile(r"\S+(?: \S+)*")
+_RULE = re.compile(r"[\s=\-\u2500\u2550+|]*")
+
+
+def _cells(line: str) -> list[tuple[int, int]]:
+    """The first and the last column of each part of the line that has at least two spaces around it."""
+    return [match.span() for match in _CELL.finditer(line)]
+
+
+def table_problems(text: str) -> list[str]:
+    """Lines of a table in which two columns touch each other, although another line has them apart.
+
+    The first line of a block that has two parts holds the titles. Where a line has a gap
+    between two columns, the titles need a space at the end of the first column (numbers) or
+    before the start of the second one (texts). The same is true the other way round.
+    """
+    text = re.sub(r"\(( +)", r"\1(", text)  # "(  5.0%)" is one value.
+    problems = []
+    for block in re.split(r"\n[ \t]*\n|^[=\u2550]+$", text, flags=re.MULTILINE):
+        lines = [line for line in block.splitlines() if not _RULE.fullmatch(line)]
+        first_row = next((index for index, line in enumerate(lines) if len(_cells(line)) > 1), 0)
+        if first_row and lines[first_row - 1].startswith(" " * 8):
+            first_row -= 1  # Titles without a gap between them. The first column has no title.
+        lines = [line for index, line in enumerate(lines) if len(_cells(line)) > 1 or index == first_row]
+        for title, line in zip(lines[:1] * len(lines), lines[1:], strict=False):
+            for first, second in ((title, line), (line, title)):
+                padded = second.ljust(len(first) + 1)
+                problems += [
+                    f"two columns touch at character {start} of {second!r}"
+                    for (_, end), (start, _) in itertools.pairwise(_cells(first))
+                    if padded[end] != " " and padded[start - 1] != " "
+                ]
+    return problems
+
+
+def word_problems(text: str, words: Iterable[str], columns: int) -> list[str]:
+    """Words like ``Qz001kkkZz`` in *text* that are not whole and have no sign of a cut.
+
+    A table may break a long value over two lines, but only when the value begins inside the
+    *columns* of the terminal. After them, the break helps nobody.
+    """
+    known = set(words)
+    joined = re.sub(r"[ \t]*\n[ \t]*", "", text)
+    problems = []
+    for line in text.splitlines():
+        for part in line.split():
+            word = part.strip("\"'`(),:;[]|\u2502")
+            if not re.search(r"Qz\d{3}|kk|kZz", word) or word in known or re.search(r"\.\w{2,5}$", word):
+                continue  # A file name holds a cut name on purpose.
+            if word.endswith(CUT_MARKS) and any(full.startswith(word.rstrip(".\u2026")) for full in known):
+                continue
+            if any(word in full and full in joined for full in known) and line.index(part) < columns:
+                continue
+            problems.append(f"{word!r} is not a whole value, in the line {line.strip()[:160]!r}")
     return problems

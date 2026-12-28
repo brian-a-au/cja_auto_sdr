@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.org.models import (
     OrgReportTrending,
     TrendingDelta,
@@ -326,7 +327,7 @@ def _render_trending_console(trending: OrgReportTrending) -> str:
         lines.append("Top Drift:")
         for entry in _ranked_drift_entries(trending, limit=10):
             label = _format_trending_dv_label(entry["data_view_id"], entry["data_view_name"])
-            lines.append(f"  \u25b8 {label:<40.40s} {entry['drift_score']:.2f}")
+            lines.append(f"  \u25b8 {cut_text(label, 40):<40s} {entry['drift_score']:.2f}")
 
     return "\n".join(lines)
 
