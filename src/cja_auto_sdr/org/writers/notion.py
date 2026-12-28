@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from cja_auto_sdr.core.logging import AnyLogger
     from cja_auto_sdr.org.models import OrgReportResult
 
 __all__ = ["write_org_report_notion"]
@@ -12,8 +15,8 @@ __all__ = ["write_org_report_notion"]
 
 def write_org_report_notion(
     org_report: OrgReportResult,
-    output_dir: Any,
-    logger: Any,
+    output_dir: str | Path,
+    logger: AnyLogger,
     *,
     notion_database_id: str | None = None,
     notion_create_database: bool = False,

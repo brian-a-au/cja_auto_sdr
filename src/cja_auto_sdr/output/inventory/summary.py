@@ -11,18 +11,23 @@ import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventory
+    from cja_auto_sdr.inventory.derived_fields import DerivedFieldInventory
+    from cja_auto_sdr.inventory.segments import SegmentsInventory
 
 
 def display_inventory_summary(
     data_view_id: str,
     data_view_name: str,
-    derived_inventory: Any | None = None,
-    calculated_inventory: Any | None = None,
-    segments_inventory: Any | None = None,
+    derived_inventory: DerivedFieldInventory | None = None,
+    calculated_inventory: CalculatedMetricsInventory | None = None,
+    segments_inventory: SegmentsInventory | None = None,
     output_format: str = "console",
     output_dir: str | Path = ".",
     quiet: bool = False,

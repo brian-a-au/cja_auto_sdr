@@ -26,7 +26,7 @@ def _is_type_checking_block(node: ast.stmt, *, negated: bool = False) -> bool:
     return isinstance(node, ast.If) and ast.unparse(node.test) == ("not TYPE_CHECKING" if negated else "TYPE_CHECKING")
 
 
-# ==================== The cjapy stub ====================
+# ==================== The stubs of cjapy and scipy ====================
 
 
 def _stub_callables() -> list[tuple[str, str | None, ast.FunctionDef]]:
@@ -53,21 +53,22 @@ def test_the_stub_folder_is_found():
 
 
 @pytest.mark.parametrize("case", _stub_callables(), ids=_stub_id)
-def test_the_stub_fits_the_installed_cjapy(case):
+def test_the_stub_fits_the_installed_library(case):
     module, class_name, function = case
+    library = pytest.importorskip(module.partition(".")[0])
     label = ".".join(filter(None, (module, class_name, function.name)))
     advice = (
-        f"The types in {STUBS.relative_to(REPO_ROOT)}/ must describe the installed cjapy ({cjapy.__version__}), "
-        "because mypy checks every call in src/ against them and not against cjapy itself. "
-        "Read the new cjapy code, correct the .pyi file, then run `uv run mypy` and fix the calls it reports."
+        f"The types in {STUBS.relative_to(REPO_ROOT)}/ must describe the installed {library.__name__} "
+        f"({library.__version__}), because mypy checks every call in src/ against them and not against the library. "
+        "Read the new code of the library, correct the .pyi file, then run `uv run mypy` and fix the calls it reports."
     )
 
     owner = importlib.import_module(module)
     if class_name is not None:
         owner = getattr(owner, class_name, None)
-        assert owner is not None, f"cjapy has no class {class_name}. {advice}"
+        assert owner is not None, f"{module} has no class {class_name}. {advice}"
     installed = getattr(owner, function.name, None)
-    assert callable(installed), f"cjapy has no {label}. {advice}"
+    assert callable(installed), f"There is no {label}. {advice}"
 
     parameters = inspect.signature(installed).parameters
     named = [
@@ -77,15 +78,15 @@ def test_the_stub_fits_the_installed_cjapy(case):
     ]
     positional = [arg.arg for arg in (*function.args.posonlyargs, *function.args.args)]
     assert named[: len(positional)] == positional, (
-        f"The parameters of {label} are {named} in cjapy, but the stub starts with {positional}. {advice}"
+        f"The parameters of {label} are {named}, but the stub starts with {positional}. {advice}"
     )
     unknown = [arg.arg for arg in function.args.kwonlyargs if arg.arg not in named]
-    assert not unknown, f"cjapy's {label} has no parameter {unknown}. {advice}"
+    assert not unknown, f"{label} has no parameter {unknown}. {advice}"
 
     needed = [name for name in positional if parameters[name].default is inspect.Parameter.empty]
     optional_in_stub = positional[len(positional) - len(function.args.defaults) :]
     wrongly_optional = [name for name in needed if name in optional_in_stub]
-    assert not wrongly_optional, f"cjapy's {label} needs {wrongly_optional}, but the stub makes it optional. {advice}"
+    assert not wrongly_optional, f"{label} needs {wrongly_optional}, but the stub makes it optional. {advice}"
 
     assert function.args.kwarg is None and function.args.vararg is None, (
         f"{label} takes *args or **kwargs in the stub. cjapy ignores a keyword it does not know, so a "
@@ -234,11 +235,21 @@ def test_there_are_lazy_modules():
 
 # ==================== The settings ====================
 
+REQUIRED_ERROR_CODES = {
+    "deprecated": "src/ can call cjapy.CJA.getMetrics, getDimensions and getDataViews directly, which hides a rejected "
+    "request or stops after one page",
+    "ignore-without-code": "a bare `# type: ignore` hides every kind of error on its line",
+    "possibly-undefined": "a variable that is set in only one branch is not reported",
+}
 REQUIRED_SETTINGS = {
     "check_untyped_defs": "mypy skips the body of a function that has no annotations",
     "disallow_untyped_defs": "a new function without annotations hides its result from every caller",
     "disallow_incomplete_defs": "a parameter without a type accepts any value",
     "disallow_any_generics": "a bare `dict` or `list` holds unchecked values",
+    "disallow_subclassing_any": "a class that inherits from an unknown class accepts every attribute",
+    "disallow_untyped_calls": "the result of an unannotated function is not checked",
+    "disallow_untyped_decorators": "a decorator without types removes the types of the function below it",
+    "extra_checks": "some wrong calls through *args and TypedDict updates are not reported",
     "strict_equality": "a comparison that can never be true is not reported",
     "warn_return_any": "a function can return an unchecked value under a precise type",
     "warn_unused_ignores": "old ignore comments stay and hide new errors",
@@ -256,8 +267,48 @@ def test_the_type_check_stays_strict_for_the_whole_package():
         f"[tool.mypy] sets {sorted(loosened)} for all modules. That hides errors in code that nobody has looked at. "
         "Fix the error, or add one `# type: ignore[code]` with a reason at the line."
     )
-    assert "ignore-without-code" in config["enable_error_code"], (
-        "Keep `ignore-without-code` on. A bare `# type: ignore` hides every kind of error on its line."
+    for code, reason in REQUIRED_ERROR_CODES.items():
+        assert code in config["enable_error_code"], (
+            f"[tool.mypy] needs {code!r} in enable_error_code. Without it, {reason}."
+        )
+
+
+def test_the_plugin_reports_an_api_text_in_an_f_string(tmp_path):
+    mypy_api = pytest.importorskip("mypy.api")
+    (plugin,) = PYPROJECT["tool"]["mypy"]["plugins"]
+    config = tmp_path / "mypy.ini"
+    config.write_text(f"[mypy]\nplugins = {(REPO_ROOT / plugin).as_posix()}\n", encoding="utf-8")
+    code = (
+        "def show(raw: str | float | None, text: str | None) -> str:\n    return f'{raw}' + f'{text}' + f'{raw or 1}'\n"
+    )
+    output, errors, _ = mypy_api.run(
+        ["--config-file", str(config), "--cache-dir", str(tmp_path / "cache"), "--show-column-numbers", "-c", code]
+    )
+    reported = [line for line in output.splitlines() if "[api-text]" in line]
+    assert len(reported) == 1, (
+        f"The mypy plugin {plugin} must report the first f-string of the example, and only that one. Then a null "
+        'name of the API cannot be printed as "None". A new mypy version can check f-strings in another way. '
+        f"Correct the plugin. mypy printed: {output}{errors}"
+    )
+
+
+def test_ruff_keeps_unchecked_values_out_of_src():
+    ruff = PYPROJECT["tool"]["ruff"]["lint"]
+    reason = (
+        "mypy checks nothing on a value of type `Any`. Past releases crashed on a damaged JSON file and on an API "
+        "field of another type, because the code that read them took `Any`."
+    )
+    assert "ANN401" in ruff["select"], f"Keep ruff rule ANN401 (no `Any` for a parameter or a result). {reason}"
+    banned = ruff["flake8-tidy-imports"]["banned-api"]
+    assert {"json.load", "json.loads"} <= banned.keys(), f"Keep json.load and json.loads banned in src/. {reason}"
+    switched_off = [
+        pattern
+        for pattern, codes in ruff["per-file-ignores"].items()
+        if pattern.startswith(("src", "*")) and {"ANN", "ANN401", "TID", "TID251"} & set(codes)
+    ]
+    assert not switched_off, (
+        f"[tool.ruff.lint.per-file-ignores] turns ANN401 or TID251 off for {switched_off}. {reason} "
+        "Use `object`, `JsonValue` or the real type. Where only `Any` fits, add one `# noqa: ANN401` with a reason."
     )
 
 

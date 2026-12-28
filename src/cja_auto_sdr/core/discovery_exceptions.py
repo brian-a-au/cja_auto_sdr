@@ -21,7 +21,7 @@ _DATAVIEW_LOOKUP_NOT_FOUND_MESSAGE_MARKERS = (
 _HTTP_STATUS_CODE_RE = re.compile(r"\b([1-5]\d{2})\b")
 
 
-def coerce_http_status_code(value: Any) -> int | None:
+def coerce_http_status_code(value: object) -> int | None:
     """Best-effort coercion of status-like values into an HTTP status code."""
     if isinstance(value, bool):
         return None

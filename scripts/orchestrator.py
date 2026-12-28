@@ -135,7 +135,7 @@ def _run(
         try:
             # Most automation paths expect machine-readable stdout, so decode it
             # eagerly and attach the parsed payload alongside the raw text.
-            output["data"] = json.loads(result.stdout)
+            output["data"] = json.loads(result.stdout)  # noqa: TID251 - mypy does not check scripts
         except json.JSONDecodeError:
             # Keep the raw stdout so callers can surface a better error while
             # still distinguishing "command failed" from "JSON contract broke".
@@ -211,7 +211,7 @@ def _extract_error_text(result: dict) -> str:
     try:
         # The CLI emits JSON error envelopes on failure; unwrap them when
         # possible so upstream tooling gets a stable, concise message.
-        payload = json.loads(diagnostics)
+        payload = json.loads(diagnostics)  # noqa: TID251 - mypy does not check scripts
     except json.JSONDecodeError:
         payload = None
 

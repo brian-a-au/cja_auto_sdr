@@ -67,6 +67,10 @@ same line or on the line above. cjapy ships no types, so the methods that the
 tool calls are described in `typings/cjapy/`. Add a method there before you use
 it. It runs a second time for the code paths of Windows.
 
+Do not use `Any` for a parameter or a return value in `src/`, and read JSON with
+`load_json()` or `parse_json()` from `core/json_io.py`. mypy checks nothing on a
+value of type `Any`, and past bugs came from there.
+
 ### Code rules
 
 Many past bugs had the same cause: new code did not use a helper that already

@@ -10,7 +10,7 @@ import math
 import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 _EXCEL_CELL_LIMIT = 32767
 
 
-def _excel_text(value: Any) -> Any:
+def _excel_text(value: object) -> object:
     """Return "" for a non-finite float or a pandas missing marker, which xlsxwriter cannot write."""
     if value is pd.NA or value is pd.NaT:
         return ""

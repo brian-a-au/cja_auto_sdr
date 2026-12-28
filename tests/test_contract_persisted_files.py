@@ -281,6 +281,8 @@ STORES = (
 )
 
 NOT_A_STORE = {
+    "core/json_io.py:load_json": "the shared parse step; its callers are listed as readers",
+    "core/json_io.py:parse_json": "the shared parse step; its callers are listed as readers",
     "core/json_io.py:_load_json_cached_by_stat": "the shared parse step; its callers are listed as readers",
     "core/locks/backends.py:_read_info_path": "tests/test_contract_locks.py damages the lock files",
     "output/csv_staging.py:csv_bundle_size": "reads the manifest that the same run wrote a moment before",
@@ -315,8 +317,8 @@ def json_readers() -> set[str]:
             calls = {ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)}
             opens = any(name.split(".")[-1] in {"open", "read_text", "read_bytes"} for name in calls)
             arguments = {argument.arg for argument in function.args.args}
-            parses = calls & {"json.load", "load_json_cached"} or (
-                "json.loads" in calls and (opens or "text" in arguments)
+            parses = calls & {"json.load", "load_json", "load_json_cached"} or (
+                calls & {"json.loads", "parse_json"} and (opens or "text" in arguments)
             )
             if parses:
                 found.add(f"{path.relative_to(SOURCE).as_posix()}:{function.name}")

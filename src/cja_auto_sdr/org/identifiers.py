@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
 
-
-def normalize_org_report_data_view_id(value: Any) -> str:
+def normalize_org_report_data_view_id(value: object) -> str:
     """Normalize a serialized org-report identifier for stable comparisons."""
     if value is None:
         return ""

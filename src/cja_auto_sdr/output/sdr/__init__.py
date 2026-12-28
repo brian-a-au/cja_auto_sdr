@@ -33,6 +33,7 @@ from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible, 
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.csv_staging import csv_member_name, publish_csv_bundle
 from cja_auto_sdr.output.excel_staging import staged_excel_writer
+from cja_auto_sdr.output.markdown_escape import escape_markdown_inline
 from cja_auto_sdr.output.sdr.coverage import SdrCoverage, coverage_section_labels
 
 if TYPE_CHECKING:
@@ -72,11 +73,11 @@ class ExcelFormatCache:
         header_fmt = cache.get_format({'bold': True, 'bg_color': '#366092'})
     """
 
-    def __init__(self, workbook: Any) -> None:
+    def __init__(self, workbook: Any) -> None:  # noqa: ANN401  # xlsxwriter ships no types
         self.workbook = workbook
         self._cache: dict[tuple[Any, ...], Any] = {}
 
-    def get_format(self, properties: dict[str, Any]) -> Any:
+    def get_format(self, properties: dict[str, Any]) -> object:
         """Get or create a format with the given properties.
 
         Args:
@@ -149,7 +150,7 @@ def _fit_component_ids(value: object) -> object:
 
 
 def apply_excel_formatting(
-    writer: Any,
+    writer: pd.ExcelWriter[Any],  # noqa: TID251 - only the type of the argument
     df: pd.DataFrame,
     sheet_name: str,
     logger: AnyLogger,
@@ -731,7 +732,7 @@ def build_json_payload(
     return json_data
 
 
-def to_native_json(value: Any) -> Any:
+def to_native_json(value: object) -> object:
     """Recursively convert a value into strict, native JSON-compatible Python data.
 
     * ``None``, ``pd.NA``, ``pd.NaT``, NaN, and infinite floats become ``None``.
@@ -809,7 +810,10 @@ def build_typed_json_payload(
                 json_data[section] = value
 
     _add_coverage_sections(json_data, coverage)
-    return {"schema_version": TYPED_SDR_SCHEMA_VERSION, **to_native_json(json_data)}
+    return {
+        "schema_version": TYPED_SDR_SCHEMA_VERSION,
+        **{key: to_native_json(value) for key, value in json_data.items()},
+    }
 
 
 def _log_json_write_error(logger: AnyLogger, error: Exception) -> None:
@@ -1179,7 +1183,7 @@ def write_html_output(
         raise
 
 
-def escape_markdown(value: Any) -> str:
+def escape_markdown(value: object) -> str:
     """Escape special markdown characters in table cells"""
     if value is None:
         return ""
@@ -1189,18 +1193,12 @@ def escape_markdown(value: Any) -> str:
     except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna returns an array for list-like input; truth-testing it raises.
         pass
-    text = str(value)
-    # Escape backslashes first so a literal backslash before a pipe cannot
-    # swallow the pipe escape, then escape pipes that would break tables
-    text = text.replace("\\", "\\\\")
-    # cja-rule: allow CJA011 this is escape_markdown() and its fast copy for tables
-    text = text.replace("|", "\\|")
-    # Escape backticks
-    text = text.replace("`", "\\`")
-    # Replace newlines with spaces in table cells
-    text = text.replace("\n", " ")
-    text = text.replace("\r", " ")
-    return text.strip()
+    return _escape_markdown_cell(str(value))
+
+
+def _escape_markdown_cell(text: str) -> str:
+    """Escape *text* for a table cell. Newlines become spaces, because a table row is one line."""
+    return escape_markdown_inline(text).replace("\n", " ").replace("\r", " ").strip()
 
 
 def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str | None = None) -> str:
@@ -1230,20 +1228,10 @@ def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str |
     df_obj = df.astype(object)
     df_esc = df_obj.where(df_obj.notna(), "").astype(str)
 
-    # Plain-Python escaping over each column's list: faster than six per-column
-    # pandas `.str` passes, with identical results.
-    def _esc(text: str) -> str:
-        return (
-            # cja-rule: allow CJA011 this is escape_markdown() and its fast copy for tables
-            text.replace("\\", "\\\\")
-            .replace("|", "\\|")
-            .replace("`", "\\`")
-            .replace("\n", " ")
-            .replace("\r", " ")
-            .strip()
-        )
-
-    escaped_cols = [[_esc(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])]
+    # Plain-Python escaping over each column's list: faster than per-column pandas `.str` passes.
+    escaped_cols = [
+        [_escape_markdown_cell(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])
+    ]
     data_rows = ["| " + " | ".join(row) + " |" for row in zip(*escaped_cols, strict=True)]
 
     return "\n".join([header_row, separator_row, *data_rows])

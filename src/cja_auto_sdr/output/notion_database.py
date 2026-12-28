@@ -20,11 +20,11 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cja_auto_sdr.core.text import cut_text
-from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry
+from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry, _rich_text
 
 if TYPE_CHECKING:
     import pandas as pd
+    from notion_client import Client
 
 __all__ = [
     "DATABASE_DEFAULT_TITLE",
@@ -100,7 +100,7 @@ class SchemaRepairResult:
     applied: bool
 
 
-def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = False) -> SchemaRepairResult:
+def repair_database_schema(client: Client, *, database_id: str, dry_run: bool = False) -> SchemaRepairResult:
     """Add canonical properties missing from an existing registry database.
 
     Add-only: never changes a property's type, never removes one, never adds a
@@ -144,7 +144,7 @@ def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = Fal
 
 
 def _rt(content: str) -> list[dict[str, Any]]:
-    return [{"type": "text", "text": {"content": cut_text(str(content), 2000)}}]
+    return _rich_text(content)
 
 
 def _title(content: str) -> list[dict[str, Any]]:
@@ -311,7 +311,7 @@ def build_catalog_row_properties(
 
 
 def ensure_database(
-    client: Any,
+    client: Client,
     *,
     parent_page_id: str | None,
     database_id: str | None,
@@ -360,7 +360,7 @@ def ensure_database(
     created = _call_with_rate_limit_retry(
         client.databases.create,
         parent={"type": "page_id", "page_id": parent_page_id},
-        title=[{"type": "text", "text": {"content": title_text}}],
+        title=_rt(title_text),
         initial_data_source={"properties": DATABASE_SCHEMA},
     )
     data_sources = created.get("data_sources") or []
@@ -370,7 +370,7 @@ def ensure_database(
 
 
 def find_existing_row_id(
-    client: Any,
+    client: Client,
     *,
     data_source_id: str,
     data_view_id: str,
@@ -394,7 +394,7 @@ def find_existing_row_id(
 
 
 def upsert_database_row(
-    client: Any,
+    client: Client,
     *,
     data_source_id: str,
     existing_row_id: str | None,

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import logging
 import math
 import os
@@ -28,7 +27,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from cja_auto_sdr.core.error_policies import RECOVERABLE_LOCK_METADATA_PARSE_EXCEPTIONS
-from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.json_io import JsonObject, dumps_json, load_json
 
 _logger = logging.getLogger(__name__)
 
@@ -102,7 +101,7 @@ def _read_info_path(path: Path) -> LockInfo | None:
         return None
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+            data = load_json(f)
     except (OSError, ValueError, RecursionError):
         # ValueError covers invalid JSON, invalid UTF-8 and numbers with too many digits.
         return None
@@ -190,8 +189,8 @@ class LockInfo:
     @classmethod
     def _parse_best_effort(
         cls,
-        parser: Callable[[dict[str, Any]], LockInfo | None],
-        data: dict[str, Any],
+        parser: Callable[[JsonObject], LockInfo | None],
+        data: JsonObject,
         *,
         parser_name: str,
     ) -> LockInfo | None:
@@ -202,17 +201,20 @@ class LockInfo:
             return None
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def from_dict(cls, data: JsonObject) -> LockInfo | None:
         modern = cls._parse_best_effort(cls._from_modern_dict, data, parser_name="Modern")
         if modern is not None:
             return modern
         return cls._parse_best_effort(cls._from_legacy_dict, data, parser_name="Legacy")
 
     @classmethod
-    def _from_modern_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def _from_modern_dict(cls, data: JsonObject) -> LockInfo | None:
         try:
             pid = cls._coerce_pid(data["pid"])
             if pid is None:
+                return None
+            version = data.get("version", 1)
+            if not isinstance(version, (int, float, str)):
                 return None
             return cls(
                 lock_id=str(data["lock_id"]),
@@ -222,13 +224,13 @@ class LockInfo:
                 started_at=str(data["started_at"]),
                 updated_at=str(data.get("updated_at", data["started_at"])),
                 backend=str(data.get("backend", "")),
-                version=int(data.get("version", 1)),
+                version=int(version),
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
 
     @classmethod
-    def _from_legacy_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def _from_legacy_dict(cls, data: JsonObject) -> LockInfo | None:
         # Legacy format: {"pid": int, "timestamp": float, "started_at": str}
         # Keep compatibility for stale-lock recovery after upgrades.
         if "pid" not in data:
@@ -257,7 +259,7 @@ class LockInfo:
         )
 
     @staticmethod
-    def _coerce_legacy_time(primary: Any, fallback_epoch: Any) -> str:
+    def _coerce_legacy_time(primary: object, fallback_epoch: object) -> str:
         if isinstance(primary, str) and primary:
             return primary
         for candidate in (primary, fallback_epoch):
@@ -271,7 +273,7 @@ class LockInfo:
         return _utcnow_iso()
 
     @staticmethod
-    def _coerce_legacy_epoch(value: Any) -> float | None:
+    def _coerce_legacy_epoch(value: object) -> float | None:
         if isinstance(value, bool):
             return None
         if not isinstance(value, (int, float)):
@@ -285,21 +287,21 @@ class LockInfo:
         return epoch
 
     @staticmethod
-    def _coerce_legacy_int(value: Any, *, default: int) -> int:
+    def _coerce_legacy_int(value: object, *, default: int) -> int:
         try:
             if value in (None, ""):
                 return default
-            return int(value)
+            return int(value) if isinstance(value, (int, float, str)) else default
         except (TypeError, ValueError, OverflowError):
             return default
 
     @staticmethod
-    def _coerce_pid(value: Any) -> int | None:
+    def _coerce_pid(value: object) -> int | None:
         # int() turns True and 1.5 into PID 1, which is always alive.
         if isinstance(value, (bool, float)):
             return None
         try:
-            return int(value)
+            return int(value) if isinstance(value, (int, str)) else None
         except (TypeError, ValueError, OverflowError):
             return None
 

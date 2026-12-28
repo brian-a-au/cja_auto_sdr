@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar
 
 import pandas as pd
 
-from cja_auto_sdr.core.api_types import ApiText
-from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.api_types import ApiText, api_text
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.diff.models import (
     LIMITATION_DEFINITION_MISSING,
     LIMITATION_SHOW_ONLY_GATE_SCOPE,
@@ -24,7 +24,14 @@ from cja_auto_sdr.diff.models import (
     MetadataDiff,
 )
 from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
-from cja_auto_sdr.inventory.utils import extract_short_name, normalize_func_name
+from cja_auto_sdr.inventory.utils import (
+    FORMULA_CHILD_KEYS,
+    SEGMENT_CHILD_KEYS,
+    SEGMENT_OPERAND_KEYS,
+    child_nodes,
+    extract_short_name,
+    normalize_func_name,
+)
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import ComponentPayload
@@ -183,8 +190,8 @@ class DataViewComparator:
     ) -> DiffResult:
         self.validate_requested_inventories(source, target)
         self.logger.info("Comparing data views:")
-        self.logger.info(f"  {source_label}: {source.data_view_name} ({source.data_view_id})")
-        self.logger.info(f"  {target_label}: {target.data_view_name} ({target.data_view_id})")
+        self.logger.info(f"  {source_label}: {api_text(source.data_view_name, 'Unknown')} ({source.data_view_id})")
+        self.logger.info(f"  {target_label}: {api_text(target.data_view_name, 'Unknown')} ({target.data_view_id})")
 
         if self.dimensions_only:
             metric_diffs = []
@@ -376,8 +383,8 @@ class DataViewComparator:
         id_field: str = "id",
     ) -> list[InventoryItemDiff]:
         def name_extractor(item: dict[str, Any]) -> ApiText:
-            name: ApiText = self._inventory_field_value(item, inventory_type, "name", "Unknown")
-            return name
+            name = self._inventory_field_value(item, inventory_type, "name", "Unknown")
+            return name if name is None or isinstance(name, (str, float)) else str(name)
 
         def diff_factory(
             item_id: str,
@@ -409,7 +416,9 @@ class DataViewComparator:
             find_changed,
         )
 
-    def _inventory_field_value(self, item: dict[str, Any], inventory_type: str, field: str, default: Any = None) -> Any:
+    def _inventory_field_value(
+        self, item: dict[str, Any], inventory_type: str, field: str, default: object = None
+    ) -> object:
         serialized_field = self.INVENTORY_FIELD_ALIASES.get(inventory_type, {}).get(field)
         if serialized_field is not None and serialized_field in item:
             return item[serialized_field]
@@ -463,7 +472,7 @@ class DataViewComparator:
                 definitions = []
                 for label, value in (("source", source_definition), ("target", target_definition)):
                     try:
-                        definition = json.loads(value)
+                        definition = parse_json(value)
                     except (ValueError, TypeError) as exc:
                         raise ValueError(f"Invalid {label} {inventory_type} definition_json: {exc}") from exc
                     if self._masks_references:
@@ -475,7 +484,7 @@ class DataViewComparator:
 
         return changed
 
-    def _mask_definition_references(self, definition: Any, inventory_type: str) -> None:
+    def _mask_definition_references(self, definition: object, inventory_type: str) -> None:
         """Mask selected reference leaves only along the inventory builders' AST paths.
 
         json.loads supplies private copies; neither snapshots nor output data are changed.
@@ -488,7 +497,7 @@ class DataViewComparator:
             else ("segment_id", "id", "name", "metric", "value", "val")
         )
 
-        def reference_path(value: Any) -> tuple[Any, ...] | None:
+        def reference_path(value: object) -> tuple[str | int, ...] | None:
             if isinstance(value, dict):
                 candidates: Iterable[tuple[str | int, Any]] = (
                     (key, value[key]) for key in reference_keys if key in value
@@ -508,26 +517,24 @@ class DataViewComparator:
             path = reference_path(node[field])
             if path is None:
                 return
-            parent, key = node, field
+            parent: Any = node
+            key: str | int = field
             for next_key in path:
                 parent, key = parent[key], next_key
             parent[key] = None
 
-        def mask_operand(node: Any, depth: int = 0) -> bool:
-            """Mask the attr/event node that SegmentsInventoryBuilder._reference_from_node finds."""
-            if not isinstance(node, dict) or depth > 3:
-                return False
+        def mask_operand(node: dict[str, Any]) -> None:
+            """Mask the attr and event nodes that a segment condition compares."""
             func = normalize_func_name(node.get("func"))
             if func in ("attr", "event"):
-                if reference_path(node.get("name")) is None:
-                    return False
                 logical = "dimension_references" if func == "attr" else "metric_references"
-                if logical in self.ignore_fields:
+                if logical in self.ignore_fields and "name" in node:
                     mask(node, "name")
-                return True
-            return any(mask_operand(node.get(key), depth + 1) for key in ("evt", "val", "field"))
+                return
+            for _key, child in child_nodes(node, SEGMENT_OPERAND_KEYS):
+                mask_operand(child)
 
-        def mask_plain_formula(parent: Any, key: Any) -> bool:
+        def mask_plain_formula(parent: Any, key: Any) -> bool:  # noqa: ANN401  # a dict with its key, or a list with its index
             """Mask a formula that is a metric ID or a list. The builder reads the first usable entry of a list."""
             node = parent[key]
             if isinstance(node, dict):
@@ -541,7 +548,7 @@ class DataViewComparator:
                 return bool(node.strip())
             return node is not None
 
-        def traverse(node: Any) -> None:
+        def traverse(node: object) -> None:
             if not isinstance(node, dict):
                 return
             if inventory_type == "segment":
@@ -553,10 +560,11 @@ class DataViewComparator:
                     field = primary if primary in node else fallback
                     if logical in self.ignore_fields and node.get(field):
                         mask(node, field)
-                for key in ("val", "evt", "attribute"):
-                    mask_operand(node.get(key))
-                child_keys: tuple[str, ...] = ("pred", "container", "exclude")
-                list_keys: tuple[str, ...] = ("preds", "checkpoints", "stream")
+                for key, child in child_nodes(node, (*SEGMENT_CHILD_KEYS, *SEGMENT_OPERAND_KEYS)):
+                    if key in SEGMENT_OPERAND_KEYS or normalize_func_name(child.get("func")) in ("attr", "event"):
+                        mask_operand(child)
+                    else:
+                        traverse(child)
             else:
                 func = normalize_func_name(node.get("func"))
                 if func == "metric" and "metric_references" in self.ignore_fields and "name" in node:
@@ -567,34 +575,8 @@ class DataViewComparator:
                     field = "segment_id" if "segment_id" in node else "id"
                     if field in node:
                         mask(node, field)
-                child_keys = (
-                    "col1",
-                    "col2",
-                    "col",
-                    "metric",
-                    "val",
-                    "formula",
-                    "then",
-                    "else",
-                    "left",
-                    "right",
-                    "condition",
-                    "cond",
-                    "field",
-                    "value",
-                    "operand",
-                    "dividend",
-                    "divisor",
-                    "success-metric",
-                )
-                list_keys = ("operands", "values", "metrics", "columns", "cols", "filters")
-            for key in child_keys:
-                traverse(node.get(key))
-            for key in list_keys:
-                children = node.get(key)
-                if isinstance(children, list):
-                    for child in children:
-                        traverse(child)
+                for _key, child in child_nodes(node, FORMULA_CHILD_KEYS):
+                    traverse(child)
 
         traverse(definition)
         if inventory_type == "calculated_metric" and isinstance(definition, dict):
@@ -675,7 +657,7 @@ class DataViewComparator:
 
         return changed
 
-    def _normalize_value(self, value: Any, field_name: str | None = None) -> Any:
+    def _normalize_value(self, value: object, field_name: str | None = None) -> object:
         if value is None:
             return ""
         # str/dict/list/tuple can never be pandas-NA; skip the expensive pd.isna (which
@@ -700,12 +682,12 @@ class DataViewComparator:
         return value
 
     @staticmethod
-    def _normalize_field_definition(value: Any) -> Any:
+    def _normalize_field_definition(value: object) -> object:
         if isinstance(value, str):
             with suppress(json.JSONDecodeError):
-                value = json.loads(value)
+                value = parse_json(value)
 
-        def canonical(node: Any) -> Any:
+        def canonical(node: object) -> object:
             if isinstance(node, dict):
                 return ("object", tuple((key, canonical(item)) for key, item in sorted(node.items())))
             if isinstance(node, list):

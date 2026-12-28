@@ -13,6 +13,7 @@ from cja_auto_sdr.core.constants import (
     CREDENTIAL_FIELDS,
     JWT_DEPRECATED_FIELDS,
 )
+from cja_auto_sdr.core.json_io import load_json
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.logging import AnyLogger
@@ -267,7 +268,7 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
         # Validate JSON structure
         try:
             with open(config_path, encoding="utf-8") as f:
-                config_data = json.load(f)
+                config_data = load_json(f)
         except ValueError as e:  # Bad JSON, a file that is not UTF-8, or a number with too many digits.
             error_msg = ErrorMessageHelper.get_config_error_message(
                 "invalid_json",
@@ -287,18 +288,21 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
         for field_name, field_info in CONFIG_SCHEMA["base_required_fields"].items():
             if field_name not in config_data:
                 validation_errors.append(f"Missing required field: '{field_name}' ({field_info['description']})")
-            elif not isinstance(config_data[field_name], field_info["type"]):
+                continue
+            value = config_data[field_name]
+            if not isinstance(value, field_info["type"]):
                 validation_errors.append(
                     f"Invalid type for '{field_name}': expected {field_info['type'].__name__}, "
-                    f"got {type(config_data[field_name]).__name__}",
+                    f"got {type(value).__name__}",
                 )
-            elif not config_data[field_name] or (
-                isinstance(config_data[field_name], str) and not config_data[field_name].strip()
-            ):
+            elif not value or (isinstance(value, str) and not value.strip()):
                 validation_errors.append(f"Empty value for required field: '{field_name}'")
 
         # OAuth Server-to-Server auth - warn if scopes not provided
-        if "scopes" not in config_data or not config_data.get("scopes", "").strip():
+        scopes = config_data.get("scopes")
+        if scopes is not None and not isinstance(scopes, str):
+            validation_errors.append(f"Invalid type for 'scopes': expected str, got {type(scopes).__name__}")
+        elif not scopes or not scopes.strip():
             validation_warnings.append(
                 "OAuth Server-to-Server auth: 'scopes' field not set. "
                 "Copy scopes from your Adobe Developer Console project.",

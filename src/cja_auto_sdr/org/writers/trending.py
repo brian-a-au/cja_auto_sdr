@@ -146,7 +146,7 @@ def _render_markdown_trending_table(
     return lines
 
 
-def _escape_markdown_table_cell(value: Any) -> str:
+def _escape_markdown_table_cell(value: object) -> str:
     """Escape Markdown table cell content without changing readable text."""
     # Imported lazily: importing cja_auto_sdr.output at module load re-enters this
     # package through output/__init__ while generator is still importing.
