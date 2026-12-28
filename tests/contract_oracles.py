@@ -11,12 +11,14 @@ message that asks for a reader, so that no file is left out in silence.
 
 from __future__ import annotations
 
+import copy
 import csv
 import io
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
+from enum import Enum
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -33,7 +35,7 @@ LEAKED_VALUE = re.compile(
 )
 ANSI_CODE = re.compile(r"\x1b\[")
 TRACEBACK = "Traceback (most recent call last)"
-CUT_MARKS = ("...", "\u2026")
+CUT_MARKS = ("..", "\u2026")
 _LEAKED_CELL = {"nan", "NaN", "None", "none", "NaT", "nat", "<NA>", "<na>", "null", "undefined"}
 _VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
 _WINDOWS_NAMES = re.compile(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)")
@@ -171,7 +173,10 @@ def read_markdown(name: str, text: str) -> Document:
         if token.type == "table_open":
             start, end = token.map
             in_table.update(range(start, end))
-            widths = [len(escapedSplit(lines[number].strip().removeprefix("|").removesuffix("|"))) for number in range(start, end)]
+            widths = [
+                len(escapedSplit(lines[number].strip().removeprefix("|").removesuffix("|")))
+                for number in range(start, end)
+            ]
             for number, width in zip(range(start, end), widths, strict=True):
                 if width != widths[0]:
                     document.problems.append(
@@ -202,13 +207,13 @@ def read_excel(path: Path) -> Document:
         for row in sheet.iter_rows():
             for cell in row:
                 if cell.data_type == "f":
-                    document.problems.append(f"{sheet.title}!{cell.coordinate} is a formula made of data: {cell.value!r}")
+                    document.problems.append(
+                        f"{sheet.title}!{cell.coordinate} is a formula made of data: {cell.value!r}"
+                    )
                 if cell.data_type == "e":
                     document.problems.append(f"{sheet.title}!{cell.coordinate} is an error value: {cell.value!r}")
                 if cell.hyperlink is not None:
-                    document.problems.append(
-                        f"{sheet.title}!{cell.coordinate} is a link made of data: {cell.value!r}"
-                    )
+                    document.problems.append(f"{sheet.title}!{cell.coordinate} is a link made of data: {cell.value!r}")
                 if isinstance(cell.value, str):
                     document.cells.append(cell.value)
             rows.append([cell.value for cell in row])
@@ -339,4 +344,128 @@ def crash_problems(result: Any) -> list[str]:
         return [f"ended with a traceback: {result.escaped!r}"]
     places = {"standard output": result.stdout, "standard error": result.stderr}
     places.update((name, path.read_text(encoding="utf-8")) for name, path in result.written.items() if is_log(name))
-    return [f"shows a traceback in {name}: {text[text.index(TRACEBACK) :][-300:]}" for name, text in places.items() if TRACEBACK in text]
+    return [
+        f"shows a traceback in {name}: {text[text.index(TRACEBACK) :][-300:]}"
+        for name, text in places.items()
+        if TRACEBACK in text
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Markers: which value of the data reaches which output
+# ---------------------------------------------------------------------------
+
+MARKER = re.compile(r"Zq\d{4}x|\b7\d{5}\b")
+
+
+class Markers:
+    """Replaces the values of a data structure by unique markers, and remembers where each one was.
+
+    A text becomes ``Zq0001x`` and a number becomes ``700001``. ``places`` maps each marker
+    to the paths of the values that it replaced, for example ``metric_diffs[added].name``.
+    Equal texts for which *shared* is true get the same marker, so that IDs still refer to
+    each other.
+    """
+
+    def __init__(self, tail: str = "", *, shared: Callable[[str], bool] = lambda _text: False) -> None:
+        self.tail = tail
+        self.shared = shared
+        self.places: dict[str, set[str]] = {}
+        self._texts: dict[Any, str] = {}
+
+    def text(self, value: str, place: str) -> str:
+        marker = self._texts.setdefault(value if self.shared(value) else (value, place), f"Zq{len(self._texts):04d}x")
+        self.places.setdefault(marker, set()).add(place)
+        return marker + self.tail
+
+    def number(self, place: str) -> int:
+        number = 700001 + sum(marker.isdigit() for marker in self.places)
+        self.places[str(number)] = {place}
+        return number
+
+    def mark(self, node: Any, place: str = "", keep: Callable[[str, Any], bool] = lambda _place, _value: False) -> Any:
+        """Return a copy of *node* with markers. *keep* names the values that must stay as they are."""
+        if keep(place, node) or node is None or isinstance(node, (bool, Enum)):
+            return node
+        if is_dataclass(node):
+            values = {item.name: getattr(node, item.name) for item in fields(node)}
+            marked = {key: self.mark(value, f"{place}.{key}".lstrip("."), keep) for key, value in values.items()}
+            copied = copy.copy(node)
+            for key, value in marked.items():
+                object.__setattr__(copied, key, value)
+            return copied
+        if isinstance(node, dict):
+            keyed_by_data = place in self.maps
+            return {
+                (self.text(key, f"{place}[key]") if keyed_by_data else key): self.mark(
+                    value, f"{place}[]" if keyed_by_data else f"{place}.{key}", keep
+                )
+                for key, value in node.items()
+            }
+        if isinstance(node, (list, tuple, set)):
+            items = [self.mark(item, f"{place}[{getattr(item, 'change_type', _NO_KIND).value}]", keep) for item in node]
+            return type(node)(items)
+        if isinstance(node, str):
+            return self.text(node, place) if node else node
+        return self.number(place) if isinstance(node, int) else node
+
+    maps: frozenset[str] = frozenset()
+    """Paths of dictionaries whose keys are data, such as an index by component ID."""
+
+    def missing(self, texts: dict[str, str], *, every_item: bool = True) -> dict[str, set[str]]:
+        """Compare outputs that show the same data. Return output -> places that only the others show.
+
+        Without *every_item*, a list that is shown in part counts as shown.
+        """
+        plain = {name: re.sub(r"\b(7\d\d),(\d{3})\b", r"\1\2", text) for name, text in texts.items()}
+        shown = {name: set(MARKER.findall(text)) & set(self.places) for name, text in plain.items()}
+        if not every_item:
+            places = {name: set().union(*(self.places[marker] for marker in own)) for name, own in shown.items()}
+            return {name: set().union(*places.values()) - own for name, own in places.items()}
+        every = set().union(*shown.values())
+        return {name: set().union(*(self.places[marker] for marker in every - own)) for name, own in shown.items()}
+
+
+class _NoKind:
+    value = ""
+
+
+_NO_KIND = _NoKind()
+
+
+def unexplained(missing: dict[str, set[str]], exceptions: dict[tuple[str, str], str]) -> tuple[list[str], list[tuple]]:
+    """Split the result of ``Markers.missing``: gaps without an exception, and exceptions that match no gap.
+
+    A key of *exceptions* has two regular expressions, for the output and for the place.
+    Both must match in full.
+    """
+    unused = set(exceptions)
+    gaps = []
+    for output, places in missing.items():
+        for place in sorted(places):
+            used = {key for key in exceptions if re.fullmatch(key[0], output) and re.fullmatch(key[1], place)}
+            unused -= used
+            if not used:
+                gaps.append(f"{output} does not show {place}")
+    return gaps, sorted(unused)
+
+
+def cut_problems(text: str, tail: str) -> list[str]:
+    """Texts that begin with a marker, and stop before the end of *tail* without a sign of the cut.
+
+    White space is ignored, because a console table may break a line. A text inside a JSON
+    cell has JSON escapes.
+    """
+    text = re.sub(r"\s", "", text)
+    forms = [
+        re.sub(r"\s", "", form) for form in (tail, json.dumps(tail)[1:-1], json.dumps(json.dumps(tail)[1:-1])[1:-1])
+    ]
+    problems = []
+    for match in re.finditer(r"Zq\d{4}x", text):
+        rest = text[match.end() : match.end() + 3 * len(tail) + 8]
+        if any(rest.startswith(form) for form in forms):
+            continue
+        shared = max(next((i for i, (a, b) in enumerate(zip(rest, form, strict=False)) if a != b), 0) for form in forms)
+        if not rest[max(0, shared - 1) :].startswith(CUT_MARKS) and not rest[shared:].startswith(CUT_MARKS):
+            problems.append(text[max(0, match.start() - 20) : match.end() + len(tail) + 10])
+    return problems
