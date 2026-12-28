@@ -93,6 +93,11 @@ dev = [
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.9.0",
+    # Type check (`uv run mypy`). The stub packages describe the libraries that ship no types.
+    "mypy>=1.18",
+    "pandas-stubs>=2.3.3",
+    "types-requests>=2.32",
+    "types-tqdm>=4.67",
     "openpyxl>=3.1.0",
     "notion-client>=3.0.0",
     "markdown-it-py>=4.0",
@@ -187,21 +192,14 @@ ignore = [
 "src/cja_auto_sdr/core/exit_codes.py" = ["T201"]  # intentional CLI console output
 "src/cja_auto_sdr/core/logging.py" = ["PLW0603", "T201"]  # legitimate global state for logging init; T201: fallback console output before logger is ready
 "src/cja_auto_sdr/api/quality_policy.py" = ["T201"]  # intentional CLI console output (quality report to stdout)
-"src/cja_auto_sdr/api/*.py" = ["F822"]       # lazy forwarding modules (resolved via __getattr__)
-"src/cja_auto_sdr/cli/*.py" = ["F822"]       # lazy forwarding modules
-"src/cja_auto_sdr/core/profiles.py" = ["F822"]  # lazy forwarding module
-"src/cja_auto_sdr/diff/*.py" = ["F822"]      # lazy forwarding modules
-"src/cja_auto_sdr/diff/snapshot.py" = ["F822", "T201"]  # lazy forwarding + intentional CLI progress output
-"src/cja_auto_sdr/inventory/*.py" = ["F822"] # lazy forwarding modules
-"src/cja_auto_sdr/output/**/*.py" = ["F822"] # lazy forwarding modules
+"src/cja_auto_sdr/diff/snapshot.py" = ["T201"]  # intentional CLI progress output
 "src/cja_auto_sdr/output/inventory/summary.py" = ["T201"]  # intentional CLI console output (inventory summary display)
 "src/cja_auto_sdr/output/writers/notion.py" = ["T201", "RUF001", "RUF003"]  # T201: stderr error messages before logger is wired; RUF001/3: intentional Unicode emoji (ℹ ⚠ 🔴)
 "src/cja_auto_sdr/output/run_summary.py" = ["T201"]  # intentional CLI console output (run summary to stdout)
 "src/cja_auto_sdr/output/diff/console.py" = ["RUF001", "RUF003"]  # intentional Unicode box-drawing characters
 "src/cja_auto_sdr/output/diff/grouped.py" = ["RUF001"]  # intentional Unicode arrow (→) in output
 "src/cja_auto_sdr/output/diff/pr_comment.py" = ["RUF001", "RUF003", "PERF401"]  # intentional Unicode emoji (➕➖✏️); PERF401: append-in-slice-loop pattern preserved from generator.py
-"src/cja_auto_sdr/output/sdr/__init__.py" = ["F822", "ERA001", "RUF001", "RUF003"]  # F822: lazy forwarding; ERA001: section header comments; RUF001/3: intentional Unicode symbols
-"src/cja_auto_sdr/pipeline/*.py" = ["F822"]  # lazy forwarding modules
+"src/cja_auto_sdr/output/sdr/__init__.py" = ["ERA001", "RUF001", "RUF003"]  # ERA001: section header comments; RUF001/3: intentional Unicode symbols
 "tests/**" = ["B", "SIM", "RUF012", "PERF", "DTZ", "S105", "S108", "S110", "S314", "PT017", "PT018", "PT019", "ARG", "T201", "ERA001", "PD011", "FLY002"]
 "tests/test_notion_writer.py" = ["RUF001", "RUF003"]  # intentional Unicode emoji (ℹ ⚠ 🔴) in severity-icon assertions
 "scripts/orchestrator.py" = ["T201"]  # intentional CLI output in standalone script
@@ -212,6 +210,36 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["cja_auto_sdr"]
+
+[tool.mypy]
+# CI runs `mypy` twice in lint.yml: as is, and with `--platform win32`. There is no baseline
+# file. Fix a new error with a real type or a real None check. When an ignore cannot be
+# avoided, give it its error code and a reason.
+files = ["src/cja_auto_sdr"]
+mypy_path = "typings"  # local types for cjapy, which ships none
+python_version = "3.11"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unused_configs = true
+warn_return_any = true
+enable_error_code = [
+    "ignore-without-code",
+    "possibly-undefined",
+    "redundant-self",
+    "truthy-bool",
+    "truthy-iterable",
+    "unused-awaitable",
+]
+
+# Libraries that ship no types. Name each one here. Never set ignore_missing_imports for all
+# modules, because a misspelled import would then pass.
+[[tool.mypy.overrides]]
+module = ["argcomplete.*", "scipy.*", "xlsxwriter.*"]
+ignore_missing_imports = true
 
 [tool.uv.sources]
 apache-ossie = { git = "https://github.com/apache/ossie", subdirectory = "python", rev = "d168c31c3295a4b8d01e6061d6ad8b7ea8a99fcc" }
