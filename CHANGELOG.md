@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`--stats` and `--inventory-summary` with a format that they do not support**, such as `--format html`, printed the console output without a message. They now print a warning that names the supported formats.
+- **A format that a command does not support** was ignored without a message by `--stats`, `--inventory-summary`, `--list-snapshots`, `--prune-snapshots` and the three org report snapshot commands, for example with `--format html`. They now print a warning that names the supported formats.
+- **`--org-report --output FILE` without a file format** wrote no file and gave no message. It now prints a warning that names the formats that write a file.
+- **`--show-config --output x.json` and `--profile-list --output x.json`** changed the output to JSON because of the file name, although `--output` has no effect there. The format now stays as it is, and the warning is still printed.
+- **`--org-verbose` never changed the org report.** The help now says so, and the option gives a warning.
 - **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
 - **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
 

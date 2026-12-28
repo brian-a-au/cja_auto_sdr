@@ -52,6 +52,7 @@ NO_VISIBLE_EFFECT: dict[str, tuple[frozenset[str] | None, str]] = {
         frozenset({"sdr", "inventory_only", "quality_report", "org_report"}),
         "no data view of the tests fails, and in an org report it is for --format notion only",
     ),
+    "dry_run": (frozenset({"notion_repair_database"}), "the database of the tests needs no repair"),
     "fail_on_quality=CRITICAL": (None, "the organization of the tests has no critical issue"),
     "format=excel": (frozenset({"sdr", "batch", "inventory_only"}), "it is the default of these commands"),
     "format=console": (None, "it is the default of every command that has it"),
@@ -178,13 +179,16 @@ def _run_with_all(lab: Lab, argv: tuple[str, ...], command: str, dests: list[str
             problems.append(f"the rejection of {option_flag(ACTIONS[dest])} names no option\n{verdict.describe()}")
     typed = [dest for dest in dests if any(word.split("=")[0] == option_flag(ACTIONS[dest]) for word in accepted)]
     after = lab.run((*argv, *accepted))
-    for dest in list(typed):
+    while after.result.exit_code:
         # Some checks come after the warning. An error that names the option is as good.
         errors = "\n".join(re.findall(r"^ERROR.*", after.result.stderr, re.MULTILINE))
-        if after.result.exit_code and dest in typed and names_option(errors, ACTIONS[dest]):
+        named = [dest for dest in typed if names_option(errors, ACTIONS[dest])]
+        if not named:
+            break
+        for dest in named:
             accepted = _without(accepted, dest)
             typed.remove(dest)
-            after = lab.run((*argv, *accepted))
+        after = lab.run((*argv, *accepted))
     together = (*argv, *accepted)
     if after.result.escaped is not None:
         return [*problems, f"traceback\n{after.result.describe()}"]

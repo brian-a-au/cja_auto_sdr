@@ -7806,6 +7806,12 @@ def _dispatch_post_validation_report_modes(
 
     if getattr(args, "org_report", False):
         output_format = args.format or "console"
+        if output_format == "console":
+            _warn_output_ignored(
+                getattr(args, "output", None),
+                scope="with --org-report --format console",
+                hint="use --format json, excel, csv, html or markdown to write a file",
+            )
         resolved_output_path = _resolve_org_report_output_path(args, output_format=output_format)
         org_report_quiet = _resolve_org_report_quiet(args, output_path=resolved_output_path)
 

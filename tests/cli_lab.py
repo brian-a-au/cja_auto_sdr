@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import logging
@@ -252,7 +253,9 @@ def _clean(text: str, folder: Path) -> str:
 def _lines(text: str, folder: Path) -> set[str]:
     # A progress bar redraws itself, so its text depends on the speed of the machine.
     parts = re.split(r"[\r\n]+", _clean(text, folder))
-    return {part.strip() for part in parts if part.strip() and "it/s" not in part and "%|" not in part}
+    # The steps in the performance summary are sorted by their time.
+    drawn = ("it/s", "%|", "PERFORMANCE SUMMARY")
+    return {part.strip() for part in parts if part.strip() and not any(word in part for word in drawn)}
 
 
 def _file_text(path: Path) -> str:
@@ -301,6 +304,10 @@ def _record_reads() -> Any:
 class FakeNotion:
     """Stands for the client of the notion-client package, and prints every call to Notion."""
 
+    run = ""
+    """Makes the IDs of the pages of one run differ from those of another run."""
+    pages = 0
+
     def __init__(self, path: str = "notion") -> None:
         self._path = path
 
@@ -309,10 +316,11 @@ class FakeNotion:
 
     def __call__(self, **arguments: Any) -> dict[str, Any]:
         print(f"{self._path} {json.dumps(arguments, sort_keys=True, default=str)}")
+        FakeNotion.pages += 1
         listing = self._path.endswith((".list", ".query"))
         fields = {name: {"type": next(iter(entry), None)} for name, entry in DATABASE_SCHEMA.items()}
         return {
-            "id": f"{len(arguments)}" * 32,
+            "id": hashlib.md5(f"{FakeNotion.run}{FakeNotion.pages}".encode(), usedforsecurity=False).hexdigest(),
             "url": "https://notion.example/page",
             "results": [] if listing else None,
             "data_sources": [{"id": "d" * 32}],
@@ -361,7 +369,7 @@ def lab_org(*, earlier: bool = False) -> FakeOrg:
         orders["description"] = "A new description"
         revenue["description"] = "Another new description"
         visits["hidden"] = True
-        org.data_views[0]["description"] = "A new description of the data view"
+        org.data_views[0].update(description="A new description of the data view", modifiedDate="2026-03-05T10:00:00Z")
     return org
 
 
@@ -394,12 +402,14 @@ class Lab:
             (*org_report, "--use-cache"),
             # The window needs stored reports, and each run stores one.
             (*org_report, "--trending-window", "2"),
-            # The second page leaves the first one behind as an orphan.
+            # The page of the second publish leaves the first one behind as an orphan.
             publish,
             (*publish, "--notion-force-new"),
         ):
-            earlier = self._start(argv)
+            FakeNotion.run = " ".join(argv)
+            earlier = self._start(argv, org=lab_org(earlier=True))
             assert earlier.exit_code == 0, earlier.describe()
+        FakeNotion.run = ""
         shutil.rmtree(root / "logs", ignore_errors=True)
         shutil.copytree(self.folder / "live", self.folder / "template")
         self._baselines: dict[tuple[str, ...], tuple[Outcome, frozenset]] = {}
@@ -415,6 +425,7 @@ class Lab:
         self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None
     ) -> CliResult:
         _reads.clear()
+        FakeNotion.pages = 0
         # Without a handler, logging prints warnings on stderr. A handler of an earlier run or of pytest hides them.
         restore_logging_state(_FRESH_LOGGING)
         handlers, logging.root.handlers = logging.root.handlers, []
@@ -465,8 +476,8 @@ class Lab:
     def baseline(self, argv: tuple[str, ...]) -> tuple[Outcome, frozenset]:
         """Return the outcome of *argv* and the facts that differ between runs of the same command."""
         if argv not in self._baselines:
-            first, *others = [self.run(argv) for _ in range(3)]
-            noise = frozenset().union(*(first.facts ^ other.facts for other in others))
+            first, second = self.run(argv), self.run(argv)
+            noise = first.facts ^ second.facts
             self._baselines[argv] = first, noise
         return self._baselines[argv]
 
@@ -526,8 +537,6 @@ _OTHER_WORDS: dict[str, dict[str, str]] = {
 def with_companions(argv: tuple[str, ...], dest: str) -> tuple[str, ...]:
     """Add the option without which *dest* has no effect, as ``OPTION_NEEDS`` tells it."""
     argv = tuple(word for word in (_OTHER_WORDS.get(dest, {}).get(word, word) for word in argv) if word)
-    if dest == "dry_run" and "--notion-repair-database" in argv:
-        argv = (*argv, *sample(ACTIONS["notion_database_id"]))
     needs = OPTION_NEEDS.get(dest, ())
     args = PARSER.parse_args([token if not token.startswith("{") else "file.json" for token in argv])
     if not needs or any(getattr(args, need, None) not in (None, False) for need in needs if "=" not in need):
@@ -538,14 +547,22 @@ def with_companions(argv: tuple[str, ...], dest: str) -> tuple[str, ...]:
     return (*with_companions(argv, needs[0]), *sample(ACTIONS[needs[0]]))
 
 
+def _without(argv: tuple[str, ...], action: argparse.Action) -> tuple[str, ...]:
+    """Take the option and its values out of *argv*."""
+    for at, word in enumerate(argv):
+        if word in action.option_strings:
+            return argv[:at] + argv[at + (0 if action.nargs == 0 else action.nargs or 1) + 1 :]
+    return argv
+
+
 def home_argv(dest: str) -> tuple[str, ...]:
     """A command line in which the option *dest* has work to do, without the option itself."""
     action = ACTIONS[dest]
-    for mode in MODES:
-        if dest == command_of(mode) and not mode.subprocess_only:
-            return ()
-    for mode in MODES:
-        command = command_of(mode)
-        if command in OPTION_COMMANDS.get(dest, {command}) and not set(action.option_strings) & set(mode.argv):
+    if any(dest == command_of(mode) for mode in MODES):
+        return ()
+    homes = [mode for mode in MODES if command_of(mode) in OPTION_COMMANDS.get(dest, {"sdr"})]
+    for mode in homes:
+        if not set(action.option_strings) & set(mode.argv):
             return with_companions(base_argv(mode), dest)
-    raise AssertionError(f"No command line in MODES of tests/contract_harness.py uses {option_flag(action)}. Add one.")
+    # The option is part of every command line that uses it. An option that nothing uses gets any command.
+    return _without(base_argv((homes or MODES)[0]), action)
