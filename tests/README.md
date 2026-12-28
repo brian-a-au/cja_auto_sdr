@@ -143,7 +143,10 @@ tests/
 ├── test_completion.py               # Shell completion flag (--completion bash/zsh/fish)
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
+├── contract_oracles.py              # Rules about streams, exit codes and failures (used by test_contract_*.py)
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── test_contract_faults.py          # Every mode with API, file system and input file faults, and its streams
+├── test_contract_faults_e2e.py      # Faults that need real processes: workers, pipes, signals
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
 ├── test_lock_backend_edge_cases.py  # Lock backend metadata I/O, stale detection, legacy parsing
@@ -336,6 +339,8 @@ tests/
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_faults.py` | 215 | Every mode with API, file system and input file faults, and its streams |
+| `test_contract_faults_e2e.py` | 19 | Faults that need real processes: workers, pipes, signals |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

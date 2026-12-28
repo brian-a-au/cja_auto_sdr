@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ctrl+C, SIGTERM and a closed pipe no longer end in a Python traceback:** Ctrl+C now prints `Interrupted.` and exits 130, as the documentation says. SIGTERM exits 143, and the worker processes of a batch run stop too. Before, they stayed alive. A command whose reader closes the pipe early, for example `cja_auto_sdr --exit-codes | head -1`, stops without a message.
+- **More failures now follow the documented JSON error line:** with `--format json`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. `--stats` now also writes the reason of each failed row to stderr.
+- **A service failure is no longer reported as `not_found`:** when Adobe answered a data view lookup with HTTP 401, 429 or 500, or with a page that is not JSON, the discovery commands said that the data view does not exist. The error type is now `connectivity_error`. Diff, snapshot and inventory summary runs accepted such a page as a data view with the name `Unknown`. They now fail.
+- **An org report whose data view list cannot be read now says so:** before, it said that no data views matched the criteria.
+- **A dry run no longer shows a component count of 0 when the components could not be read:** it now shows `N/A` and a warning, and it no longer says that all validations passed. The summary of an `--inventory-only` run shows `N/A` in the same case.
+- **A full disk no longer destroys the old output file:** the tool now makes sure that the new content fits before it overwrites a file. The error message names the file.
+- **`--prune-snapshots` with an `--output` file in a folder that cannot be written no longer deletes snapshots:** it now checks the folder first and exits 1.
+- **Progress bars no longer appear in logs:** they are shown only when the stream is a terminal.
+
 ## [3.18.0] - 2026-12-24
 
 ### Changed
