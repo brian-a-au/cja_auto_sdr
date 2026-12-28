@@ -610,10 +610,11 @@ def _run_batch_mode(
         hint="use --output-dir to choose the folder for batch output",
     )
     # --agent-mode sets --output - for every command, so only an option that the user typed is named.
-    if args.output in ("-", "stdout") and "output" in (getattr(args, "options_given", None) or ()):
+    output = getattr(args, "output", None)
+    if output in ("-", "stdout") and "output" in (getattr(args, "options_given", None) or ()):
         generator._print_setting_warning(
             args,
-            f"--output {args.output} is ignored with --batch, because a batch writes a file for each data view",
+            f"--output {output} is ignored with --batch, because a batch writes a file for each data view",
             warning_type="ineffective_option",
         )
 

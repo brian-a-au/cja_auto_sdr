@@ -417,7 +417,9 @@ def _is_met(args: Any, need: str) -> bool:
     if need == "format=notion":
         # The wizard of --interactive chooses the format later.
         return getattr(args, "format", None) == "notion" or bool(getattr(args, "interactive", False))
-    if getattr(args, need, None) in (None, False):
+    value = getattr(args, need, None)
+    # A threshold of 0 is a value, and 0 == False.
+    if value is None or value is False:
         return False
     # The other option may itself wait for one that is not there.
     return need not in OPTION_NEEDS or any(_is_met(args, further) for further in OPTION_NEEDS[need])

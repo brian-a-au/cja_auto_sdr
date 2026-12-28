@@ -7,6 +7,8 @@ with the real parser, and every pair of command flags goes through the real vali
 
 from __future__ import annotations
 
+import argparse
+
 import pytest
 
 from cja_auto_sdr import generator
@@ -19,7 +21,7 @@ from cja_auto_sdr.cli.option_scope import (
     SINGLE_PURPOSE_COMMANDS,
 )
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
-from tests.cli_lab import ACTIONS, PARSER, names_option, option_flag, sample, validate
+from tests.cli_lab import ACTIONS, PARSER, is_number, names_option, option_flag, sample, validate
 
 TABLE = "src/cja_auto_sdr/cli/option_scope.py"
 _INFORMATIONAL = {"exit_codes", "explain_exit_code", "completion"}
@@ -66,6 +68,18 @@ def test_no_option_is_in_two_tables():
     assert not any(used_and_warned.values()), (
         f"OWN_WARNINGS is for commands that do not use the option, but OPTION_COMMANDS says they do: {used_and_warned}"
     )
+
+
+@pytest.mark.parametrize(
+    "need",
+    sorted({need for needs in OPTION_NEEDS.values() for need in needs if need in ACTIONS and is_number(ACTIONS[need])}),
+)
+def test_zero_is_a_value_of_a_companion(need):
+    """``--fail-on-threshold`` works with ``--isolated-threshold 0``, so no warning may appear. 0 == False."""
+    args = argparse.Namespace(**{need: 0})
+    for further in OPTION_NEEDS.get(need, ()):
+        setattr(args, further, True)
+    assert option_scope._is_met(args, need), f"_is_met() in {TABLE} takes 0 for an option that was not given."
 
 
 def test_every_command_flag_is_known_as_a_command():

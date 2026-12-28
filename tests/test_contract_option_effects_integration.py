@@ -120,7 +120,7 @@ def _effect(lab: Lab, mode: Mode, dest: str, choice: str | None) -> tuple[bool, 
         lines.append((*lines[0], "--format", "json"))
     for line in lines:
         start = with_companions(line, dest)
-        before = lab.baseline(start)[0].result
+        before = lab.baseline(start).result
         after, effect = lab.effect(start, sample(action, choice))
         told = names_option(after.result.stderr, action) and not names_option(before.stderr, action)
         if _without_echo(effect, action) or told or after.result.escaped is not None:
@@ -179,6 +179,10 @@ def _without(words: list[str], dest: str) -> list[str]:
     return [*words[:at], *words[at + len(tokens) :]]
 
 
+def _is_on_stderr(fact: tuple[str, ...]) -> bool:
+    return fact[0] == "stderr"
+
+
 def _run_with_all(lab: Lab, argv: tuple[str, ...], command: str, dests: list[str]) -> list[str]:
     """Run *argv* with all of *dests* that the validation accepts together, and return the problems."""
     problems, accepted = [], []
@@ -209,12 +213,12 @@ def _run_with_all(lab: Lab, argv: tuple[str, ...], command: str, dests: list[str
     silent = [option_flag(ACTIONS[dest]) for dest in typed if not names_option(after.result.stderr, ACTIONS[dest])]
     if silent:
         problems.append(f"no message names {', '.join(silent)}\n{after.result.describe()}")
-    changed = {fact for fact in lab.lasting_changes(argv, together) if fact[0] != "stderr"}
+    changed = lab.lasting_changes(argv, together, ignore=_is_on_stderr)
     if changed:
         guilty = [
             option_flag(ACTIONS[dest])
             for dest in typed
-            if {fact for fact in lab.lasting_changes(argv, (*argv, *sample(ACTIONS[dest]))) if fact[0] != "stderr"}
+            if lab.lasting_changes(argv, (*argv, *sample(ACTIONS[dest])), ignore=_is_on_stderr)
         ]
         problems.append(
             f"the message says that they have no effect, but {guilty or 'their combination'} changes "
@@ -280,12 +284,12 @@ def test_output_works_with_every_format_or_is_named(mode, target, lab):
     problems = []
     for choice in choices:
         start = (*argv, *(sample(ACTIONS["format"], choice) if choice else ()))
-        if lab.baseline(start)[0].result.exit_code == 1:
+        if lab.baseline(start).result.exit_code == 1:
             continue  # The command rejects this format.
-        after, effect = lab.effect(start, ["--output", target])
+        after = lab.run((*start, "--output", target))
         # With "-" the report belongs on stdout, so a file means that the option was not followed.
         files = [name for name in after.result.written if not name.startswith("logs")]
-        ignored = bool(files) if target == "-" else not effect
+        ignored = bool(files) if target == "-" else not any(Path(target).stem in name for name in files)
         if after.result.escaped is not None or (ignored and not names_option(after.result.stderr, ACTIONS["output"])):
             problems.append(after.result.describe())
     assert not problems, "--output is ignored in silence, or crashes:\n" + "\n\n".join(problems)
@@ -298,7 +302,7 @@ def test_a_group_of_formats_writes_each_format_of_the_group(mode, lab):
         pytest.skip("the command has no choice of formats")
 
     def written(choice: str) -> CliResult:
-        return lab.baseline((*mode.argv, *sample(ACTIONS["format"], choice)))[0].result
+        return lab.baseline((*mode.argv, *sample(ACTIONS["format"], choice))).result
 
     def kinds(result: CliResult) -> set[str]:
         return {Path(name).suffix for name in result.written if not name.startswith("logs")}
@@ -339,7 +343,7 @@ def test_other_file_options_work_with_every_format(mode, lab):
             # An option with a value of its own reads a file. Only a written file depends on the format.
             for start in starts if dest not in SAMPLE_VALUES else starts[-1:]:
                 line = with_companions(start, dest)
-                if lab.baseline(line)[0].result.exit_code == 1:
+                if lab.baseline(line).result.exit_code == 1:
                     continue  # The command rejects this format.
                 after, effect = lab.effect(line, sample(action))
                 if after.result.escaped is not None or (not effect and not names_option(after.result.stderr, action)):
@@ -373,7 +377,7 @@ def _differences(lab: Lab, argv: tuple[str, ...], dest: str, spellings: list[str
     problems = []
     for name in spellings:
         other = (*argv, tokens[0].replace(option_flag(action), name, 1), *tokens[1:])
-        changed = {fact for fact in lab.lasting_changes((*argv, *tokens), other) if not _shows_the_command(fact)}
+        changed = lab.lasting_changes((*argv, *tokens), other, ignore=_shows_the_command)
         if changed:
             problems.append(f"{name} and {tokens[0]} differ in {sorted(changed)[:5]}\n    $ {' '.join(argv)}")
     return problems
@@ -397,7 +401,7 @@ def test_short_options_work_in_every_command(mode, lab):
         short = [name for name in ACTIONS[dest].option_strings if not name.startswith("--")]
         if short and not _is_typed(argv, dest):
             problems += _differences(lab, argv, dest, short)
-    changed = lab.lasting_changes((*argv, "--quiet", "--yes"), (*argv, "-qy"))
+    changed = lab.lasting_changes((*argv, "--quiet", "--yes"), (*argv, "-qy"), ignore=_shows_the_command)
     if changed:
         problems.append(f"-qy differs from --quiet --yes in {sorted(changed)[:5]}")
     assert not problems, "\n".join(problems)

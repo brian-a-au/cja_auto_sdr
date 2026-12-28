@@ -404,6 +404,9 @@ def dispatch_snapshot_cli_modes(
     run_state: dict[str, Any] | None = None,
 ) -> list[str]:
     """Handle snapshot/diff CLI branches that still exit directly from main."""
+    # Local import, because generator imports this module.
+    from cja_auto_sdr.generator import _resolve_table_output_format
+
     if (
         getattr(args, "compare_snapshots", None)
         or getattr(args, "compare_with_prev", False)
@@ -422,7 +425,7 @@ def dispatch_snapshot_cli_modes(
             selected_ids = set(data_view_inputs)
             snapshots = [s for s in snapshots if s.get("data_view_id") in selected_ids]
 
-        list_output_format = generator._resolve_table_output_format(
+        list_output_format = _resolve_table_output_format(
             args.format, command="--list-snapshots", output_to_stdout=output_to_stdout
         )
 
@@ -539,7 +542,7 @@ def dispatch_snapshot_cli_modes(
                 )
 
         unique_deleted = sorted(set(deleted_paths))
-        prune_output_format = generator._resolve_table_output_format(
+        prune_output_format = _resolve_table_output_format(
             args.format, command="--prune-snapshots", output_to_stdout=output_to_stdout
         )
 

@@ -22,7 +22,7 @@ import sys
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -416,7 +416,8 @@ class Lab:
         FakeNotion.run = ""
         shutil.rmtree(root / "logs", ignore_errors=True)
         shutil.copytree(self.folder / "live", self.folder / "template")
-        self._baselines: dict[tuple[str, ...], tuple[Outcome, frozenset]] = {}
+        self._baselines: dict[tuple[str, ...], Outcome] = {}
+        self._noise: dict[tuple[str, ...], frozenset] = {}
 
     def run(self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None) -> Outcome:
         for name in (self.workspace.root.name, self.workspace.home.name):
@@ -462,7 +463,8 @@ class Lab:
             # The performance summary is sorted by time.
             if not re.search(r" - [A-Z]+ - |<percent>", line)
         ]
-        facts.add(("order of stdout", *printed))
+        if not any(word.startswith("--b") for word in result.argv):  # The workers of --batch print at the same time.
+            facts.add(("order of stdout", *printed))
         facts.update(("stderr", line) for line in _lines(result.stderr, self.folder))
         facts.update(("request", *request, str(count)) for request, count in Counter(result.requests).items())
         live = self.folder / "live"
@@ -480,17 +482,23 @@ class Lab:
             facts.update(("file", name, line) for line in _lines(_file_text(path), self.folder))
         return frozenset(facts)
 
-    def baseline(self, argv: tuple[str, ...]) -> tuple[Outcome, frozenset]:
-        """Return the outcome of *argv* and the facts that differ between runs of the same command."""
+    def baseline(self, argv: tuple[str, ...]) -> Outcome:
         if argv not in self._baselines:
-            first, second = self.run(argv), self.run(argv)
-            noise = first.facts ^ second.facts
-            self._baselines[argv] = first, noise
+            self._baselines[argv] = self.run(argv)
         return self._baselines[argv]
+
+    def noise(self, argv: tuple[str, ...]) -> frozenset:
+        """Return the facts that differ between two runs of the same command."""
+        if argv not in self._noise:
+            self._noise[argv] = self.baseline(argv).facts ^ self.run(argv).facts
+        return self._noise[argv]
 
     def changes(self, argv: tuple[str, ...], after: Outcome) -> frozenset:
         """Return the facts in which *after* differs from the baseline of *argv*."""
-        before, noise = self.baseline(argv)
+        before = self.baseline(argv)
+        if before.facts == after.facts:
+            return frozenset()
+        noise = self.noise(argv)
         order_is_noise = any(fact[0] == "order of stdout" for fact in noise)
         return frozenset(
             fact
@@ -498,16 +506,25 @@ class Lab:
             if not (order_is_noise and fact[0] == "order of stdout")
         )
 
-    def lasting_changes(self, argv: tuple[str, ...], other: tuple[str, ...]) -> frozenset:
-        """Return the facts in which *other* differs from *argv* in each of three runs, so not by chance."""
-        changed = self.changes(argv, self.run(other))
+    def lasting_changes(
+        self, argv: tuple[str, ...], other: tuple[str, ...], *, ignore: Callable[[tuple[str, ...]], bool]
+    ) -> frozenset:
+        """Return the facts in which *other* differs from *argv* in each of three runs, so not by chance.
+
+        Facts that *ignore* accepts do not count, and without another difference one run is enough.
+        """
+
+        def changes(words: tuple[str, ...]) -> frozenset:
+            return frozenset(fact for fact in self.changes(argv, self.run(words)) if not ignore(fact))
+
+        changed = changes(other)
         for _ in range(2):
             if changed:
                 # A difference that also comes back between two runs of the same command is chance.
-                again = self.changes(argv, self.run(argv))
+                again = changes(argv)
                 if any(fact[0] == "order of stdout" for fact in again):
                     changed = frozenset(fact for fact in changed if fact[0] != "order of stdout")
-                changed = (changed - again) & self.changes(argv, self.run(other))
+                changed = (changed - again) & changes(other)
         return changed
 
     def effect(self, argv: tuple[str, ...], extra: Iterable[str]) -> tuple[Outcome, frozenset]:
@@ -550,7 +567,9 @@ def with_companions(argv: tuple[str, ...], dest: str) -> tuple[str, ...]:
     argv = tuple(word for word in (_OTHER_WORDS.get(dest, {}).get(word, word) for word in argv) if word)
     needs = OPTION_NEEDS.get(dest, ())
     args = PARSER.parse_args([token if not token.startswith("{") else "file.json" for token in argv])
-    if not needs or any(getattr(args, need, None) not in (None, False) for need in needs if "=" not in need):
+    if not needs or any(
+        getattr(args, need, None) is not None and getattr(args, need) is not False for need in needs if "=" not in need
+    ):
         return argv
     if needs[0] == "format=notion":
         kept = argv[:-2] if argv[-2:-1] == ("--format",) else argv
