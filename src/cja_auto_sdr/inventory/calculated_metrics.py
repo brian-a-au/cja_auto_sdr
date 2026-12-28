@@ -43,6 +43,22 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+from cja_auto_sdr.inventory.vocabulary import (
+    AT_LEAST,
+    AT_MOST,
+    CALC_METRIC_FUNCTION_DISPLAY_NAMES,
+    COLUMN_AGGREGATES,
+    COLUMN_FUNCTIONS,
+    CONDITIONAL_FUNCTIONS,
+    DISTINCT_COUNTS,
+    FORMULA_OPERATORS,
+    ONE_VALUE_FUNCTIONS,
+    ROUNDING_FUNCTIONS,
+    ROW_AGGREGATES,
+    ROW_COUNTS,
+    SEGMENT_REFERENCES,
+    STATISTIC_FUNCTIONS,
+)
 
 if TYPE_CHECKING:
     import cjapy
@@ -55,72 +71,6 @@ if TYPE_CHECKING:
 __version__ = "1.0.0"
 
 # ==================== CONSTANTS ====================
-
-# Mapping of internal function names to human-readable display names
-CALC_METRIC_FUNCTION_DISPLAY_NAMES: dict[str, str] = {
-    # Arithmetic operations
-    "divide": "Division",
-    "multiply": "Multiplication",
-    "add": "Addition",
-    "subtract": "Subtraction",
-    "negate": "Negation",
-    "abs": "Absolute Value",
-    "pow": "Power",
-    "sqrt": "Square Root",
-    "ceil": "Ceiling",
-    "floor": "Floor",
-    "round": "Round",
-    "log": "Logarithm",
-    "log10": "Log Base 10",
-    "exp": "Exponential",
-    # References
-    "metric": "Metric Reference",
-    "segment": "Segment Filter",
-    "segment-ref": "Segment Filter",
-    "calc-metric": "Calculated Metric",
-    "number": "Static Number",
-    # Aggregation functions
-    "col-sum": "Column Sum",
-    "col-max": "Column Max",
-    "col-min": "Column Min",
-    "col-mean": "Column Mean",
-    "col-count": "Column Count",
-    "row-sum": "Row Sum",
-    "row-max": "Row Max",
-    "row-min": "Row Min",
-    "row-mean": "Row Mean",
-    # Conditional
-    "if": "Conditional (If)",
-    "and": "Logical And",
-    "or": "Logical Or",
-    "not": "Logical Not",
-    "eq": "Equals",
-    "ne": "Not Equals",
-    "gt": "Greater Than",
-    "gte": "Greater Than or Equal",
-    "ge": "Greater Than or Equal",
-    "lt": "Less Than",
-    "lte": "Less Than or Equal",
-    "le": "Less Than or Equal",
-    # Statistical
-    "median": "Median",
-    "percentile": "Percentile",
-    "variance": "Variance",
-    "standard-deviation": "Standard Deviation",
-    "correlation": "Correlation",
-    "regression": "Regression",
-    # Time functions
-    "time-comparison": "Time Comparison",
-    "cumulative": "Cumulative",
-    "rolling": "Rolling Window",
-    # Miscellaneous
-    "coalesce": "Coalesce",
-    "static-row": "Static Row",
-    "count-rows": "Count Rows",
-    "distinct-count": "Distinct Count",
-    "approximate-count-distinct": "Approx Distinct Count",
-    "visualization-group": "Visualization Group",
-}
 
 # Complexity score weights for calculated metrics
 COMPLEXITY_WEIGHTS = {
@@ -701,26 +651,11 @@ class CalculatedMetricsInventoryBuilder:
                 functions_internal.add(func)
 
                 # Count operators
-                if func in (
-                    "divide",
-                    "multiply",
-                    "add",
-                    "subtract",
-                    "negate",
-                    "pow",
-                    "sqrt",
-                    "abs",
-                    "ceil",
-                    "floor",
-                    "round",
-                    "log",
-                    "log10",
-                    "exp",
-                ):
+                if func in FORMULA_OPERATORS:
                     total_operators += 1
 
                 # Count conditionals
-                if func in ("if", "and", "or", "not", "eq", "ne", "gt", "gte", "ge", "lt", "lte", "le"):
+                if func in CONDITIONAL_FUNCTIONS:
                     total_conditionals += 1
 
                 # Extract metric references
@@ -736,7 +671,7 @@ class CalculatedMetricsInventoryBuilder:
                         dimension_refs.add(clean_name)
 
                 # Extract segment references
-                if func in ("segment", "segment-ref"):
+                if func in SEGMENT_REFERENCES:
                     clean_segment = self._normalize_reference_value(node.get("segment_id", node.get("id", "")))
                     if clean_segment:
                         segment_refs.add(clean_segment)
@@ -823,7 +758,7 @@ class CalculatedMetricsInventoryBuilder:
 
         # Unwrap visualization-group wrapper if present
         actual_formula = normalized_formula
-        func = actual_formula.get("func", "")
+        func = self._normalize_func_name(actual_formula.get("func", ""))
         if func == "visualization-group":
             # Try to find the actual formula inside
             for key in ["formula", "col", "metric", "col1"]:
@@ -847,7 +782,7 @@ class CalculatedMetricsInventoryBuilder:
             return formula_expr
 
         # Fall back to descriptive summary for complex formulas
-        func = actual_formula.get("func", "")
+        func = self._normalize_func_name(actual_formula.get("func", ""))
         functions_internal = parsed["functions_internal"]
         metric_refs = parsed["metric_references"]
         segment_refs = parsed["segment_references"]
@@ -928,14 +863,14 @@ class CalculatedMetricsInventoryBuilder:
                 return f"= {clean_name}"
             return "Metric reference"
 
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count"):
+        if func in COLUMN_AGGREGATES:
             op_name = func.replace("col-", "").upper()
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("metric", {})))
             if inner:
                 return f"{op_name}({inner})"
             return f"Column {op_name.title()} aggregation"
 
-        if func in ("row-sum", "row-max", "row-min", "row-mean"):
+        if func in ROW_AGGREGATES:
             op_name = func.replace("row-", "").upper()
             return f"Row {op_name.title()} aggregation"
 
@@ -954,7 +889,7 @@ class CalculatedMetricsInventoryBuilder:
                 return f"Rolling({inner})"
             return "Rolling window calculation"
 
-        if func in ("median", "percentile", "variance", "standard-deviation"):
+        if func in STATISTIC_FUNCTIONS:
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("metric", {})))
             op_name = func.replace("-", " ").title()
             if inner:
@@ -971,7 +906,7 @@ class CalculatedMetricsInventoryBuilder:
                 return f"ABS({inner})"
             return "Absolute value"
 
-        if func in ("sqrt", "log", "log10", "exp", "ceil", "floor", "round"):
+        if func in ROUNDING_FUNCTIONS:
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("col1", {})))
             op_name = func.upper()
             if inner:
@@ -1013,7 +948,7 @@ class CalculatedMetricsInventoryBuilder:
         if not isinstance(node, dict) or max_depth <= 0:
             return ""
 
-        func = node.get("func", "")
+        func = self._normalize_func_name(node.get("func", ""))
 
         if func == "metric":
             return self._normalize_reference_value(node.get("name", ""))
@@ -1084,7 +1019,7 @@ class CalculatedMetricsInventoryBuilder:
             inner = self._build_formula_expression(node.get("formula", {}), max_depth)
             filters = node.get("filters")
             has_segment = isinstance(filters, list) and any(
-                isinstance(f, dict) and self._normalize_func_name(f.get("func", "")) in ("segment", "segment-ref")
+                isinstance(f, dict) and self._normalize_func_name(f.get("func", "")) in SEGMENT_REFERENCES
                 for f in filters
             )
             if inner and has_segment:
@@ -1109,7 +1044,7 @@ class CalculatedMetricsInventoryBuilder:
             if inner:
                 return f"{inner}[filtered]"
 
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count"):
+        if func in COLUMN_AGGREGATES:
             inner = self._build_formula_expression(node.get("col", node.get("metric", {})), max_depth - 1)
             op_name = func.replace("col-", "").upper()
             if inner:
@@ -1123,7 +1058,7 @@ class CalculatedMetricsInventoryBuilder:
             if then_val:
                 return f"IF(..., {then_val})"
 
-        if func in ("abs", "sqrt", "log", "log10", "exp", "ceil", "floor", "round", "negate"):
+        if func in ONE_VALUE_FUNCTIONS:
             inner = self._build_formula_expression(node.get("col", node.get("col1", {})), max_depth - 1)
             op_name = func.upper()
             if inner:
@@ -1150,11 +1085,11 @@ class CalculatedMetricsInventoryBuilder:
                     return inner
 
         # Handle static-row / count-rows
-        if func in ("static-row", "count-rows", "row-count"):
+        if func in ROW_COUNTS:
             return "COUNT_ROWS()"
 
         # Handle distinct count
-        if func in ("distinct-count", "approximate-count-distinct"):
+        if func in DISTINCT_COUNTS:
             inner = self._build_formula_expression(node.get("col", node.get("metric", {})), max_depth - 1)
             if inner:
                 return f"DISTINCT({inner})"
@@ -1189,7 +1124,7 @@ class CalculatedMetricsInventoryBuilder:
         if not isinstance(condition, dict):
             return ""
 
-        func = condition.get("func", "")
+        func = self._normalize_func_name(condition.get("func", ""))
 
         # Helper to get left/right operands - handles both col1/col2 and left/right formats
         def get_left() -> str:
@@ -1202,7 +1137,7 @@ class CalculatedMetricsInventoryBuilder:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} > {right}"
-        elif func in ("gte", "ge"):
+        elif func in AT_LEAST:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} >= {right}"
@@ -1210,7 +1145,7 @@ class CalculatedMetricsInventoryBuilder:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} < {right}"
-        elif func in ("lte", "le"):
+        elif func in AT_MOST:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} <= {right}"
@@ -1245,7 +1180,7 @@ class CalculatedMetricsInventoryBuilder:
         if not isinstance(node, dict):
             return ""
 
-        func = node.get("func", "")
+        func = self._normalize_func_name(node.get("func", ""))
 
         if func == "metric":
             return self._normalize_reference_value(node.get("name", ""))
@@ -1266,7 +1201,7 @@ class CalculatedMetricsInventoryBuilder:
             return self._get_reference_name(node.get("formula", {}))
 
         # For aggregations, try to get the inner metric name
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count", "cumulative", "rolling"):
+        if func in COLUMN_FUNCTIONS:
             inner = node.get("col", node.get("metric", {}))
             inner_name = self._get_reference_name(inner)
             if inner_name:

@@ -39,6 +39,22 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+from cja_auto_sdr.inventory.vocabulary import (
+    AT_LEAST,
+    AT_MOST,
+    DERIVED_FIELD_REFERENCES,
+    ENDS_WITH,
+    EQUAL,
+    FUNCTION_DISPLAY_NAMES,
+    LABELED_TEXT_FUNCTIONS,
+    LOGIC_GROUPS,
+    MATH_SYMBOLS,
+    NEIGHBOR_FUNCTIONS,
+    NOT_EQUAL,
+    SEQUENTIAL_FUNCTIONS,
+    STARTS_WITH,
+    TEXT_FUNCTIONS,
+)
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
@@ -50,41 +66,6 @@ if TYPE_CHECKING:
 __version__ = "1.0.0"
 
 # ==================== CONSTANTS ====================
-
-# Mapping of internal function names to human-readable display names
-FUNCTION_DISPLAY_NAMES: dict[str, str] = {
-    "raw-field": "Field Reference",
-    "match": "Case When",
-    "classify": "Lookup/Classify",
-    "deduplicate": "Deduplicate",
-    "profile": "Profile Field",
-    "timezone-shift": "Timezone Shift",
-    "datetime-bucket": "Date Bucket",
-    "datetime-slice": "Date Slice",
-    "datetime-subtract": "Date Math",
-    "iso-date": "ISO Date",
-    "field-def-reference": "Component Reference",
-    "divide": "Math (Division)",
-    "multiply": "Math (Multiplication)",
-    "add": "Math (Addition)",
-    "subtract": "Math (Subtraction)",
-    "do-not-use-lift": "Lift (Internal)",
-    "lowercase": "Lowercase",
-    "uppercase": "Uppercase",
-    "trim": "Trim",
-    "split": "Split",
-    "concatenate": "Concatenate",
-    "url-parse": "URL Parse",
-    "regex-replace": "Regex Replace",
-    "next": "Next Value",
-    "previous": "Previous Value",
-    "summarize": "Summarize",
-    "merge": "Merge Fields",
-    "typecast": "Typecast",
-    "lookup": "Lookup",
-    "find-replace": "Find & Replace",
-    "depth": "Depth",
-}
 
 # Complexity score weights
 COMPLEXITY_WEIGHTS = {
@@ -662,7 +643,7 @@ class DerivedFieldInventoryBuilder:
         func = self._normalize_func_name(pred.get("func", ""))
 
         # Logical operators that can contain nested predicates
-        if func in ("and", "or"):
+        if func in LOGIC_GROUPS:
             count += 1
             nested_preds = pred.get("preds", [])
             if isinstance(nested_preds, list):
@@ -723,7 +704,7 @@ class DerivedFieldInventoryBuilder:
         func_type = self._normalize_func_name(last_func.get("func", ""))
 
         # Math operations produce numeric output
-        if func_type in ("divide", "multiply", "add", "subtract"):
+        if func_type in MATH_SYMBOLS:
             return "numeric"
 
         # Check match branches for output type
@@ -749,7 +730,7 @@ class DerivedFieldInventoryBuilder:
                 return "string"
 
         # String manipulation functions
-        if func_type in ("lowercase", "uppercase", "trim", "concatenate", "split", "url-parse", "regex-replace"):
+        if func_type in TEXT_FUNCTIONS:
             return "string"
 
         return "unknown"
@@ -802,12 +783,12 @@ class DerivedFieldInventoryBuilder:
             else:
                 parts.append("Lookup/classify operation")
 
-        elif any(f in functions_internal for f in ["divide", "multiply", "add", "subtract"]):
+        elif any(f in functions_internal for f in MATH_SYMBOLS):
             math_details = self._describe_math_logic(functions, parsed)
             if math_details:
                 parts.append(math_details)
             else:
-                math_ops = [f for f in functions_internal if f in ["divide", "multiply", "add", "subtract"]]
+                math_ops = [f for f in functions_internal if f in MATH_SYMBOLS]
                 parts.append(f"Math: {', '.join(FUNCTION_DISPLAY_NAMES.get(f, f) for f in math_ops)}")
 
         elif "url-parse" in functions_internal:
@@ -822,7 +803,7 @@ class DerivedFieldInventoryBuilder:
             regex_details = self._describe_regex_logic(functions)
             parts.append(regex_details)
 
-        elif any(f in functions_internal for f in ["shift-field-values", "next", "previous"]):
+        elif any(f in functions_internal for f in SEQUENTIAL_FUNCTIONS):
             seq_details = self._describe_sequential_logic(functions)
             parts.append(seq_details)
 
@@ -945,7 +926,7 @@ class DerivedFieldInventoryBuilder:
                         )
                 else:
                     label_map[label] = str(component)
-            elif func_type in ("lowercase", "uppercase", "trim", "split"):
+            elif func_type in LABELED_TEXT_FUNCTIONS:
                 # Use input field if available
                 field = self._normalize_label_key(func_obj.get("field", ""))
                 if field and field in label_map:
@@ -1001,7 +982,7 @@ class DerivedFieldInventoryBuilder:
         if key in label_map:
             return label_map[key]
         for func_obj in self._iter_function_dicts(functions):
-            if self._normalize_func_name(func_obj.get("func", "")) in ("raw-field", "field-def-reference") and key in (
+            if self._normalize_func_name(func_obj.get("func", "")) in DERIVED_FIELD_REFERENCES and key in (
                 self._normalize_label_key(func_obj.get("label", "")),
                 self._normalize_label_key(func_obj.get("id", "")),
             ):
@@ -1161,7 +1142,7 @@ class DerivedFieldInventoryBuilder:
             return pred.get("value", "")
 
         # Comparison operators
-        if func in ("eq", "streq"):
+        if func in EQUAL:
             field = get_field()
             value = get_value()
             if field and value is not None:
@@ -1169,7 +1150,7 @@ class DerivedFieldInventoryBuilder:
             if value is not None:
                 # No field specified, just show the value match
                 return f'="{value}"' if isinstance(value, str) else f"={value}"
-        elif func in ("ne", "strne"):
+        elif func in NOT_EQUAL:
             field = get_field()
             value = get_value()
             if field and value is not None:
@@ -1181,7 +1162,7 @@ class DerivedFieldInventoryBuilder:
             value = get_value()
             if field and value is not None:
                 return f"{field}>{value}"
-        elif func in ("gte", "ge"):
+        elif func in AT_LEAST:
             field = get_field()
             value = get_value()
             if field and value is not None:
@@ -1191,7 +1172,7 @@ class DerivedFieldInventoryBuilder:
             value = get_value()
             if field and value is not None:
                 return f"{field}<{value}"
-        elif func in ("lte", "le"):
+        elif func in AT_MOST:
             field = get_field()
             value = get_value()
             if field and value is not None:
@@ -1201,12 +1182,12 @@ class DerivedFieldInventoryBuilder:
             value = get_value()
             if field and value:
                 return f'{field} contains "{value}"'
-        elif func in ("starts-with", "starts_with"):
+        elif func in STARTS_WITH:
             field = get_field()
             value = get_value()
             if field and value:
                 return f'{field} starts "{value}"'
-        elif func in ("ends-with", "ends_with"):
+        elif func in ENDS_WITH:
             field = get_field()
             value = get_value()
             if field and value:
@@ -1224,7 +1205,7 @@ class DerivedFieldInventoryBuilder:
                 return f"{field} matches /{short_pattern}/"
 
         # Logical operators
-        elif func in ("and", "or"):
+        elif func in LOGIC_GROUPS:
             preds = pred.get("preds", [])
             if isinstance(preds, list) and preds:
                 parts = [self._describe_predicate(p, max_depth - 1, label_map, match_field) for p in preds[:3]]
@@ -1254,7 +1235,7 @@ class DerivedFieldInventoryBuilder:
         """Extract field name from an argument node."""
         if not isinstance(arg, dict):
             return ""
-        func = arg.get("func", "")
+        func = self._normalize_func_name(arg.get("func", ""))
         if func == "raw-field":
             return self._get_field_short_name(arg.get("id", ""))
         if func == "field-def-reference":
@@ -1371,7 +1352,7 @@ class DerivedFieldInventoryBuilder:
     def _describe_sequential_logic(self, functions: list[JsonValue]) -> str:
         """Generate detailed description of next/previous value logic."""
         for func_obj in self._iter_function_dicts(functions):
-            func = func_obj.get("func", "")
+            func = self._normalize_func_name(func_obj.get("func", ""))
             if func == "shift-field-values":
                 # The sign of the offset gives the direction
                 offset = self._coerce_int_index(func_obj.get("shift-offset"))
@@ -1388,7 +1369,7 @@ class DerivedFieldInventoryBuilder:
                 suffix = f" ({', '.join(details)})" if details else ""
                 return f"{direction} value of {field_name}{suffix}"
 
-            if func not in ("next", "previous"):
+            if func not in NEIGHBOR_FUNCTIONS:
                 continue
 
             direction = "Next" if func == "next" else "Previous"
@@ -1463,12 +1444,11 @@ class DerivedFieldInventoryBuilder:
 
     def _describe_math_logic(self, functions: list[JsonValue], parsed: dict[str, Any]) -> str:
         """Generate detailed description of math operations."""
-        operators = {"divide": "/", "multiply": "x", "add": "+", "subtract": "-"}
         schema_fields = parsed.get("schema_fields", [])
         field_names = [self._get_field_short_name(f) for f in schema_fields[:2]]
 
         for func_obj in self._iter_function_dicts(functions):
-            operator = operators.get(self._normalize_func_name(func_obj.get("func", "")))
+            operator = MATH_SYMBOLS.get(self._normalize_func_name(func_obj.get("func", "")))
             if not operator:
                 continue
             operands = func_obj.get("fields")

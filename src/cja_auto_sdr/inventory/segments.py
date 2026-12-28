@@ -42,6 +42,24 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+from cja_auto_sdr.inventory.vocabulary import (
+    CONTAINER_FUNCTIONS,
+    EQUAL,
+    EXISTS,
+    LITERAL_FUNCTIONS,
+    LOGIC_FUNCTIONS,
+    LOGIC_GROUPS,
+    NOT_EQUAL,
+    NOT_EXISTS,
+    ORDER_SYMBOLS,
+    PLAIN_OPERAND_FUNCTIONS,
+    REFERENCE_FUNCTIONS,
+    REGEX_PREDICATES,
+    SEGMENT_FUNCTION_DISPLAY_NAMES,
+    SEGMENT_PREDICATES,
+    SEQUENCE_FUNCTIONS,
+    SEQUENCE_RESTRICTIONS,
+)
 
 if TYPE_CHECKING:
     import cjapy
@@ -55,59 +73,6 @@ if TYPE_CHECKING:
 __version__ = "1.0.0"
 
 # ==================== CONSTANTS ====================
-
-# Mapping of internal function names to human-readable display names
-SEGMENT_FUNCTION_DISPLAY_NAMES: dict[str, str] = {
-    # Logical operators
-    "and": "And",
-    "or": "Or",
-    "not": "Not",
-    # Comparison operators
-    "eq": "Equals",
-    "ne": "Not Equals",
-    "gt": "Greater Than",
-    "gte": "Greater Than or Equal",
-    "lt": "Less Than",
-    "lte": "Less Than or Equal",
-    # String operators
-    "contains": "Contains",
-    "not-contains": "Does Not Contain",
-    "starts-with": "Starts With",
-    "ends-with": "Ends With",
-    "matches": "Matches Regex",
-    "not-matches": "Does Not Match Regex",
-    # Existence operators
-    "exists": "Exists",
-    "not-exists": "Does Not Exist",
-    # Container types
-    "container": "Container",
-    "sequence": "Sequential",
-    "sequence-prefix": "Sequence Prefix",
-    "sequence-suffix": "Sequence Suffix",
-    "exclude": "Exclude",
-    # Attribution
-    "attribution": "Attribution",
-    "attribution-instance": "Attribution Instance",
-    # References
-    "segment": "Segment Reference",
-    "dimension": "Dimension Reference",
-    "metric": "Metric Reference",
-    # Functions
-    "streq": "String Equals",
-    "strne": "String Not Equals",
-    "streq-in": "String In List",
-    "strne-in": "String Not In List",
-    "within": "Within",
-    "after": "After",
-    "before": "Before",
-    "event": "Event",
-    "hit": "Hit",
-    "visit": "Visit",
-    "visitor": "Visitor",
-}
-
-# Functions that only wrap what a condition compares. The list of used functions leaves them out.
-_PLAIN_OPERAND_FUNCTIONS = frozenset({"attr", "event", "total", "total-distinct", "number", "string"})
 
 # Complexity score weights for segments
 COMPLEXITY_WEIGHTS = {
@@ -596,7 +561,7 @@ class SegmentsInventoryBuilder:
         if not isinstance(node, dict) or depth > 3:
             return None
         func = self._normalize_func_name(node.get("func", ""))
-        if func in ("attr", "event"):
+        if func in REFERENCE_FUNCTIONS:
             name = self._normalize_reference_value(node.get("name", ""))
             if not name:
                 return None
@@ -632,12 +597,12 @@ class SegmentsInventoryBuilder:
 
         def read_operand(node: dict[str, Any]) -> None:
             func = self._normalize_func_name(node.get("func", ""))
-            if func in ("attr", "event"):
+            if func in REFERENCE_FUNCTIONS:
                 name = self._normalize_reference_value(node.get("name", ""))
                 if name:
                     (dimension_refs if func == "attr" else metric_refs).add(name)
                 return
-            if func and func not in _PLAIN_OPERAND_FUNCTIONS:
+            if func and func not in PLAIN_OPERAND_FUNCTIONS:
                 functions_internal.add(func)
             for _key, child in child_nodes(node, SEGMENT_OPERAND_KEYS):
                 read_operand(child)
@@ -655,51 +620,19 @@ class SegmentsInventoryBuilder:
                 functions_internal.add(func)
 
                 # Count predicates (comparison operations)
-                if func in (
-                    "eq",
-                    "ne",
-                    "gt",
-                    "gte",
-                    "lt",
-                    "lte",
-                    "streq",
-                    "strne",
-                    "contains",
-                    "not-contains",
-                    "starts-with",
-                    "ends-with",
-                    "matches",
-                    "not-matches",
-                    "exists",
-                    "not-exists",
-                    "streq-in",
-                    "strne-in",
-                    "within",
-                    "after",
-                    "before",
-                    # Names used in CJA segment payloads.
-                    "ge",
-                    "le",
-                    "not-streq",
-                    "not-streq-in",
-                    "not-starts-with",
-                    "not-ends-with",
-                    "event-exists",
-                    "not-event-exists",
-                    "datetime-within",
-                ):
+                if func in SEGMENT_PREDICATES:
                     total_predicates += 1
 
                 # Count regex patterns
-                if func in ("matches", "not-matches"):
+                if func in REGEX_PREDICATES:
                     regex_count += 1
 
                 # Count logic operators
-                if func in ("and", "or", "not"):
+                if func in LOGIC_FUNCTIONS:
                     total_logic_operators += 1
 
                 # Count containers
-                if func in ("container", "sequence", "sequence-prefix", "sequence-suffix", "exclude", "without"):
+                if func in CONTAINER_FUNCTIONS:
                     total_containers += 1
 
             # Extract container type (context)
@@ -729,7 +662,10 @@ class SegmentsInventoryBuilder:
                     segment_refs.add(clean_name)
 
             for key, child in child_nodes(node, (*SEGMENT_CHILD_KEYS, *SEGMENT_OPERAND_KEYS)):
-                if key in SEGMENT_OPERAND_KEYS or self._normalize_func_name(child.get("func", "")) in ("attr", "event"):
+                if (
+                    key in SEGMENT_OPERAND_KEYS
+                    or self._normalize_func_name(child.get("func", "")) in REFERENCE_FUNCTIONS
+                ):
                     read_operand(child)
                 else:
                     traverse(child, current_depth + 1)
@@ -746,7 +682,7 @@ class SegmentsInventoryBuilder:
         functions_display = [
             SEGMENT_FUNCTION_DISPLAY_NAMES.get(f, f.replace("-", " ").title())
             for f in sorted(functions_internal)
-            if f not in ("number", "string")  # Don't show literal types
+            if f not in LITERAL_FUNCTIONS  # Don't show literal types
         ]
 
         # Compute complexity score
@@ -872,8 +808,7 @@ class SegmentsInventoryBuilder:
         if not isinstance(node, dict) or max_depth <= 0:
             return ""
 
-        func = node.get("func", "")
-        func = self._normalize_func_name(func)
+        func = self._normalize_func_name(node.get("func", ""))
         context = node.get("context", "")
 
         # CJA wraps every definition as {"func": "segment", "container": {...}}
@@ -891,7 +826,7 @@ class SegmentsInventoryBuilder:
                 return self._describe_definition(container_def, max_depth)
 
         # Handle logical operators
-        if func in ("and", "or"):
+        if func in LOGIC_GROUPS:
             preds = node.get("preds", [])
             if isinstance(preds, list) and preds:
                 parts = []
@@ -946,10 +881,10 @@ class SegmentsInventoryBuilder:
 
         field_name = dimension or metric or ""
 
-        if func in ("eq", "streq"):
+        if func in EQUAL:
             if field_name and val:
                 return f"{field_name} = '{val}'" if isinstance(val, str) else f"{field_name} = {val}"
-        elif func in ("ne", "strne", "not-streq"):
+        elif func in NOT_EQUAL:
             if field_name and val:
                 return f"{field_name} != '{val}'" if isinstance(val, str) else f"{field_name} != {val}"
         elif func == "streq-in":
@@ -981,19 +916,17 @@ class SegmentsInventoryBuilder:
                 val_str = str(val)
                 short_pattern = val_str[:20] + "..." if len(val_str) > 20 else val_str
                 return f"{field_name} matches /{short_pattern}/"
-        elif func in ("exists", "event-exists"):
+        elif func in EXISTS:
             if field_name:
                 return f"{field_name} exists"
-        elif func in ("not-exists", "not-event-exists"):
+        elif func in NOT_EXISTS:
             if field_name:
                 return f"{field_name} does not exist"
-        elif func in ("gt", "gte", "ge", "lt", "lte", "le"):
-            op_map = {"gt": ">", "gte": ">=", "ge": ">=", "lt": "<", "lte": "<=", "le": "<="}
-            if field_name and val is not None:
-                return f"{field_name} {op_map[func]} {val}"
+        elif func in ORDER_SYMBOLS and field_name and val is not None:
+            return f"{field_name} {ORDER_SYMBOLS[func]} {val}"
 
         # Handle sequence
-        if func in ("sequence", "sequence-prefix", "sequence-suffix"):
+        if func in SEQUENCE_FUNCTIONS:
             checkpoints = node.get("checkpoints", [])
             if isinstance(checkpoints, list) and checkpoints:
                 return f"sequential pattern with {len(checkpoints)} steps"
@@ -1004,8 +937,7 @@ class SegmentsInventoryBuilder:
                     step
                     for step in stream
                     if isinstance(step, dict)
-                    and self._normalize_func_name(step.get("func", ""))
-                    not in ("time-restriction", "container-restriction", "exclude-next-checkpoint")
+                    and self._normalize_func_name(step.get("func", "")) not in SEQUENCE_RESTRICTIONS
                 ]
                 if steps:
                     return f"sequential pattern with {len(steps)} steps"
