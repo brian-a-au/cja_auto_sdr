@@ -147,8 +147,8 @@ def traceback_problems(result: CliResult) -> list[str]:
         return [f"{type(result.escaped).__name__} left main(): {result.escaped}"]
     for text in (result.stdout, result.stderr):
         # A JSON log record holds the traceback as text in one line. That is fine.
-        text = "\n".join(line for line in text.splitlines() if not line.startswith("{"))
-        before, found, _ = text.partition(TRACEBACK)
+        plain = "\n".join(line for line in text.splitlines() if not line.startswith("{"))
+        before, found, _ = plain.partition(TRACEBACK)
         records = [line for line in before.splitlines() if TEXT_LOG_RECORD.match(line)]
         if found and not any(re.search(r"(ERROR|CRITICAL) - ", record) for record in records):
             return ["a Python traceback is on the terminal"]

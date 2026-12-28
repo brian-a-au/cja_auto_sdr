@@ -71,6 +71,7 @@ VARIANTS = {
     "csv to stdout": ("--format", "csv", "--output", "-"),
     "quiet json": ("--quiet", "--format", "json"),
     "agent mode": ("--agent-mode",),
+    "agent mode to a file": ("--agent-mode", "--output", "report.json"),
     "json logs": ("--log-format", "json"),
     "run summary to stdout": ("--run-summary-json", "-"),
 }
@@ -257,7 +258,8 @@ def test_unknown_data_view_is_named_and_fails(mode, tmp_path):
     streams_json = json_document(healthy.stdout) is not None  # Some modes print text for people in every format.
     for unknown in ("No Such View", "dv_no_such_view"):
         argv = tuple(unknown if argument == DV_ID else argument for argument in mode.argv)
-        for options in ((), JSON_STDOUT):
+        # Both ways to ask for JSON errors are in use, one for a name and one for an ID.
+        for options in ((), JSON_STDOUT if unknown.startswith("dv_") else ("--agent-mode",)):
             result = run_cli((*argv, *options), Workspace.create(tmp_path / f"{unknown} {len(options)}"))
             found = [
                 *traceback_problems(result),
