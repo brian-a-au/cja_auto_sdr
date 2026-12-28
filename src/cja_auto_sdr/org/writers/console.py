@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import BANNER_WIDTH, effective_governance_overlap_threshold
 from cja_auto_sdr.core.text import cut_text
@@ -358,7 +360,7 @@ def write_org_report_console(
         print(f"Found {len(result.stale_components)} components with stale naming patterns:")
         print()
         # Group by pattern type
-        by_pattern: dict[str, list] = {}
+        by_pattern: dict[str, list[Any]] = {}
         for comp in result.stale_components:
             pattern = comp.get("pattern", "unknown")
             if pattern not in by_pattern:

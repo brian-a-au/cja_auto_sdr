@@ -479,13 +479,15 @@ def _load_json_cached_by_stat(
     _inode: int,
     _mtime_ns: int,
     _size: int,
-) -> dict:
+) -> Any:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
-def load_json_cached(path) -> dict:
+def load_json_cached(path: str | os.PathLike[str]) -> Any:
     """Parse a JSON file, memoized by path, file identity, mtime, and size.
+
+    The file can hold any JSON value, so callers check the type of the result.
 
     The returned object is shared across callers and MUST NOT be mutated.
     """
@@ -495,4 +497,4 @@ def load_json_cached(path) -> dict:
 
 
 # expose cache_clear for tests
-load_json_cached.cache_clear = _load_json_cached_by_stat.cache_clear
+load_json_cached.cache_clear = _load_json_cached_by_stat.cache_clear  # type: ignore[attr-defined]  # attribute on a function

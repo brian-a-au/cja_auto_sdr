@@ -11,11 +11,16 @@ import multiprocessing
 import threading
 import time
 from collections import OrderedDict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from cja_auto_sdr.core.constants import CACHE_KEY_HASH_LENGTH
+
+if TYPE_CHECKING:
+    from multiprocessing.managers import SyncManager
+
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _ERROR_KEY_COUNTER = itertools.count()
 
@@ -62,11 +67,11 @@ def _validate_cache_params(max_size: int, ttl_seconds: int) -> None:
         raise ValueError(f"ttl_seconds must be > 0, got {ttl_seconds}")
 
 
-def _normalized_issue_copy(issue: dict) -> dict:
+def _normalized_issue_copy(issue: dict[str, Any]) -> dict[str, Any]:
     """Copy an issue (including list values) and add rule identity defaults if missing."""
     from cja_auto_sdr.api.quality import CUSTOM_RULE_ID, QUALITY_RULE_IDS
 
-    copied = {key: (list(value) if isinstance(value, list) else value) for key, value in issue.items()}
+    copied: dict[str, Any] = {key: (list(value) if isinstance(value, list) else value) for key, value in issue.items()}
     if "Rule ID" not in copied:
         copied["Rule ID"] = QUALITY_RULE_IDS.get(copied.get("Category", ""), CUSTOM_RULE_ID)
         copied.setdefault("Component IDs", [])
@@ -92,7 +97,7 @@ class ValidationCache:
     - Safe for use with parallel validation (check_all_parallel)
     """
 
-    def __init__(self, max_size: int = 1000, ttl_seconds: int = 3600, logger: logging.Logger | None = None):
+    def __init__(self, max_size: int = 1000, ttl_seconds: int = 3600, logger: AnyLogger | None = None):
         """
         Initialize validation cache
 
@@ -109,7 +114,7 @@ class ValidationCache:
 
         # Cache storage: key -> (issues_list, timestamp)
         # OrderedDict tracks insertion/access order for O(1) LRU eviction
-        self._cache: OrderedDict[str, tuple[list[dict], float]] = OrderedDict()
+        self._cache: OrderedDict[str, tuple[list[dict[str, Any]], float]] = OrderedDict()
 
         # Thread safety
         self._lock = threading.Lock()
@@ -159,7 +164,7 @@ class ValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-    ) -> tuple[list[dict] | None, str]:
+    ) -> tuple[list[dict[str, Any]] | None, str]:
         """
         Retrieve cached validation results if available
 
@@ -205,9 +210,9 @@ class ValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-        issues: list[dict],
+        issues: list[dict[str, Any]],
         cache_key: str | None = None,
-    ):
+    ) -> None:
         """
         Store validation results in cache
 
@@ -262,7 +267,7 @@ class ValidationCache:
 
         return len(expired_keys)
 
-    def _evict_lru(self, debug_enabled: bool = False):
+    def _evict_lru(self, debug_enabled: bool = False) -> None:
         """Evict least recently used cache entry.
 
         Args:
@@ -299,13 +304,13 @@ class ValidationCache:
                 "total_requests": total_requests,
             }
 
-    def clear(self):
+    def clear(self) -> None:
         """Clear all cache entries (useful for testing)"""
         with self._lock:
             self._cache.clear()
             self.logger.debug("Cache cleared")
 
-    def log_statistics(self):
+    def log_statistics(self) -> None:
         """
         Log cache statistics in a user-friendly format.
 
@@ -368,7 +373,7 @@ class SharedValidationCache:
         shared_cache.shutdown()
     """
 
-    def __init__(self, max_size: int = 1000, ttl_seconds: int = 3600, logger: logging.Logger | None = None):
+    def __init__(self, max_size: int = 1000, ttl_seconds: int = 3600, logger: AnyLogger | None = None):
         """
         Initialize shared validation cache.
 
@@ -384,7 +389,7 @@ class SharedValidationCache:
         self.logger = logger or logging.getLogger(__name__)
 
         # Create multiprocessing Manager for shared state
-        self._manager = multiprocessing.Manager()  # noqa: TID251 - this is the helper, and shutdown() stops it
+        self._manager: SyncManager | None = multiprocessing.Manager()  # noqa: TID251 - this is the helper, and shutdown() stops it
 
         # Shared cache storage: key -> (issues_list, timestamp)
         self._cache = self._manager.dict()
@@ -427,7 +432,7 @@ class SharedValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-    ) -> tuple[list[dict] | None, str]:
+    ) -> tuple[list[dict[str, Any]] | None, str]:
         """
         Retrieve cached validation results if available.
 
@@ -529,7 +534,7 @@ class SharedValidationCache:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-        issues: list[dict],
+        issues: list[dict[str, Any]],
         cache_key: str | None = None,
     ) -> None:
         """

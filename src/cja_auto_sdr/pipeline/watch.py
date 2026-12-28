@@ -9,7 +9,7 @@ CLI layer.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.snapshot import SnapshotManager
@@ -19,6 +19,9 @@ from cja_auto_sdr.output.watch_event import (
     ErrorEvent,
     iso8601_utc_now,
 )
+
+if TYPE_CHECKING:
+    import cjapy
 
 
 def _changes_by_category(summary: Any) -> dict[str, dict[str, int]]:
@@ -73,7 +76,7 @@ class WatchCycleRunner:
     def run_cycle(
         self,
         *,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_ids: list[str],
         cycle: int,
         should_stop: Callable[[], bool] | None = None,

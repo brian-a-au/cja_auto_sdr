@@ -5,10 +5,10 @@ Renders OrgReportResult as a multi-sheet .xlsx workbook.
 
 from __future__ import annotations
 
-import logging
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -43,6 +43,9 @@ from cja_auto_sdr.org.writers.trending import (
 from cja_auto_sdr.org.writers.trending import (
     _trending_snapshot_metric_rows as _trending_snapshot_metric_rows_impl,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _flatten_recommendation_for_tabular = make_override_proxy(
     __name__,
@@ -93,7 +96,7 @@ def write_org_report_excel(
     result: OrgReportResult,
     output_path: Path | None,
     output_dir: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     trending: OrgReportTrending | None = None,
 ) -> str:
     """Write org report as multi-sheet Excel workbook.
@@ -353,7 +356,7 @@ def write_org_report_excel(
         # Sheet 5b: Drift Details (if enabled)
         # cja-rule: allow CJA006 the section needs at least one pair
         if result.parameters.include_drift and result.similarity_pairs:
-            drift_data = []
+            drift_data: list[dict[str, Any]] = []
             drift_total = sum(len(pair.only_in_dv1) + len(pair.only_in_dv2) for pair in result.similarity_pairs)
             # One row stays free for the note when the rows do not fit in one sheet.
             row_limit = drift_total if drift_total <= _MAX_SHEET_DATA_ROWS else _MAX_SHEET_DATA_ROWS - 1
@@ -408,7 +411,7 @@ def write_org_report_excel(
 
         # Sheet 5c: Clusters (if enabled)
         if result.clusters:
-            cluster_data = []
+            cluster_data: list[dict[str, Any]] = []
             for cluster in result.clusters:
                 cluster_data.extend(
                     {

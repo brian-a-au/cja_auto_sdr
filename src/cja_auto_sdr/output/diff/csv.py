@@ -6,9 +6,9 @@ Extracted from generator.py. Provides:
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
@@ -26,6 +26,9 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 # Header for per-component diff CSVs, written even when no row qualifies.
 _DIFF_ROW_COLUMNS = ["status", "id", "name", "details"]
 
@@ -34,7 +37,7 @@ def write_diff_csv_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
 ) -> str:
     """
@@ -151,7 +154,7 @@ def write_diff_csv_output(
             logger.info("  Created: coverage.csv")
 
         # Helper function to write diff CSV
-        def write_diff_csv(diffs: list[ComponentDiff], filename: str):
+        def write_diff_csv(diffs: list[ComponentDiff], filename: str) -> None:
             if changes_only:
                 diffs = [d for d in diffs if d.change_type != ChangeType.UNCHANGED]
 
@@ -172,7 +175,7 @@ def write_diff_csv_output(
         write_diff_csv(diff_result.dimension_diffs, "dimensions_diff.csv")
 
         # Helper function to write inventory diff CSV
-        def write_inventory_diff_csv(diffs: list[InventoryItemDiff] | None, filename: str):
+        def write_inventory_diff_csv(diffs: list[InventoryItemDiff] | None, filename: str) -> None:
             if diffs is None:  # pragma: no cover — outer caller already guards against None
                 return
 

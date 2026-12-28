@@ -5,9 +5,12 @@
 from __future__ import annotations
 
 import sys
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import BANNER_WIDTH
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "interactive_select_dataviews",
@@ -16,10 +19,17 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def prompt_for_selection(options: list[tuple[str, str]], prompt_text: str) -> str | None:
@@ -103,8 +113,6 @@ def _parse_multi_selection(selection: str, item_count: int) -> tuple[list[int] |
 
 def interactive_select_dataviews(config_file: str = "config.json", profile: str | None = None) -> list[str]:
     """Interactively select one or more data views from the accessible list."""
-    generator = _generator_module()
-
     print()
     print("=" * BANNER_WIDTH)
     print("INTERACTIVE DATA VIEW SELECTION")
@@ -239,9 +247,8 @@ def interactive_select_dataviews(config_file: str = "config.json", profile: str 
         return []
 
 
-def interactive_wizard(config_file: str = "config.json", profile: str | None = None):
+def interactive_wizard(config_file: str = "config.json", profile: str | None = None) -> generator.WizardConfig | None:
     """Guide the user through SDR generation with interactive prompts."""
-    generator = _generator_module()
 
     def prompt_choice(prompt: str, options: list[tuple[str, str]], default: str | None = None) -> str | None:
         print()

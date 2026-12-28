@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -178,7 +179,7 @@ def normalize_quality_severity(severity: str) -> str:
     return normalized
 
 
-def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, int]:
+def count_quality_issues_by_severity(issues: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """Count quality issues by severity in canonical order."""
     counts = dict.fromkeys(QUALITY_SEVERITY_ORDER, 0)
     for issue in issues:
@@ -188,7 +189,7 @@ def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, 
     return {severity: count for severity, count in counts.items() if count > 0}
 
 
-def has_quality_issues_at_or_above(issues: list[dict[str, Any]], threshold: str) -> bool:
+def has_quality_issues_at_or_above(issues: Iterable[Mapping[str, Any]], threshold: str) -> bool:
     """Return True if at least one issue meets/exceeds the configured severity."""
     threshold_rank = QUALITY_SEVERITY_RANK[normalize_quality_severity(threshold)]
     for issue in issues:

@@ -10,6 +10,7 @@ import shutil
 import sys
 import textwrap
 from collections.abc import Callable
+from typing import Any
 
 import pandas as pd
 
@@ -115,7 +116,7 @@ _validate_discovery_query_inputs = _discovery._validate_discovery_query_inputs
 def _run_list_command(
     banner_text: str,
     command_name: str,
-    fetch_and_format: Callable,
+    fetch_and_format: Callable[..., Any],
     config_file: str = "config.json",
     output_format: str = "table",
     output_file: str | None = None,

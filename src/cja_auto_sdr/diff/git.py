@@ -6,12 +6,16 @@ import stat
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.error_policies import RECOVERABLE_GIT_SUBPROCESS_EXCEPTIONS
 from cja_auto_sdr.core.json_io import write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.diff.models import DataViewSnapshot, DiffResult
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 GitRepositoryState = Literal["repo", "not_repo", "unknown"]
 
@@ -41,9 +45,9 @@ def _run_git_command(
     timeout: int,
     text: bool = True,
     env: dict[str, str] | None = None,
-) -> tuple[subprocess.CompletedProcess | None, Exception | None]:
+) -> tuple[subprocess.CompletedProcess[str] | None, Exception | None]:
     """Run a git command behind a non-throwing boundary."""
-    run_kwargs: dict = {
+    run_kwargs: dict[str, Any] = {
         "cwd": str(cwd) if cwd is not None else None,
         "capture_output": True,
         "text": text,
@@ -139,13 +143,13 @@ def _write_snapshot_part(path: Path, payload: Any) -> None:
 def save_git_friendly_snapshot(
     snapshot: DataViewSnapshot,
     output_dir: Path,
-    quality_issues: list[dict] | None = None,
-    logger: logging.Logger | None = None,
+    quality_issues: list[dict[str, Any]] | None = None,
+    logger: AnyLogger | None = None,
 ) -> dict[str, Path]:
     """Save snapshot in Git-friendly format (separate JSON files)."""
     logger = logger or logging.getLogger(__name__)
 
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in (snapshot.data_view_name or ""))
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in api_text(snapshot.data_view_name))
     # cja-rule: allow CJA012 a folder name, and the ID after it makes it unique
     safe_name = safe_name[:50] if safe_name else snapshot.data_view_id
     dv_dir = output_dir / f"{safe_name}_{snapshot.data_view_id}"
@@ -153,13 +157,13 @@ def save_git_friendly_snapshot(
 
     saved_files = {}
 
-    metrics_sorted = sorted(snapshot.metrics, key=lambda x: x.get("id", ""))
+    metrics_sorted = sorted(snapshot.metrics, key=lambda x: api_text(x.get("id")))
     metrics_file = dv_dir / "metrics.json"
     _write_snapshot_part(metrics_file, metrics_sorted)
     saved_files["metrics"] = metrics_file
     logger.debug(f"Saved {len(metrics_sorted)} metrics to {metrics_file}")
 
-    dimensions_sorted = sorted(snapshot.dimensions, key=lambda x: x.get("id", ""))
+    dimensions_sorted = sorted(snapshot.dimensions, key=lambda x: api_text(x.get("id")))
     dimensions_file = dv_dir / "dimensions.json"
     _write_snapshot_part(dimensions_file, dimensions_sorted)
     saved_files["dimensions"] = dimensions_file
@@ -182,7 +186,7 @@ def save_git_friendly_snapshot(
         saved_files["segments"] = segments_file
         logger.debug(f"Saved {len(segments_sorted)} segments to {segments_file}")
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "snapshot_version": snapshot.snapshot_version,
         "created_at": snapshot.created_at,
         "data_view_id": snapshot.data_view_id,
@@ -205,7 +209,7 @@ def save_git_friendly_snapshot(
             metadata["inventory"]["segments_count"] = len(snapshot.segments_inventory)
 
     if quality_issues:
-        severity_counts = {}
+        severity_counts: dict[str, int] = {}
         for issue in quality_issues:
             sev = issue.get("Severity", "UNKNOWN")
             severity_counts[sev] = severity_counts.get(sev, 0) + 1
@@ -224,8 +228,8 @@ def generate_git_commit_message(
     data_view_name: str,
     metrics_count: int,
     dimensions_count: int,
-    quality_issues: list[dict] | None = None,
-    diff_result: DiffResult = None,
+    quality_issues: list[dict[str, Any]] | None = None,
+    diff_result: DiffResult | None = None,
     custom_message: str | None = None,
 ) -> str:
     """Generate a descriptive Git commit message for SDR snapshot."""
@@ -243,7 +247,7 @@ def generate_git_commit_message(
     lines.append(f"Components: {metrics_count} metrics, {dimensions_count} dimensions")
     lines.append("")
 
-    if diff_result and diff_result.summary.has_changes:
+    if diff_result is not None and diff_result.summary.has_changes:
         summary = diff_result.summary
         lines.append("Changes:")
         if summary.metrics_added > 0:
@@ -261,7 +265,7 @@ def generate_git_commit_message(
         lines.append("")
 
     if quality_issues:
-        severity_counts = {}
+        severity_counts: dict[str, int] = {}
         for issue in quality_issues:
             sev = issue.get("Severity", "UNKNOWN")
             severity_counts[sev] = severity_counts.get(sev, 0) + 1
@@ -284,11 +288,11 @@ def git_commit_snapshot(
     data_view_name: str,
     metrics_count: int,
     dimensions_count: int,
-    quality_issues: list[dict] | None = None,
-    diff_result: DiffResult = None,
+    quality_issues: list[dict[str, Any]] | None = None,
+    diff_result: DiffResult | None = None,
     custom_message: str | None = None,
     push: bool = False,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> tuple[bool, str]:
     """Commit snapshot files to Git with auto-generated message."""
     logger = logger or logging.getLogger(__name__)
@@ -397,7 +401,7 @@ def git_commit_snapshot(
     return True, commit_sha
 
 
-def git_init_snapshot_repo(directory: Path, logger: logging.Logger | None = None) -> tuple[bool, str]:
+def git_init_snapshot_repo(directory: Path, logger: AnyLogger | None = None) -> tuple[bool, str]:
     """Initialize a new Git repository for snapshots."""
     logger = logger or logging.getLogger(__name__)
 

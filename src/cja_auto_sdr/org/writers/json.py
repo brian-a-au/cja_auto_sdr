@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.advisory_builders import build_org_report_advisories
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
@@ -23,6 +22,9 @@ from cja_auto_sdr.org.writers.compat import (
     make_override_proxy,
 )
 from cja_auto_sdr.org.writers.trending import _trending_snapshots_to_dicts as _trending_snapshots_to_dicts_impl
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _normalize_recommendation_for_json = make_override_proxy(
     __name__,
@@ -219,7 +221,7 @@ def write_org_report_json(
     result: OrgReportResult,
     output_path: Path | None,
     output_dir: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     trending: OrgReportTrending | None = None,
 ) -> str:
     """Write org report as structured JSON.

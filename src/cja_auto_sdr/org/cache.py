@@ -13,9 +13,11 @@ import logging
 import math
 import os
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.json_io import load_json_cached, write_json_atomic
 from cja_auto_sdr.core.locks import backends as _lock_backends
@@ -37,6 +39,9 @@ from cja_auto_sdr.org.snapshot_utils import (
     snapshot_path_text,
     snapshot_slug,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST = 25
 
@@ -91,7 +96,12 @@ class OrgReportLock:
         self.acquired = self._try_acquire()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         if self.acquired:
             self._release()
 
@@ -136,7 +146,7 @@ class OrgReportCache:
     Cache is JSON-based and stores component IDs, counts, and metadata.
     """
 
-    def __init__(self, cache_dir: Path | None = None, logger: logging.Logger | None = None):
+    def __init__(self, cache_dir: Path | None = None, logger: AnyLogger | None = None):
         """Initialize the cache.
 
         Args:
@@ -366,7 +376,7 @@ class OrgReportCache:
         if cutoff is None:
             return False
 
-        snapshot_epoch = snapshot.get("generated_at_epoch")
+        snapshot_epoch: float | None = snapshot.get("generated_at_epoch")
         if snapshot_epoch is None:
             return False
         # Avoid a lossy epoch round trip at datetime.max (float rounding can
@@ -482,7 +492,7 @@ class OrgReportCache:
         org_id: str | None = None,
         keep_last: int = 0,
         keep_since_days: int | None = None,
-        preserved_snapshot_paths: list[str | Path] | tuple[str | Path, ...] = (),
+        preserved_snapshot_paths: Sequence[str | Path] = (),
     ) -> list[str]:
         """Delete persisted org-report snapshots outside the requested retention window."""
         if keep_last <= 0 and keep_since_days is None:

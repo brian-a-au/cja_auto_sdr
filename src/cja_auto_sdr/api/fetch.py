@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, Never, TypeVar
 
 import cjapy
 import pandas as pd
@@ -32,16 +32,21 @@ from cja_auto_sdr.core.exceptions import CircuitBreakerOpen
 from cja_auto_sdr.core.perf import PerformanceTracker
 from cja_auto_sdr.core.pools import cancel_on_error
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
+
 API_FETCH_TASK_COUNT = 3  # metrics + dimensions + dataview
 
 # Component list endpoints whose cjapy wrappers turn API error bodies into empty
 # DataFrames (``pd.DataFrame(res.get("content", []))``). Maps component label to
 # the cjapy method name.
 _VALIDATED_COMPONENT_METHODS: dict[str, str] = {"metrics": "getMetrics", "dimensions": "getDimensions"}
+T = TypeVar("T")
 _PAGE_ERROR_KEYS = frozenset({"error", "errorcode", "error_code", "errordescription", "error_description"})
 
 
-class ComponentFetchFailure(dict):
+class ComponentFetchFailure(dict[str, Any]):
     """Canonical error payload for a component list fetch the API rejected.
 
     A ``dict`` so the retry/circuit-breaker layer can still read ``statusCode``
@@ -150,7 +155,7 @@ class _ValidatingConnector:
 class _ValidatingClientView:
     """Read-through view of a cjapy client that swaps in a validating connector."""
 
-    def __init__(self, cja: Any, connector: _ValidatingConnector):
+    def __init__(self, cja: cjapy.CJA, connector: _ValidatingConnector):
         self._cja = cja
         self.connector = connector
 
@@ -158,11 +163,13 @@ class _ValidatingClientView:
         return getattr(self._cja, name)
 
 
-def _native_cjapy_method(cja: Any, method_name: str) -> Callable[..., Any] | None:
+def _native_cjapy_method(cja: object, method_name: str) -> Callable[..., Any] | None:
     """Return cjapy's own (unpatched) method function when ``cja`` is a real client."""
     native_cls = getattr(cjapy, "CJA", None)
-    native_func = getattr(native_cls, method_name, None) if isinstance(native_cls, type) else None
-    if native_func is None or not isinstance(cja, native_cls):
+    if not isinstance(native_cls, type) or not isinstance(cja, native_cls):
+        return None
+    native_func: Callable[..., Any] | None = getattr(native_cls, method_name, None)
+    if native_func is None:
         return None
     bound = getattr(cja, method_name, None)
     if getattr(bound, "__func__", None) is not native_func:
@@ -192,14 +199,14 @@ def start_background_call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> 
 
 
 def fetch_component_payload(
-    cja: Any,
+    cja: cjapy.CJA,
     component: str,
     data_view_id: str,
     *,
     inclType: Any = True,
     full: bool = True,
     expansion: str | None = None,
-) -> Any:
+) -> pd.DataFrame | ComponentFetchFailure:
     """Fetch metrics or dimensions, surfacing API error bodies as failures.
 
     For a real ``cjapy.CJA`` client this runs cjapy's own method (same params,
@@ -225,7 +232,8 @@ def fetch_component_payload(
 
     native_func = _native_cjapy_method(cja, method_name)
     if native_func is None:
-        return getattr(cja, method_name)(data_view_id, inclType=inclType, full=full)
+        payload: pd.DataFrame = getattr(cja, method_name)(data_view_id, inclType=inclType, full=full)
+        return payload
 
     view = _ValidatingClientView(
         cja,
@@ -233,7 +241,8 @@ def fetch_component_payload(
     )
     try:
         if expansion is None:
-            return native_func(view, data_view_id, inclType=inclType, full=full)
+            rows: pd.DataFrame = native_func(view, data_view_id, inclType=inclType, full=full)
+            return rows
         return _fetch_component_pages(view, component, data_view_id, inclType=inclType, expansion=expansion)
     except _ComponentPageError as exc:
         return exc.failure
@@ -368,7 +377,7 @@ class ParallelAPIFetcher:
     def __init__(
         self,
         cja: cjapy.CJA,
-        logger: logging.Logger,
+        logger: AnyLogger,
         perf_tracker: PerformanceTracker,
         max_workers: int = 3,
         quiet: bool = False,
@@ -434,7 +443,7 @@ class ParallelAPIFetcher:
         with self._fetch_status_lock:
             return dict(self._last_fetch_statuses)
 
-    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    def fetch_all_data(self, data_view_id: str) -> tuple[pd.DataFrame, pd.DataFrame, DataViewPayload | dict[str, Any]]:
         """
         Fetch metrics, dimensions, and data view info in parallel
 
@@ -445,12 +454,12 @@ class ParallelAPIFetcher:
         self.perf_tracker.start("Parallel API Fetch")
         self._reset_fetch_statuses()
 
-        results = {"metrics": None, "dimensions": None, "dataview": None}
+        results: dict[str, Any] = {"metrics": None, "dimensions": None, "dataview": None}
 
-        errors = {}
+        errors: dict[str, str] = {}
 
         # Define fetch tasks
-        tasks = {
+        tasks: dict[str, Callable[[], Any]] = {
             "metrics": lambda: self._fetch_metrics(data_view_id),
             "dimensions": lambda: self._fetch_dimensions(data_view_id),
             "dataview": lambda: self._fetch_dataview_info(data_view_id),
@@ -524,7 +533,7 @@ class ParallelAPIFetcher:
 
         return metrics_result, dimensions_result, dataview_result
 
-    def _timed_api_call(self, api_func: Callable, *args, operation_name: str, **kwargs) -> Any:
+    def _timed_api_call(self, api_func: Callable[[], T], *args: Never, operation_name: str, **kwargs: Never) -> T:
         """
         Execute an API call with timing for auto-tuning.
 
@@ -593,12 +602,7 @@ class ParallelAPIFetcher:
 
             # Use retry for transient network errors with circuit breaker support
             metrics = self._timed_api_call(
-                fetch_component_payload,
-                self.cja,
-                "metrics",
-                data_view_id,
-                inclType=True,
-                full=True,
+                partial(fetch_component_payload, self.cja, "metrics", data_view_id, inclType=True, full=True),
                 operation_name="getMetrics",
             )
 
@@ -639,12 +643,7 @@ class ParallelAPIFetcher:
 
             # Use retry for transient network errors with circuit breaker support
             dimensions = self._timed_api_call(
-                fetch_component_payload,
-                self.cja,
-                "dimensions",
-                data_view_id,
-                inclType=True,
-                full=True,
+                partial(fetch_component_payload, self.cja, "dimensions", data_view_id, inclType=True, full=True),
                 operation_name="getDimensions",
             )
 
@@ -678,13 +677,15 @@ class ParallelAPIFetcher:
             self._record_fetch_status("dimensions", "failed", reason="exception", error_message=str(e))
             return pd.DataFrame()
 
-    def _fetch_dataview_info(self, data_view_id: str) -> dict:
+    def _fetch_dataview_info(self, data_view_id: str) -> DataViewPayload | dict[str, Any]:
         """Fetch data view information with error handling and retry"""
         try:
             self.logger.debug("Fetching data view information for %s", data_view_id)
 
             # Use retry for transient network errors with circuit breaker support
-            lookup_data = self._timed_api_call(self.cja.getDataView, data_view_id, operation_name="getDataView")
+            lookup_data = self._timed_api_call(
+                partial(self.cja.getDataView, data_view_id), operation_name="getDataView"
+            )
 
             assessment = assess_dataview_lookup_payload(lookup_data, expected_data_view_id=data_view_id)
             if not assessment.is_valid:

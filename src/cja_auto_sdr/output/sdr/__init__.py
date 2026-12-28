@@ -14,14 +14,13 @@ Also contains the ExcelFormatCache helper class.
 from __future__ import annotations
 
 import html
-import logging
 import math
 import os
 import re
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 import pandas as pd
@@ -29,11 +28,15 @@ import pandas as pd
 from cja_auto_sdr.api.quality import DataQualityChecker
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.exceptions import OutputError
+from cja_auto_sdr.core.frames import frame_records
 from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.csv_staging import csv_member_name, publish_csv_bundle
 from cja_auto_sdr.output.excel_staging import staged_excel_writer
 from cja_auto_sdr.output.sdr.coverage import SdrCoverage, coverage_section_labels
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = [
     "TYPED_SDR_SCHEMA_VERSION",
@@ -69,9 +72,9 @@ class ExcelFormatCache:
         header_fmt = cache.get_format({'bold': True, 'bg_color': '#366092'})
     """
 
-    def __init__(self, workbook):
+    def __init__(self, workbook: Any) -> None:
         self.workbook = workbook
-        self._cache: dict[tuple, Any] = {}
+        self._cache: dict[tuple[Any, ...], Any] = {}
 
     def get_format(self, properties: dict[str, Any]) -> Any:
         """Get or create a format with the given properties.
@@ -146,12 +149,12 @@ def _fit_component_ids(value: object) -> object:
 
 
 def apply_excel_formatting(
-    writer,
-    df,
-    sheet_name,
-    logger: logging.Logger,
+    writer: Any,
+    df: pd.DataFrame,
+    sheet_name: str,
+    logger: AnyLogger,
     format_cache: ExcelFormatCache | None = None,
-):
+) -> None:
     """Apply formatting to Excel sheets with error handling.
 
     Args:
@@ -188,6 +191,10 @@ def apply_excel_formatting(
         # Use format cache if provided, otherwise create formats directly
         # Format cache improves performance by 15-25% when formatting multiple sheets
         cache = format_cache or ExcelFormatCache(workbook)
+
+        # Both are filled for the Data Quality sheet only.
+        severity_icons: dict[str, str] = {}
+        severity_formats: dict[str, tuple[Any, Any]] = {}
 
         # Add summary section for Data Quality sheet
         if sheet_name == "Data Quality" and "Severity" in df.columns:
@@ -427,8 +434,9 @@ def apply_excel_formatting(
         data_start_row = summary_rows + 1  # +1 for header row
 
         # Cache column indices outside the loop for performance (avoids repeated hash lookups)
-        severity_col_idx = df.columns.get_loc("Severity") if "Severity" in df.columns else -1
-        name_col_idx = df.columns.get_loc("name") if "name" in df.columns else -1
+        column_names = list(df.columns)
+        severity_col_idx = column_names.index("Severity") if "Severity" in column_names else -1
+        name_col_idx = column_names.index("name") if "name" in column_names else -1
         is_data_quality_sheet = sheet_name == "Data Quality" and severity_col_idx >= 0
         is_component_sheet = sheet_name in ("Metrics", "Dimensions") and name_col_idx >= 0
 
@@ -440,10 +448,10 @@ def apply_excel_formatting(
                 row_line_counts = [0] * len(df)
         else:
             row_line_counts = []
-        severity_values = df_str["Severity"].tolist() if is_data_quality_sheet else None
+        severity_values = df_str["Severity"].tolist() if is_data_quality_sheet else []
         # name_values comes from the original df (not df_str) since xlsxwriter writes
         # row_data["name"] verbatim, which may be a non-str object.
-        name_values = df["name"].tolist() if is_component_sheet else None
+        name_values = df["name"].tolist() if is_component_sheet else []
 
         for idx in range(len(df)):
             max_lines = row_line_counts[idx] + 1
@@ -453,7 +461,7 @@ def apply_excel_formatting(
             # Apply severity-based formatting for Data Quality sheet
             if is_data_quality_sheet:
                 severity = severity_values[idx]
-                row_format, bold_format = severity_formats.get(severity, (low_format, low_bold))
+                row_format, bold_format = severity_formats.get(severity, severity_formats["LOW"])
 
                 # Set row height and default format
                 worksheet.set_row(excel_row, row_height, row_format)
@@ -504,7 +512,7 @@ def write_excel_output(
     data_dict: dict[str, pd.DataFrame],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
 ) -> str:
     """
     Write data to a formatted Excel workbook.
@@ -552,7 +560,7 @@ def write_csv_output(
     data_dict: dict[str, pd.DataFrame],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
 ) -> str:
     """
     Write data to CSV files (one per sheet)
@@ -622,7 +630,7 @@ def _frame_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     Pandas 3 preserves nullable string columns as NaN in ``to_dict()``, which
     would otherwise leak non-standard NaN values into JSON.
     """
-    return df.astype(object).where(df.notna(), None).to_dict(orient="records")
+    return frame_records(df.astype(object).where(df.notna(), None))
 
 
 def _merge_data_view_records(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -756,7 +764,7 @@ def to_native_json(value: Any) -> Any:
 def _native_frame_records(df: pd.DataFrame | None) -> list[Any]:
     if df is None or df.empty:
         return []
-    return to_native_json(df.to_dict(orient="records"))
+    return [to_native_json(record) for record in df.to_dict(orient="records")]
 
 
 def build_typed_json_payload(
@@ -795,14 +803,16 @@ def build_typed_json_payload(
     inventory_objects = inventory_objects or {}
     for sheet_name, df in data_dict.items():
         if sheet_name == "Data Quality" or sheet_name in _INVENTORY_SECTIONS:
-            section, value = _shared_json_section(sheet_name, _frame_records(df), inventory_objects)
-            json_data[section] = value
+            shared = _shared_json_section(sheet_name, _frame_records(df), inventory_objects)
+            if shared is not None:
+                section, value = shared
+                json_data[section] = value
 
     _add_coverage_sections(json_data, coverage)
     return {"schema_version": TYPED_SDR_SCHEMA_VERSION, **to_native_json(json_data)}
 
 
-def _log_json_write_error(logger: logging.Logger, error: BaseException) -> None:
+def _log_json_write_error(logger: AnyLogger, error: Exception) -> None:
     if isinstance(error, PermissionError):
         logger.error("Permission denied creating JSON file: %s", error)
         logger.error("Check write permissions for the output directory")
@@ -821,7 +831,7 @@ def write_json_output(
     metadata_dict: dict[str, Any],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     inventory_objects: dict[str, Any] | None = None,
     output_path: str | None = None,
     coverage: SdrCoverage | None = None,
@@ -867,7 +877,7 @@ def write_typed_json_output(
     payload: Mapping[str, Any],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     output_path: str | None = None,
 ) -> str:
     """Write a payload from :func:`build_typed_json_payload` to a JSON file.
@@ -892,7 +902,7 @@ def write_html_output(
     metadata_dict: dict[str, Any],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     output_path: str | None = None,
 ) -> str:
     """
@@ -1169,17 +1179,17 @@ def write_html_output(
         raise
 
 
-def escape_markdown(text: Any) -> str:
+def escape_markdown(value: Any) -> str:
     """Escape special markdown characters in table cells"""
-    if text is None:
+    if value is None:
         return ""
     try:
-        if pd.isna(text):
+        if pd.isna(value):
             return ""
     except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna returns an array for list-like input; truth-testing it raises.
         pass
-    text = str(text)
+    text = str(value)
     # Escape backslashes first so a literal backslash before a pipe cannot
     # swallow the pipe escape, then escape pipes that would break tables
     text = text.replace("\\", "\\\\")
@@ -1244,7 +1254,7 @@ def write_markdown_output(
     metadata_dict: dict[str, Any],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     output_path: str | None = None,
 ) -> str:
     """
