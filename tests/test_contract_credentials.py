@@ -307,6 +307,35 @@ def test_no_command_has_a_lookup_of_its_own(source, tmp_path):
     )
 
 
+@pytest.mark.parametrize("option", ["--config-file", "--profile"])
+def test_a_source_that_does_not_exist_is_named(option, tmp_path):
+    """The user gave the name, so no other source is used, and the message says which name is wrong."""
+    workspace, env = _workspace(tmp_path, SOURCES[0])
+    wrong = []
+    for name, mode in NETWORK_MODES.items():
+        result = run_cli([*_argv(mode, tmp_path), option, "not_there"], workspace, env=env)
+        wrong += [f"{name}: {problem}" for problem in _problems_of_run(result, good=False)]
+        if "not_there" not in result.stdout + result.stderr:
+            wrong.append(f"{name}: no message names it")
+    assert not wrong, f"With {option} not_there:\n" + "\n".join(wrong)
+
+
+@pytest.mark.parametrize(
+    "content", [b"\xff\xfe\x00", b"SECRET='open\n", b"\0=\n"], ids=["not UTF-8", "open quote", "NUL"]
+)
+def test_a_damaged_dotenv_stops_no_command_with_a_traceback(content, tmp_path):
+    """Every command that looks for a setting opens the .env file of the folder, also for Notion."""
+    workspace = Workspace.create(tmp_path)
+    _write(workspace.root / ".env", content)
+    wrong = []
+    for mode in MODES:
+        if not mode.subprocess_only:
+            result = run_cli(_argv(mode, tmp_path), workspace)
+            if result.escaped is not None or "Traceback" in result.stderr:
+                wrong.append(f"{mode.name}: {result.escaped!r}")
+    assert not wrong, "Read .env with the functions in core/credentials.py:\n" + "\n".join(wrong)
+
+
 # ---------------------------------------------------------------------------
 # Profiles
 # ---------------------------------------------------------------------------

@@ -221,7 +221,7 @@ class LoseLock:
     def __init__(self) -> None:
         self.lost = False
         self.started = 0
-        self.gave_up = 0
+        self.gave_up = False
         self.over = threading.Event()
 
     def start(self) -> None:
@@ -235,7 +235,8 @@ class LoseLock:
             if self.started == 1:
                 time.sleep(0.4)  # longer than the main thread needs to start waiting
                 self.lost = True
-            self.gave_up += not self.over.wait(5)
+            if not self.over.wait(5):
+                self.gave_up = True
             raise requests.ConnectionError("the run is over")
 
         def ensure_held(lock: LockManager) -> None:

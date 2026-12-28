@@ -139,8 +139,8 @@ def test_no_part_of_a_credential_is_shown(tmp_path):
     wrong = []
     number = itertools.count()
     for name, values in ODD_CREDENTIALS.items():
-        parts = {part: "secret" for part in _parts(values["secret"], 4)}
-        parts |= {part: "client ID" for part in _parts(values["client_id"], 5)}
+        parts = dict.fromkeys(_parts(values["secret"], 4), "secret")
+        parts |= dict.fromkeys(_parts(values["client_id"], 5), "client ID")
         for mode in (mode for fault, mode in RUNS if fault == "healthy"):
             if name != "usual lengths" and not re.search("config|profile", " ".join(mode.argv)):
                 continue
