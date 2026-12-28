@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The same input now gives the same output each time** in the message about unknown config fields, the valid types of `--show-only`, the interactive selection of data views and the drift scores.
 - **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
 - **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
+- **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
 
 ## [3.18.0] - 2026-12-24
 

@@ -527,7 +527,7 @@ def test_org_report_notion_allowed() -> None:
         watch_data_views=None,
     )
     # Must NOT raise — org-report is now a permitted mode for --format notion.
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.ORG_REPORT)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.ORG_REPORT) is None
 
 
 def test_workers_gt_1_with_notion_rejected(capsys) -> None:
@@ -667,7 +667,7 @@ def test_notion_create_database_with_batch_allowed_when_database_id_set(monkeypa
         data_views=["dv_a", "dv_b"],
     )
     # Must NOT raise — the existing database is reused for every data view.
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR) is None
 
 
 def test_notion_create_database_single_data_view_allowed(monkeypatch) -> None:
@@ -684,7 +684,7 @@ def test_notion_create_database_single_data_view_allowed(monkeypatch) -> None:
         batch=False,
         data_views=["dv_a"],
     )
-    _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR)
+    assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR) is None
 
 
 def test_watch_with_notion_rejected_in_watch_mode(capsys) -> None:

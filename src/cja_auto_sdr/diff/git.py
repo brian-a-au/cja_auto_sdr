@@ -53,6 +53,9 @@ def _run_git_command(
         "text": text,
         "timeout": timeout,
     }
+    if text:
+        # Git writes UTF-8 on every system. Without this, Windows decodes it with the local code page.
+        run_kwargs |= {"encoding": "utf-8", "errors": "replace"}
     if env is not None:
         run_kwargs["env"] = env
     try:

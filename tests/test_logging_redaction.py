@@ -742,29 +742,33 @@ class TestIsReservedOrPrivateRecordKey:
 # ---------------------------------------------------------------------------
 class TestFlushLoggingHandlers:
     def test_flush_with_no_arguments(self):
-        flush_logging_handlers()
+        assert flush_logging_handlers() is None
 
     def test_flush_with_none(self):
-        flush_logging_handlers(None)
+        assert flush_logging_handlers(None) is None
 
     def test_flush_with_logger(self):
         logger = logging.getLogger("test.flush.logger")
         handler = logging.StreamHandler()
+        handler.flush = MagicMock()
         logger.addHandler(handler)
         try:
             flush_logging_handlers(logger)
         finally:
             logger.removeHandler(handler)
+        handler.flush.assert_called_once_with()
 
     def test_flush_with_adapter(self):
         logger = logging.getLogger("test.flush.adapter")
         handler = logging.StreamHandler()
+        handler.flush = MagicMock()
         logger.addHandler(handler)
         adapter = logging.LoggerAdapter(logger, {})
         try:
             flush_logging_handlers(adapter)
         finally:
             logger.removeHandler(handler)
+        handler.flush.assert_called_once_with()
 
     def test_flush_handler_exception_suppressed(self):
         logger = logging.getLogger("test.flush.error")
@@ -777,6 +781,7 @@ class TestFlushLoggingHandlers:
         finally:
             logger.removeHandler(bad_handler)
             logger.propagate = True
+        bad_handler.flush.assert_called_once_with()
 
     def test_deduplicates_shared_handler_across_propagation_chain(self):
         shared_handler = logging.StreamHandler()
@@ -977,8 +982,9 @@ class TestCollectDependencyVersions:
             with patch(
                 "cja_auto_sdr.core.logging._collect_dependency_versions",
                 side_effect=AssertionError("dependency lookup should not run"),
-            ):
+            ) as lookup:
                 setup_logging("test_dv", batch_mode=False, log_level="WARNING")
+            lookup.assert_not_called()
         finally:
             _cached_startup_dependency_versions.cache_clear()
 
@@ -1145,11 +1151,12 @@ class TestFlushLoggingHandlersDuplicate:
         logger = logging.getLogger("test_flush_dup")
         logger.handlers.clear()
         handler = logging.StreamHandler()
-        logger.addHandler(handler)
-        logger.addHandler(handler)
+        handler.flush = MagicMock()
+        logger.handlers[:] = [handler, handler]  # addHandler() would drop the second one
         logger.propagate = False
         flush_logging_handlers(logger)
         logger.handlers.clear()
+        handler.flush.assert_called_once_with()
 
 
 class TestSetupLoggingPermissionError:

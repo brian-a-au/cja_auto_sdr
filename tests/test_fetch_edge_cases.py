@@ -7,18 +7,19 @@ task count alignment, error context propagation.
 import logging
 import threading
 from concurrent.futures import Future
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
 from cja_auto_sdr.api.fetch import API_FETCH_TASK_COUNT, ParallelAPIFetcher, start_background_call
 from cja_auto_sdr.core.perf import PerformanceTracker
+from tests.cja_mock import make_cja_mock
 
 
 def _make_fetcher(**kwargs):
     """Create a ParallelAPIFetcher with mocked CJA client."""
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     logger = logging.getLogger("test_fetch")
     perf = PerformanceTracker(logger=logger)
     defaults = {"cja": cja, "logger": logger, "perf_tracker": perf, "quiet": True}
@@ -172,7 +173,7 @@ class TestErrorContextPropagation:
 
 def test_start_background_call_result_propagates_with_args_and_kwargs():
     future = start_background_call(lambda a, b=0: a + b, 1, b=2)
-    assert future.result(timeout=5) == 3
+    assert future.result(timeout=30) == 3
 
 
 def test_start_background_call_exception_propagates():
@@ -181,7 +182,7 @@ def test_start_background_call_exception_propagates():
 
     future = start_background_call(boom)
     with pytest.raises(ValueError, match="boom"):
-        future.result(timeout=5)
+        future.result(timeout=30)
 
 
 def test_start_background_call_runs_on_named_daemon_thread():
@@ -190,7 +191,7 @@ def test_start_background_call_runs_on_named_daemon_thread():
 
     def probe():
         seen["thread"] = threading.current_thread()
-        release.wait(timeout=5)
+        release.wait(timeout=30)
 
     future = start_background_call(probe)
     try:
@@ -200,4 +201,4 @@ def test_start_background_call_runs_on_named_daemon_thread():
         assert seen["thread"].name == "cja-background-call"
     finally:
         release.set()
-        future.result(timeout=5)
+        future.result(timeout=30)

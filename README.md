@@ -489,7 +489,7 @@ cja_auto_sdr/
 │           ├── models.py      # Pipeline data models
 │           ├── single.py      # Single data view processing
 │           └── workers.py     # Worker coordination
-├── docs/                      # Documentation (20+ guides)
+├── docs/                      # Documentation
 │   ├── QUICKSTART_GUIDE.md    # Getting started guide
 │   ├── CONFIGURATION.md       # Profiles, config.json & env vars
 │   ├── CLI_REFERENCE.md       # Command-line reference

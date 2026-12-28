@@ -21,6 +21,7 @@ from cja_auto_sdr.inventory.utils import (
     normalize_api_response,
     validate_required_id,
 )
+from tests.cja_mock import make_cja_mock
 
 
 class TestFormatIsoDate:
@@ -208,7 +209,7 @@ class TestKeysThatOnlySomeItemsHave:
 
     @staticmethod
     def _build(kind, response):
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         if kind == "segment":
             cja.getSegments.return_value = response
             return SegmentsInventoryBuilder().build(cja, "dv_1")
@@ -495,4 +496,4 @@ class TestValidateRequiredIdEdgeCases:
         with patch("cja_auto_sdr.inventory.utils.pd.isna", side_effect=TypeError("bad")):
             result = validate_required_id(item)
         # object() stringifies, then checked against null-like values
-        assert result is not None or result is None
+        assert result is not None

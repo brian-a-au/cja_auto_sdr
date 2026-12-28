@@ -630,7 +630,8 @@ class TestOssieValidation:
         overrides = {} if with_inventories else {"calculated_metrics": None, "segments": None, "derived_fields": None}
         model, _ = _build(**overrides)
         jsonschema.Draft202012Validator.check_schema(schema)
-        jsonschema.Draft202012Validator(schema).validate(json.loads(serialize_ossie_json(model)))
+        validator = jsonschema.Draft202012Validator(schema)
+        assert list(validator.iter_errors(json.loads(serialize_ossie_json(model)))) == []
 
     def test_model_loads_in_the_ossie_sdk(self):
         ossie = pytest.importorskip("ossie")
@@ -923,7 +924,7 @@ class TestCli:
         from cja_auto_sdr.generator import RunMode, _validate_semantic_flag_relationships
 
         args = argparse.Namespace(format="ossie", skip_validation=False, workers=1, watch_data_views=None)
-        _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR)
+        assert _validate_semantic_flag_relationships(args, inferred_mode=RunMode.SDR) is None
 
 
 def _run(tmp_path, **kwargs):

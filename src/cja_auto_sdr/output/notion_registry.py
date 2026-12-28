@@ -67,7 +67,7 @@ def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
     lock_path = _lock_path_for(registry_path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # cja-rule: allow CJA002 the lock file, which has no content
-    fd = lock_path.open("a+")
+    fd = lock_path.open("a+", encoding="utf-8")
     try:
         try:
             import fcntl  # POSIX

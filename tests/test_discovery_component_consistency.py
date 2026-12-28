@@ -4,7 +4,7 @@ import io
 import json
 import logging
 from contextlib import redirect_stdout
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -16,6 +16,7 @@ from cja_auto_sdr.generator import (
     run_dry_run,
     show_stats,
 )
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.mark.parametrize(
@@ -54,7 +55,7 @@ def test_fetch_component_payload_honors_component_fetch_specs(
     expected_kwargs,
 ):
     """All component families should follow their declarative fetch-spec contract."""
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     expected_payload = [{"id": "row_1"}]
     getattr(cja, method_name).return_value = expected_payload
 
@@ -164,7 +165,7 @@ def test_run_dry_run_uses_hidden_inclusive_component_fetch_contract(
     capsys: pytest.CaptureFixture,
 ):
     """dry-run should fetch metrics/dimensions with hidden-inclusive args via shared contract."""
-    mock_cja = MagicMock()
+    mock_cja = make_cja_mock(magic=True)
     mock_cjapy.CJA.return_value = mock_cja
     mock_cja.getDataViews.return_value = []
     mock_cja.getDataView.return_value = {"id": "dv_1", "name": "DryRun View"}

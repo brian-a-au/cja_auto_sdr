@@ -40,6 +40,7 @@ from cja_auto_sdr.generator import (
     write_diff_json_output,
     write_diff_markdown_output,
 )
+from tests.cja_mock import make_cja_mock
 
 # ==================== Fixtures ====================
 
@@ -1575,6 +1576,7 @@ class TestLargeDatasetPerformance:
             for i in range(250)
         ]
 
+    @pytest.mark.slow
     def test_compare_large_identical_datasets(self, logger, large_metrics, large_dimensions):
         """Test comparison of large identical datasets completes quickly"""
         import time
@@ -1603,6 +1605,7 @@ class TestLargeDatasetPerformance:
         assert result.summary.dimensions_unchanged == 250
         assert result.summary.has_changes is False
 
+    @pytest.mark.slow
     def test_compare_large_datasets_with_changes(self, logger, large_metrics, large_dimensions):
         """Test comparison of large datasets with mixed changes"""
         import time
@@ -2753,7 +2756,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
                 logger = logging.getLogger("test")
@@ -2779,7 +2782,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             # Mock the cached data views function
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
@@ -2811,7 +2814,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
                 logger = logging.getLogger("test")
@@ -2839,7 +2842,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
                 logger = logging.getLogger("test")
@@ -2864,7 +2867,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
                 logger = logging.getLogger("test")
@@ -2896,7 +2899,7 @@ class TestAmbiguousNameResolution:
             patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)),
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_cjapy.importConfigFile = MagicMock()
             with patch("cja_auto_sdr.generator.get_cached_data_views", return_value=mock_data_views):
                 logger = logging.getLogger("test")
@@ -3052,10 +3055,8 @@ class TestDataViewCache:
         assert cache.get("config1.json") is None
         assert cache.get("config2.json") is None
 
-    def test_cache_ttl_expiry(self):
+    def test_cache_ttl_expiry(self, pass_time):
         """Test that cache expires after TTL"""
-        import time
-
         from cja_auto_sdr.generator import DataViewCache
 
         cache = DataViewCache.__new__(DataViewCache)
@@ -3064,7 +3065,7 @@ class TestDataViewCache:
         cache._initialized = True
 
         cache.set("config.json", [{"id": "dv_1"}])
-        time.sleep(0.2)  # Wait for TTL to expire
+        pass_time(0.2)
 
         result = cache.get("config.json")
         assert result is None  # Should be expired

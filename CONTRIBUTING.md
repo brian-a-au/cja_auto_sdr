@@ -51,20 +51,21 @@ that contract, update AGENTS.md in the same pull request.
 Run these before you open a pull request. CI runs the same checks.
 
 ```bash
-uv run ruff check src/ tests/ scripts/ examples/
-uv run ruff format --check src/ tests/ scripts/ examples/
-uv run python scripts/check_code_rules.py
-uv run mypy
-uv run mypy --platform win32
+uv run python scripts/check_all.py
 uv run pytest tests/ -x -q
 ```
+
+The first command runs every static check of CI at the same time, with the same
+commands and tool versions. It takes a few seconds. With `--fix` it also repairs
+what a tool can repair: the format, the lockfile and the test counts in the README
+files.
 
 `mypy` checks the types in `src/` and must report no errors. There is no list of
 accepted errors. When it reports one, correct the type or handle the `None`. Use
 `# type: ignore[code]` only when neither is possible, and write the reason on the
 same line or on the line above. cjapy ships no types, so the methods that the
 tool calls are described in `typings/cjapy/`. Add a method there before you use
-it. The second command checks the code paths for Windows.
+it. It runs a second time for the code paths of Windows.
 
 Do not use `Any` for a parameter or a return value in `src/`, and read JSON with
 `load_json()` or `parse_json()` from `core/json_io.py`. mypy checks nothing on a
@@ -98,14 +99,10 @@ rule only when it finds a real past bug and reports few correct lines.
 The unit suite must keep at least 95% coverage. Add tests for new behavior and
 for each bug you fix.
 
-If you add or remove tests, refresh the test counts in the README files:
-
-```bash
-uv run python scripts/update_test_counts.py
-```
-
-If you add a new test file, also add a row for it to the table in
-[tests/README.md](tests/README.md).
+If you add or remove tests, run `scripts/check_all.py --fix` to refresh the test
+counts. If you add a new test file, also add a row for it to the table in
+[tests/README.md](tests/README.md). That file also explains the rules for tests,
+e.g., a test must not use the network or write outside its temporary folder.
 
 ## Documentation
 

@@ -146,6 +146,16 @@ tests/
 ├── test_completion.py               # Shell completion flag (--completion bash/zsh/fish)
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
+├── cja_mock.py                     # make_cja_mock(): a mock client with only the methods of cjapy.CJA
+├── hermetic.py                     # Refuses network access and writes outside temporary folders
+├── os_fake.py                      # fake_os(): replaces functions of os for one module only
+├── suite_rules.py                  # Static rules for the test files, with the list of exceptions
+├── test_contract_dependencies.py   # Every imported package is declared in pyproject.toml
+├── test_contract_doc_links.py      # Links, anchors and file names in the docs and in messages exist
+├── test_contract_packaging.py      # Checks of scripts/check_dist.py: package contents and the installed tool
+├── test_contract_repository.py     # Ignored files, changelog versions, counts typed by hand, slow test files
+├── test_contract_test_suite.py     # The rules for the tests themselves, static and at run time
+├── test_contract_workflows.py      # CI workflows: local checks match CI, gates, time limits, versions
 ├── test_contract_harness.py         # Checks of the contract harness itself
 ├── test_derived_fields_coverage.py  # Derived field complexity scoring, logic summary, predicates
 ├── test_discovery_exceptions.py     # Discovery exception classification contracts
@@ -339,6 +349,12 @@ tests/
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
+| `test_contract_dependencies.py` | 0 | Every imported package is declared in pyproject.toml |
+| `test_contract_doc_links.py` | 0 | Links, anchors and file names in the docs and in messages exist |
+| `test_contract_packaging.py` | 0 | Checks of scripts/check_dist.py: package contents and the installed tool |
+| `test_contract_repository.py` | 0 | Ignored files, changelog versions, counts typed by hand, slow test files |
+| `test_contract_test_suite.py` | 0 | The rules for the tests themselves, static and at run time |
+| `test_contract_workflows.py` | 0 | CI workflows: local checks match CI, gates, time limits, versions |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
@@ -552,13 +568,14 @@ uv run pytest --cov=cja_auto_sdr --cov-report=html --cov-report=term
 - `integration`: File-level integration suites such as `test_git_integration.py`, `test_org_report_integration.py`, and `test_trending_integration.py`
 - `e2e`: End-to-end suites such as `test_e2e_integration.py` and `test_cli_color_policy_e2e.py`
 - `smoke`: Lightweight command-mode coverage in `test_cli_smoke_modes.py` and lock PID liveness probes in `test_process_liveness_smoke.py`
+- `contract`: Added to every test in a `test_contract_*.py` file, besides its primary marker. The macOS and Windows jobs run these tests
 - `slow`: Performance-oriented tests matching `*_perf.py` or `*_slow.py` filename patterns (e.g. a future `test_cache_perf.py`)
 
 ### CI Mapping
 
 - Linux unit coverage job: `pytest -m "unit and not slow" --cov=...`
 - Linux integration job: `pytest -m "integration or e2e or slow or smoke"`
-- macOS/Windows smoke job: `pytest -m smoke` plus direct CLI smoke commands
+- macOS/Windows smoke job: `pytest -m "smoke or contract"` plus direct CLI smoke commands
 - Release-gate focused PR job: targeted contract tests for version sync and CLI color policy
 
 ### CLI Tests (`test_cli.py`)
@@ -848,10 +865,40 @@ export PYTHONPATH="${PYTHONPATH}:$(pwd)"
 uv run pytest
 ```
 
+## Rules for Tests
+
+`tests/hermetic.py` checks every test while it runs:
+
+- A test cannot connect to another computer.
+- A test cannot write in the repository or in the real home folder. Each test starts in an empty working folder and with an empty home folder.
+- A test must not leave a signal handler, a thread or a child process behind. Changed environment variables and the working folder are put back after the test.
+- A warning from our own code is an error. In CI, this includes text files that are opened without an encoding.
+- A test that runs for more than 5 minutes stops the run and prints the stack of every thread.
+
+`tests/suite_rules.py` checks the source of the tests:
+
+- `sleep`: do not wait a fixed time for another thread or process. Wait for an event.
+- `clock`: do not compare measured times, except in a slow test.
+- `deadline`: a wait that protects against a hang must allow at least 10 seconds.
+- `hollow`: every test must be able to fail.
+- `mock-client`: a mock of the CJA client must come from `make_cja_mock()`.
+- `os-patch`: a fake for a low-level function of `os` must not replace it for the whole process. Use `fake_os()` from `tests/os_fake.py`.
+- `assert a or b` is not allowed in new code, because one half can be true by accident.
+
+When a rule does not fit, add the place and the reason to `EXCEPTIONS` in that file. The test fails when an exception is no longer needed.
+
+A test must not depend on the tests before it. To run the suite in another order:
+
+```bash
+uv run pytest tests/ --order-seed random
+```
+
+The first lines of the output name the seed. Pass that number instead of `random` to get the same order again.
+
 ## Best Practices
 
 1. **Isolated tests**: Each test should be independent
-2. **Mock external dependencies**: Use fixtures to mock API calls
+2. **Mock external dependencies**: Use `make_cja_mock()` from `tests/cja_mock.py` for the CJA client
 3. **Clear assertions**: Use descriptive assertion messages
 4. **Fast execution**: Keep unit tests fast (< 1 second each)
 5. **Descriptive names**: Use clear, descriptive test function names
@@ -878,20 +925,19 @@ the `tests/README.md` inventory tree or count table.
 - [x] Performance benchmarking tests (implemented in test_optimized_validation.py)
 - [x] Tests for output formats including Excel (test_output_formats.py)
 - [x] Tests for batch processing functionality (test_batch_processor.py)
-- [x] Comprehensive test coverage (10,814 tests total)
-- [x] Org-wide analysis tests (test_org_report.py) - 257 tests (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
-- [x] Org-wide analysis integration tests (test_org_report_integration.py) - 46 tests (end-to-end flows, caching, filtering, governance thresholds)
-- [x] Profile management tests (test_profiles.py) - 122 tests
-- [x] API worker auto-tuning tests (test_api_tuning.py) - 25 tests
-- [x] Circuit breaker pattern tests (test_circuit_breaker.py) - 25 tests
-- [x] Shared validation cache tests (test_shared_cache.py) - 30 tests
-- [x] Calculated metrics inventory tests (test_calculated_metrics_inventory.py) - 406 tests
-- [x] Segments inventory tests (test_segments_inventory.py) - 71 tests
-- [x] Derived fields inventory tests (test_derived_inventory.py) - 64 tests
-- [x] Inventory utilities tests (test_inventory_utils.py) - 61 tests
-- [x] Git integration tests (test_git_integration.py) - 62 tests
-- [x] Inventory diff support in snapshot comparisons (test_diff_comparison.py) - 192 tests
-- [x] Inventory summary and include-all-inventory tests (test_ux_features.py) - 148 tests
+- [x] Org-wide analysis tests (test_org_report.py) (including large org scaling, output path aliases, memory warnings, smart cache invalidation)
+- [x] Org-wide analysis integration tests (test_org_report_integration.py) (end-to-end flows, caching, filtering, governance thresholds)
+- [x] Profile management tests (test_profiles.py)
+- [x] API worker auto-tuning tests (test_api_tuning.py)
+- [x] Circuit breaker pattern tests (test_circuit_breaker.py)
+- [x] Shared validation cache tests (test_shared_cache.py)
+- [x] Calculated metrics inventory tests (test_calculated_metrics_inventory.py)
+- [x] Segments inventory tests (test_segments_inventory.py)
+- [x] Derived fields inventory tests (test_derived_inventory.py)
+- [x] Inventory utilities tests (test_inventory_utils.py)
+- [x] Git integration tests (test_git_integration.py)
+- [x] Inventory diff support in snapshot comparisons (test_diff_comparison.py)
+- [x] Inventory summary and include-all-inventory tests (test_ux_features.py)
 - [x] Parallel validation tests (test_parallel_validation.py)
 - [x] Validation caching tests (test_validation_cache.py)
 - [x] Early exit optimization tests (test_early_exit.py)
@@ -906,8 +952,8 @@ the `tests/README.md` inventory tree or count table.
 - [x] Excel formatting tests (test_excel_formatting.py)
 - [x] CJA initialization tests (test_cja_initialization.py)
 - [x] Name resolution tests (test_name_resolution.py)
-- [x] Data view diff comparison tests (test_diff_comparison.py) - 192 tests covering snapshots, comparison logic, output formats, CLI arguments, name resolution
-- [x] Edge case tests (test_edge_cases.py) - 35 tests covering custom exceptions, configuration dataclasses, OutputWriter Protocol, boundary conditions
+- [x] Data view diff comparison tests (test_diff_comparison.py): snapshots, comparison logic, output formats, CLI arguments, name resolution
+- [x] Edge case tests (test_edge_cases.py): custom exceptions, configuration dataclasses, OutputWriter Protocol, boundary conditions
 
 ## Future Enhancements
 

@@ -34,8 +34,8 @@ CJA SDR Generator — a CLI tool for generating Solution Design Reference (SDR) 
 ```
 src/cja_auto_sdr/
 ├── __init__.py              # Lazy forwarding (__version__, main → generator)
-├── __main__.py              # Fast-path entry point (~553 lines)
-├── generator.py             # Main orchestrator (~8.4K lines, monolithic workhorse)
+├── __main__.py              # Fast-path entry point
+├── generator.py             # Main orchestrator (monolithic workhorse)
 │
 ├── api/                     # API client, resilience & caching
 │   ├── client.py            # CJA API wrapper
@@ -184,13 +184,15 @@ Fast-path flags (no heavy imports): `--version`/`-V`, `--help`/`-h`, `--exit-cod
 ### Commands
 
 ```bash
+uv run python scripts/check_all.py      # Every static CI check, in parallel (--fix repairs what it can)
 uv run pytest tests/                    # Full test suite
 uv run pytest tests/ -x -q              # Quick fail-fast run
-uv run ruff check src/ tests/ scripts/ examples/           # Lint (41 active rule sets), same paths as CI
+uv run ruff check src/ tests/ scripts/ examples/           # Lint, same paths as CI
 uv run ruff format --check src/ tests/ scripts/ examples/  # Format check (drop --check to rewrite files)
 uv run python scripts/check_code_rules.py  # Project code rules CJA001 and up, see below
 uv run mypy                             # Type check of src/, zero errors, no baseline file
 uv run mypy --platform win32            # The same check for the Windows code paths
+uv run pytest tests/ --order-seed random  # Run the tests in another order; the seed is printed
 uv run pytest tests/ --collect-only -q  # Get accurate test count
 ```
 
@@ -199,7 +201,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 | Workflow | Purpose |
 |----------|---------|
 | `tests.yml` | Unit tests (95% coverage gate, `-n auto` xdist), integration/e2e/slow/Linux smoke tests, macOS/Windows smoke tests (3.14 on PRs, 3.11+3.14 on main), package build + no-extras + pip-on-3.11 install checks |
-| `lint.yml` | Ruff check + format, project code rules (`scripts/check_code_rules.py`), mypy (also with `--platform win32`), actionlint, shellcheck, lockfile check (`uv lock --check`) |
+| `lint.yml` | Ruff check + format, project code rules (`scripts/check_code_rules.py`), mypy (also with `--platform win32`), README links, actionlint and shellcheck (pinned by `scripts/lint_tools.py`), lockfile check (`uv lock --check`) |
 | `dependency-review.yml` | Blocks pull requests that introduce moderate-or-higher vulnerable dependencies |
 | `dependabot-policy.yml` | Runs `scripts/dependabot_review.py` on pull requests to review the author and the actual lockfile changes |
 | `dependabot-auto-merge.yml` | After the checks finish, runs the same review with `--apply` and merges, with no approval, the Dependabot PRs that pass the policy (see `docs/DEPENDABOT_AUTOMATION.md`) |
@@ -211,6 +213,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 
 ### Test Organization
 
+- **Rules for tests:** `tests/hermetic.py` refuses network access and writes outside temporary folders. `tests/suite_rules.py` rejects sleeps, clock comparisons, tests without an assertion and mock clients without a spec. See `tests/README.md`
 - **Markers:** `unit` (default, auto-applied), `integration`, `e2e`, `slow`, `smoke`, `run_summary_contract`
 - **Auto-classification:** `conftest.py` applies markers from `category_rules.py` to all tests automatically
 - **Parallelism:** Unit CI slice uses `pytest-xdist` (`-n auto`); no global xdist in `pytest.ini`
@@ -218,6 +221,7 @@ uv run pytest tests/ --collect-only -q  # Get accurate test count
 
 ### Test Conventions
 
+- The mock of the CJA client is `make_cja_mock()` from `tests/cja_mock.py`, which has only the methods of the real client
 - Mock pattern: `@patch('cja_auto_sdr.generator.cjapy')`, `@patch('cja_auto_sdr.generator.configure_cjapy')`
 - Output capture: `capsys` (pytest built-in) for stdout/stderr
 - File tests: `tmp_path` fixture for temporary directories
@@ -247,13 +251,14 @@ Canonical source: `src/cja_auto_sdr/core/version.py`
 All of these files must be updated (validated by `scripts/check_version_sync.py` in CI):
 
 1. `src/cja_auto_sdr/core/version.py` — `__version__` string
-2. `tests/test_ux_features.py` — `test_version_is_X_Y_Z` assertion
+2. `tests/test_ux_features.py` — `test_version_is_the_release` assertion
 3. `tests/test_output_content_validation.py` — version references in test fixtures
 4. `CLAUDE.md` — "Current version" above
 5. `docs/QUICK_REFERENCE.md` — version string in header
 6. `docs/QUICKSTART_GUIDE.md` — version string in output example
 7. `docs/CONFIGURATION.md` — startup diagnostics version example
 8. `CHANGELOG.md` — new version entry (first `## [x.y.z]` heading)
+9. `known-differences.json` — `tool_version`
 
 ### Release Process
 
@@ -309,7 +314,7 @@ When adding new CLI flags, update these docs:
 
 ### Documentation Inventory (`docs/`)
 
-25 files covering: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview, calculated metrics inventory, derived fields inventory, segments inventory, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/`.
+The guides cover: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview, calculated metrics inventory, derived fields inventory, segments inventory, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/`.
 
 ---
 
@@ -318,7 +323,10 @@ When adding new CLI flags, update these docs:
 | Script | Purpose |
 |--------|---------|
 | `mypy_api_text.py` | mypy plugin, on in `[tool.mypy]`: reports a raw API text (can be null or NaN) in an f-string |
-| `check_version_sync.py` | Validates version consistency across 8 files against canonical source |
+| `check_version_sync.py` | Validates version consistency against the canonical source, and reports a file with the version that is not in its list |
+| `check_all.py` | Runs every static CI check in parallel with the commands that CI uses. `--fix` repairs what a tool can repair |
+| `lint_tools.py` | Downloads the pinned shellcheck and actionlint, checks their SHA-256 and runs them |
+| `check_dist.py` | Compares the wheel and the source package with the files in git, and tests the installed tool from an empty folder |
 | `update_test_counts.py` | Updates/validates test counts in README files (`--check` for CI) |
 | `orchestrator.py` | Subprocess orchestration for programmatic automation |
 | `github_actions_audit.py` | Helpers for the example GitHub Actions SDR audit workflow in `examples/` |
@@ -335,7 +343,7 @@ When adding new CLI flags, update these docs:
 
 ## Ruff Configuration
 
-- **41 active rule sets** including: pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, bandit (security), pytest-style, pandas-vet, numpy, perflint, and more
+- **Active rule sets** include: pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, bandit (security), pytest-style, pandas-vet, numpy, perflint, and more
 - **Line length:** 120
 - **Key ignores:** E501 (formatter handles), S101 (assert ok), PT011/PT012 (pytest flexibility), COM812 (formatter conflict)
 - **Per-file ignores:** Extensive — see `pyproject.toml [tool.ruff.lint.per-file-ignores]`

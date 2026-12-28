@@ -44,6 +44,7 @@ from cja_auto_sdr.generator import (
     write_org_report_markdown,
 )
 from cja_auto_sdr.org.cache import OrgReportLock
+from tests.cja_mock import make_cja_mock
 
 XLSX_NS = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
@@ -93,9 +94,9 @@ def _org_lock_hold_worker(
     lock_dir: str,
     org_id: str,
     signal_file: str,
-    hold_seconds: float,
     lock_backend: str | None = None,
 ) -> None:
+    """Hold the lock until the test writes the release file, or for 60 seconds when the test is gone."""
     lock = OrgReportLock(org_id, lock_dir=Path(lock_dir), lock_backend=lock_backend)
     acquired = lock._try_acquire()
     _write_signal(signal_file, "1" if acquired else "0")
@@ -103,7 +104,9 @@ def _org_lock_hold_worker(
         return
 
     try:
-        time.sleep(hold_seconds)
+        deadline = time.monotonic() + 60
+        while _read_signal(Path(f"{signal_file}.release")) is None and time.monotonic() < deadline:
+            time.sleep(0.02)
     finally:
         lock._release()
 
@@ -247,7 +250,7 @@ class TestOrgReportLock:
             ready_file = Path(tmpdir) / "ready.txt"
             proc = multiprocessing.Process(
                 target=_org_lock_hold_worker,
-                args=(tmpdir, "test_org@AdobeOrg", str(ready_file), 1.5),
+                args=(tmpdir, "test_org@AdobeOrg", str(ready_file)),
             )
             proc.start()
 
@@ -263,7 +266,8 @@ class TestOrgReportLock:
             with contender:
                 assert contender.acquired is False
 
-            proc.join(timeout=4)
+            _write_signal(f"{ready_file}.release", "1")
+            proc.join(timeout=30)
             assert not proc.is_alive()
 
             # Once holder exits, acquisition should succeed immediately.
@@ -288,7 +292,7 @@ class TestOrgReportLock:
                 time.sleep(0.02)
 
             assert _read_signal(ready_file) == "1"
-            proc.join(timeout=5)
+            proc.join(timeout=30)
             assert not proc.is_alive()
 
             recovered = OrgReportLock("test_org@AdobeOrg", lock_dir=Path(tmpdir))
@@ -301,7 +305,7 @@ class TestOrgReportLock:
             ready_file = Path(tmpdir) / "ready_lease.txt"
             proc = multiprocessing.Process(
                 target=_org_lock_hold_worker,
-                args=(tmpdir, "test_org@AdobeOrg", str(ready_file), 1.5, "lease"),
+                args=(tmpdir, "test_org@AdobeOrg", str(ready_file), "lease"),
             )
             proc.start()
 
@@ -317,7 +321,8 @@ class TestOrgReportLock:
             with contender:
                 assert contender.acquired is False
 
-            proc.join(timeout=4)
+            _write_signal(f"{ready_file}.release", "1")
+            proc.join(timeout=30)
             assert not proc.is_alive()
 
             follow_up = OrgReportLock("test_org@AdobeOrg", lock_dir=Path(tmpdir), lock_backend="lease")
@@ -341,7 +346,7 @@ class TestOrgReportLock:
                 time.sleep(0.02)
 
             assert _read_signal(ready_file) == "1"
-            proc.join(timeout=3)
+            proc.join(timeout=30)
             assert not proc.is_alive()
 
             recovered = OrgReportLock("test_org@AdobeOrg", lock_dir=Path(tmpdir), lock_backend="lease")
@@ -390,7 +395,7 @@ class TestAnalyzerLockIntegration:
         """Test that analyzer raises ConcurrentOrgReportError on concurrent run"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_lock")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -434,7 +439,7 @@ class TestAnalyzerLockIntegration:
         """Test that analyzer passes lock_stale_threshold_seconds to OrgReportLock"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_stale_threshold")
 
         config = OrgReportConfig(skip_lock=False, lock_stale_threshold_seconds=900)
@@ -463,7 +468,7 @@ class TestAnalyzerLockIntegration:
         """Programmatic invalid thresholds must match the lock manager's effective value."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_stale_threshold_clamped")
         config = OrgReportConfig(skip_lock=False, lock_stale_threshold_seconds=0)
 
@@ -487,7 +492,7 @@ class TestAnalyzerLockIntegration:
         """Test that analyzer surfaces holder host instead of the locked org id."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_lock_owner_backend")
 
         config = OrgReportConfig(skip_lock=False)
@@ -528,7 +533,7 @@ class TestAnalyzerLockIntegration:
         """Legacy lock metadata may backfill host locally, so owner must remain authoritative."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_legacy_lock_identity")
 
         config = OrgReportConfig(skip_lock=False)
@@ -562,7 +567,7 @@ class TestAnalyzerLockIntegration:
         """Ownerless legacy metadata must not fall back to a synthesized reader host."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_legacy_lock_identity_unknown")
 
         config = OrgReportConfig(skip_lock=False)
@@ -600,7 +605,7 @@ class TestAnalyzerLockIntegration:
         """Release tombstones are stale markers, not real contention owners."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_tombstone_lock_identity")
 
         config = OrgReportConfig(skip_lock=False)
@@ -674,7 +679,7 @@ class TestAnalyzerLockIntegration:
         """Contention telemetry must not infer holder backend from the contender."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_lock_backend_unknown")
 
         config = OrgReportConfig(skip_lock=False)
@@ -707,7 +712,7 @@ class TestAnalyzerLockIntegration:
         """Corrupt holder metadata should not crash contention handling."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_lock_info_corrupt")
 
         config = OrgReportConfig(skip_lock=False)
@@ -739,7 +744,7 @@ class TestAnalyzerLockIntegration:
         """Test that skip_lock=True bypasses the lock"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = []  # Return empty list to end early
         logger = logging.getLogger("test_skip_lock")
 
@@ -758,7 +763,7 @@ class TestAnalyzerLockIntegration:
         """Analyzer must fail closed if lock ownership is lost during execution."""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_lock_lost")
         config = OrgReportConfig(skip_lock=False)
 
@@ -823,7 +828,7 @@ class TestAnalyzerLockIntegration:
             def shutdown(self, wait=True, cancel_futures=False):  # type: ignore[no-untyped-def]
                 self.shutdown_calls.append((wait, cancel_futures))
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_fetch_lock_loss_cancel")
         analyzer = OrgComponentAnalyzer(mock_cja, OrgReportConfig(quiet=True), logger)
         analyzer._assert_lock_healthy = Mock(
@@ -895,7 +900,7 @@ class TestAnalyzerLockIntegration:
             def shutdown(self, wait=True, cancel_futures=False):  # type: ignore[no-untyped-def]
                 self.shutdown_calls.append((wait, cancel_futures))
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_fetch_lock_loss_waiting")
         analyzer = OrgComponentAnalyzer(mock_cja, OrgReportConfig(quiet=True), logger)
         analyzer._assert_lock_healthy = Mock(
@@ -2083,7 +2088,7 @@ class TestIncludeNames:
         """Test _build_component_index includes names"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_logger = logging.getLogger("test")
 
         config = OrgReportConfig(include_names=True)
@@ -2120,7 +2125,7 @@ class TestIncludeNames:
         """Test index works without names"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_logger = logging.getLogger("test")
 
         config = OrgReportConfig(include_names=False)
@@ -4040,7 +4045,7 @@ class TestOrgStatsMode:
     def test_org_stats_skips_similarity(self):
         """Test that org-stats mode skips similarity computation"""
         config = OrgReportConfig(org_stats_only=True, skip_lock=True)
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         # Simulate getDataViews returning a list of data views
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "DV 1"},
@@ -4615,7 +4620,7 @@ class TestSmartCacheInvalidation:
         """Test that analyzer validates cache when validate_cache is True"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_validate_cache")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4659,7 +4664,7 @@ class TestSmartCacheInvalidation:
         """Test that analyzer does not validate cache when validate_cache is False"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_no_validate")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4694,7 +4699,7 @@ class TestSmartCacheInvalidation:
         """Test that validation passes when timestamps match"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_validate_match")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4738,7 +4743,7 @@ class TestSmartCacheInvalidation:
         """Test that missing modification timestamps are treated as stale when validating"""
         import logging
 
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         logger = logging.getLogger("test_missing_timestamp")
 
         with tempfile.TemporaryDirectory() as tmpdir:

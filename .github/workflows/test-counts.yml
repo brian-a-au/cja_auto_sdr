@@ -1,13 +1,9 @@
 name: Test Count Sync
 
+# No path filter: many tests make one case for each option, module or document, so a change
+# in src/ or docs/ alone also changes the count.
 on:
   pull_request:
-    paths:
-      - 'README.md'
-      - 'CLAUDE.md'
-      - 'tests/**'
-      - 'tests/README.md'
-      - 'scripts/update_test_counts.py'
   workflow_dispatch:
 
 concurrency:

@@ -267,7 +267,7 @@ os.umask(int(sys.argv[2]))
 path = write_excel_output({"Metrics": pd.DataFrame({"name": ["Metric"]})}, "report", sys.argv[1], logging.getLogger())
 assert stat.S_IMODE(os.stat(path).st_mode) == 0o666 & ~int(sys.argv[2])
 """
-    subprocess.run([sys.executable, "-c", code, str(tmp_path), str(mask)], check=True)
+    assert subprocess.run([sys.executable, "-c", code, str(tmp_path), str(mask)], check=False).returncode == 0
 
 
 def test_failed_workbook_is_not_completed_in_run_summary(generate, monkeypatch, tmp_path):

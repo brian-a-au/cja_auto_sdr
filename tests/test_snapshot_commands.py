@@ -32,6 +32,7 @@ from cja_auto_sdr.generator import (
 from cja_auto_sdr.generator import (
     parse_arguments as _real_parse_arguments,
 )
+from tests.cja_mock import make_cja_mock
 
 # _known_long_options() internally calls parse_arguments(return_parser=True).
 # When tests @patch parse_arguments, that internal call would return a MagicMock
@@ -100,7 +101,7 @@ class TestHandleSnapshotCommand:
     def test_successful_snapshot_creation(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Snapshot creation succeeds and writes file."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "My Data View",
@@ -138,7 +139,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_quiet_mode(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Quiet mode suppresses progress output."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.return_value = MagicMock(empty=False, to_dict=MagicMock(return_value=[]))
@@ -177,7 +178,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_with_inventory_flags(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Snapshot creation includes inventory info in banner."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.return_value = MagicMock(
@@ -260,7 +261,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_lookup_403_shows_data_view_access_hint(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Specific data-view lookup 403s should mention no-access guidance."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.side_effect = RuntimeError("HTTP 403 Forbidden")
 
@@ -282,7 +283,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_component_403_shows_generic_auth_hint(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Component-fetch 403s during snapshot build should not imply lookup failure."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.side_effect = RuntimeError("HTTP 403 Forbidden")
@@ -305,7 +306,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_with_profile(self, mock_configure, mock_cjapy, tmp_path):
         """Profile parameter is passed to configure_cjapy."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.return_value = MagicMock(empty=False, to_dict=MagicMock(return_value=[]))
@@ -327,7 +328,7 @@ class TestHandleSnapshotCommand:
     def test_snapshot_write_failure_preserves_existing_file(self, mock_configure, mock_cjapy, tmp_path, monkeypatch):
         """Atomic snapshot writes keep the prior baseline intact on write failure."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.return_value = MagicMock(empty=False, to_dict=MagicMock(return_value=[]))
@@ -799,7 +800,7 @@ class TestHandleDiffSnapshotCommand:
     def test_successful_diff_snapshot(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Diff against snapshot succeeds end-to-end."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -930,7 +931,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_with_banner(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Non-quiet mode prints comparison banner."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "DV",
@@ -962,7 +963,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_reverse_diff(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Reverse diff prints indicator and swaps source/target."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "DV",
@@ -1016,7 +1017,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_auto_snapshot(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Auto-snapshot saves current state to snapshot directory."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -1059,7 +1060,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_auto_prune(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Auto-prune with retention deletes old snapshots."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -1105,7 +1106,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_warn_threshold(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Warn threshold triggers exit code 3."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -1143,7 +1144,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_diff_output_to_file(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """--diff-output writes output to specified file."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -1181,7 +1182,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_non_console_format(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Non-console format shows success message."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "DV",
@@ -1213,7 +1214,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_inventory_included_in_banner(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Inventory flags appear in the banner."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "DV",
@@ -1295,7 +1296,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_lookup_403_shows_data_view_access_hint(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Live data-view lookup 403s should mention no-access/not-found guidance."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.side_effect = RuntimeError("HTTP 403 Forbidden")
 
@@ -1319,7 +1320,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_component_403_shows_generic_auth_hint(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Component-fetch 403s during diff-snapshot should use the generic auth hint."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test DV", "owner": "o", "description": ""}
         mock_cja.getMetrics.return_value = MagicMock(empty=False, to_dict=MagicMock(return_value=[]))
@@ -1345,7 +1346,7 @@ class TestHandleDiffSnapshotCommand:
     def test_diff_snapshot_auto_snapshot_with_date_retention(self, mock_configure, mock_cjapy, tmp_path, capsys):
         """Auto-snapshot with date-based retention (keep_since)."""
         mock_configure.return_value = (True, "config", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {
             "name": "Test DV",
@@ -1386,7 +1387,7 @@ class TestSnapshotNameResolution:
     def test_resolve_data_view_id_passthrough(self, mock_configure, mock_cjapy, mock_cache):
         """Data view IDs (starting with dv_) pass through unchanged."""
         mock_configure.return_value = (True, "config", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_cache.return_value = [{"id": "dv_12345", "name": "Test DV"}]
 
         resolved, name_map = resolve_data_view_names(
@@ -1403,7 +1404,7 @@ class TestSnapshotNameResolution:
     def test_resolve_name_to_id(self, mock_configure, mock_cjapy, mock_cache):
         """Data view name resolves to ID via API lookup."""
         mock_configure.return_value = (True, "config", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_cache.return_value = [
             {"id": "dv_found", "name": "Production Analytics"},
             {"id": "dv_other", "name": "Staging Analytics"},
@@ -1423,7 +1424,7 @@ class TestSnapshotNameResolution:
     def test_resolve_name_not_found(self, mock_configure, mock_cjapy, mock_cache):
         """Unresolvable name results in empty list."""
         mock_configure.return_value = (True, "config", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_cache.return_value = [
             {"id": "dv_1", "name": "Other DV"},
         ]
@@ -1442,7 +1443,7 @@ class TestSnapshotNameResolution:
     def test_resolve_multiple_identifiers_mixed(self, mock_configure, mock_cjapy, mock_cache):
         """Mix of IDs and names resolves correctly."""
         mock_configure.return_value = (True, "config", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_cache.return_value = [
             {"id": "dv_direct_id", "name": "Direct DV"},
             {"id": "dv_name_resolved", "name": "My DV"},

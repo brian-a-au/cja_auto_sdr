@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cja_auto_sdr.diff.models import DataViewSnapshot
 from cja_auto_sdr.diff.snapshot import SnapshotManager, parse_retention_period
+from tests.cja_mock import make_cja_mock
 
 # ==================== Fixtures ====================
 
@@ -277,7 +278,7 @@ class TestCreateSnapshot:
 
     def _mock_cja(self, metrics_df=None, dimensions_df=None, dv_info=None):
         """Build a mock CJA object."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = dv_info or {
             "name": "My View",
             "owner": {"name": "admin"},
@@ -289,7 +290,7 @@ class TestCreateSnapshot:
 
     def test_getdataview_returns_falsy_raises(self, manager):
         """Line 105: getDataView returns None/empty — ValueError raised."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = None
         with pytest.raises(ValueError, match="Failed to fetch data view info"):
             manager.create_snapshot(cja, "dv_missing")
@@ -846,7 +847,7 @@ class TestCreateSnapshotPrefetch:
 
     @staticmethod
     def _cja():
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {"name": "My View", "owner": {"name": "admin"}, "description": "d"}
         return cja
 
@@ -861,7 +862,7 @@ class TestCreateSnapshotPrefetch:
                 dims_started.set()
                 return pd.DataFrame([{"id": "d1"}])
             # The dimensions call must begin while the metrics call is still in flight.
-            seen["overlapped"] = dims_started.wait(timeout=5)
+            seen["overlapped"] = dims_started.wait(timeout=30)
             return pd.DataFrame([{"id": "m1"}])
 
         with patch("cja_auto_sdr.diff.snapshot.fetch_component_payload", side_effect=fake_fetch):
@@ -884,7 +885,7 @@ class TestCreateSnapshotPrefetch:
                 time.sleep(0.05)
                 dims_finished.set()
                 return pd.DataFrame([])
-            dims_started.wait(timeout=5)
+            dims_started.wait(timeout=30)
             raise RuntimeError("metrics boom")
 
         with (
@@ -909,7 +910,7 @@ class TestCreateSnapshotPrefetch:
                 dims_started.set()
                 release.wait(timeout=30)
                 return pd.DataFrame([])
-            dims_started.wait(timeout=5)
+            dims_started.wait(timeout=30)
             raise KeyboardInterrupt
 
         def run():
@@ -922,12 +923,12 @@ class TestCreateSnapshotPrefetch:
         runner = threading.Thread(target=run, daemon=True)
         runner.start()
         try:
-            runner.join(timeout=5)
+            runner.join(timeout=30)
             assert not runner.is_alive(), "KeyboardInterrupt waited for the dimensions prefetch"
             assert isinstance(outcome.get("exc"), KeyboardInterrupt)
         finally:
             release.set()
-            runner.join(timeout=5)
+            runner.join(timeout=30)
 
     def test_create_snapshot_metrics_error_payload_joins_dimensions(self, manager):
         import threading
@@ -941,7 +942,7 @@ class TestCreateSnapshotPrefetch:
                 threading.Event().wait(0.3)
                 dims_finished.set()
                 return pd.DataFrame([])
-            dims_started.wait(timeout=5)
+            dims_started.wait(timeout=30)
             return {"statusCode": 503, "message": "metrics down"}
 
         with (

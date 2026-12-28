@@ -21,6 +21,7 @@ import pytest
 import cja_auto_sdr.generator as generator
 from cja_auto_sdr.cli.commands import discovery as discovery_commands
 from cja_auto_sdr.generator import DiscoveryNotFoundError
+from tests.cja_mock import make_cja_mock
 
 
 def _run_fetcher(fetcher, cja, *, is_machine_readable: bool, capture_stdout: bool = False) -> tuple[str | None, str]:
@@ -72,7 +73,7 @@ def test_fetch_dataviews_empty_outputs_match_extracted_module(
     expected,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = payload
         return cja
 
@@ -102,7 +103,7 @@ def test_fetch_dataviews_non_empty_outputs_match_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataViews.return_value = pd.DataFrame(
             [
                 {"id": "dv_2", "name": "Zulu", "owner": {"name": "Bob"}},
@@ -137,7 +138,7 @@ def test_fetch_describe_dataview_machine_readable_outputs_match_extracted_module
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {
             "id": "dv_1",
             "name": "Revenue View",
@@ -173,7 +174,7 @@ def test_fetch_describe_dataview_table_wraps_description_and_handles_na_total() 
     terminal_size = os.terminal_size((48, 20))
 
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {
             "id": "dv_1",
             "name": "Wrapped View",
@@ -219,7 +220,7 @@ def test_fetch_metrics_list_outputs_match_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {"id": "dv_1", "name": "Metrics View"}
         cja.getMetrics.return_value = [
             {"id": "m_rev", "name": "Revenue", "type": "currency", "description": "Total revenue"},
@@ -293,7 +294,7 @@ def test_fetch_metrics_list_empty_outputs_match_extracted_module(
     expected,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {"id": "dv_1", "name": "Metrics View"}
         cja.getMetrics.return_value = []
         return cja
@@ -330,7 +331,7 @@ def test_fetch_metrics_list_empty_outputs_match_extracted_module(
 
 def test_fetch_calculated_metrics_list_matches_extracted_module() -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {"id": "dv_1", "name": "Calc View"}
         cja.getCalculatedMetrics.return_value = [
             {
@@ -375,7 +376,7 @@ def test_fetch_connections_with_permission_fallback_matches_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = pd.DataFrame(
             [
@@ -419,7 +420,7 @@ def test_fetch_connections_empty_outputs_match_extracted_module(
     expected,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = []
         return cja
@@ -443,7 +444,7 @@ def test_fetch_connections_accessible_outputs_match_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {
                 "id": "conn_1",
@@ -495,7 +496,7 @@ def test_fetch_datasets_empty_outputs_match_extracted_module(
     expected,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = []
         return cja
@@ -521,7 +522,7 @@ def test_fetch_datasets_without_connection_details_matches_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = []
         cja.getDataViews.return_value = pd.DataFrame(
             [
@@ -557,7 +558,7 @@ def test_fetch_datasets_with_connection_details_matches_extracted_module(
     is_machine_readable: bool,
 ) -> None:
     def cja_factory() -> MagicMock:
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getConnections.return_value = [
             {"id": "conn_1", "name": "Primary Connection", "dataSets": [{"id": "ds_1", "name": "Dataset One"}]},
             {"id": "conn_2", "name": "Secondary Connection", "dataSets": []},
@@ -621,7 +622,7 @@ def test_resolve_dataview_name_fallbacks_match_extracted_module(preferred_name: 
 
 
 def test_require_accessible_dataview_rejects_invalid_lookup_payload() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataView.return_value = None
 
     with pytest.raises(DiscoveryNotFoundError, match="Data view 'dv_missing' not found"):
@@ -657,7 +658,7 @@ def test_apply_discovery_filters_and_sort_handles_non_numeric_values_in_numeric_
 
 
 def test_fetch_dataviews_direct_helper_rejects_negative_limit() -> None:
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataViews.return_value = [{"id": "dv_1", "name": "Alpha", "owner": {"name": "Alice"}}]
 
     fetcher = generator._fetch_dataviews(output_format="json", limit=-1)

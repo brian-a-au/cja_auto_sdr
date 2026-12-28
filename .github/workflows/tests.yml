@@ -13,6 +13,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Python then reports text that is opened without an encoding, which is a different encoding on
+  # Windows. pytest.ini makes the report an error when it comes from cja_auto_sdr.
+  PYTHONWARNDEFAULTENCODING: "1"
+
 jobs:
   release-gate-change-detect:
     if: github.event_name == 'pull_request'
@@ -98,11 +103,22 @@ jobs:
           if [ "$PYTHON_VERSION" = "3.14" ]; then
             cov_args=(--cov=cja_auto_sdr --cov-report=term --cov-fail-under=95)
           fi
+          # One version runs the tests in a random order, with a config.json, a .env and a logs
+          # folder of somebody else in the checkout. A test that needs an earlier test, or that
+          # reads the working folder of the developer, fails here. The header of the log prints
+          # the --order-seed option that repeats the order.
+          order_args=()
+          if [ "$PYTHON_VERSION" = "3.13" ]; then
+            order_args=(--order-seed random)
+            printf '{"org_id": "decoy", "client_id": "decoy", "secret": "decoy", "scopes": "decoy"}' > config.json
+            printf 'ORG_ID=decoy\nCLIENT_ID=decoy\nSECRET=decoy\nLOG_FORMAT=json\nMAX_WORKERS=1\n' > .env
+            mkdir -p logs
+          fi
           # -q overrides pytest.ini's -v: per-test lines from 9K+ tests bloat
           # the log without helping triage (failures still print in full).
           uv run --locked pytest tests/ -q --tb=short \
             -m "unit and not slow" -n auto \
-            "${cov_args[@]}" \
+            "${cov_args[@]}" "${order_args[@]}" \
             --durations=25 | tee /tmp/test-unit.log
           {
             echo "### test-unit slowest tests"
@@ -127,7 +143,7 @@ jobs:
           # `--collect-only --no-cov` pass (no test execution; <1s wall time).
           # The summary line `N tests collected in X.XXs` only appears with
           # --collect-only.
-          TESTS=$(uv run --locked pytest --collect-only --no-cov 2>&1 | grep -oE '[0-9]+ tests collected' | head -1 | awk '{print $1}')
+          TESTS=$(uv run --locked pytest --collect-only --no-cov 2>&1 | awk 'match($0, /[0-9]+ tests collected/) { split(substr($0, RSTART), words, " "); count = words[1] } END { print count }')
           if [ -z "$COV" ] || [ -z "$TESTS" ]; then
             echo "::warning::Could not parse coverage (got '$COV') or test count (got '$TESTS') — emitting placeholder summary"
             {
@@ -218,7 +234,8 @@ jobs:
           uv run --locked python -m cja_auto_sdr --exit-codes
           uv run --locked python -m cja_auto_sdr --help
       - name: Smoke test - parser and contract tests
-        run: uv run --locked pytest tests/ -q --tb=short -m smoke
+        # "contract" is every tests/test_contract_*.py file (tests/category_rules.py).
+        run: uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
 
   smoke-test-macos:
     # GitHub sometimes has no macOS arm64 runner free. After about 15 minutes
@@ -249,7 +266,7 @@ jobs:
             uv run --locked python -m cja_auto_sdr --version
             uv run --locked python -m cja_auto_sdr --exit-codes
             uv run --locked python -m cja_auto_sdr --help
-            uv run --locked pytest tests/ -q --tb=short -m smoke
+            uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
             echo "::endgroup::"
           done
 
@@ -282,7 +299,7 @@ jobs:
             uv run --locked python -m cja_auto_sdr --version
             uv run --locked python -m cja_auto_sdr --exit-codes
             uv run --locked python -m cja_auto_sdr --help
-            uv run --locked pytest tests/ -q --tb=short -m smoke
+            uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
             echo "::endgroup::"
           done
 
@@ -317,6 +334,8 @@ jobs:
             exit 1
           fi
           echo "path=${wheels[0]}" >> "$GITHUB_OUTPUT"
+      - name: Compare the contents of the packages with the tracked files
+        run: uv run --no-project python scripts/check_dist.py contents dist/*.whl dist/*.tar.gz
       - name: Install wheel into isolated venv (no extras, no dev deps)
         env:
           WHEEL: ${{ steps.wheel.outputs.path }}
@@ -335,6 +354,10 @@ jobs:
           /tmp/no-extras-venv/bin/python -m cja_auto_sdr --version
           /tmp/no-extras-venv/bin/python -m cja_auto_sdr --exit-codes > /dev/null
           /tmp/no-extras-venv/bin/python -c "import cja_auto_sdr; import cja_auto_sdr.output.writers.notion as _n; print('module loads:', _n.__name__)"
+      - name: Run the installed tool from an empty folder
+        # Every module is imported, and the credentials come from a .env file, a config.json
+        # file and a profile. --version and --help above use the fast path and import little.
+        run: uv run --no-project python scripts/check_dist.py smoke /tmp/no-extras-venv/bin/python
       - name: Install wheel with pip into a stdlib venv on Python 3.11
         shell: bash
         env:
@@ -366,6 +389,7 @@ jobs:
             echo "::error::Full parser usage error did not exit 2 with the module program name" >&2
             exit 1
           fi
+          uv run --no-project python scripts/check_dist.py smoke /tmp/pip-venv/bin/python
           /tmp/pip-venv/bin/python -c "import numpy, pandas; print('numpy', numpy.__version__, 'pandas', pandas.__version__)"
 
   ci-gate:
