@@ -126,9 +126,11 @@ def check_unlisted_copies(canonical: str) -> list[str]:
 
     Such a file is correct today, and the next release forgets it.
     """
+    # 1.2.3 and v1.2.3, and 1_2_3 as in the name of a function
+    pattern = "(v|.*_)?" + re.escape(canonical).replace(r"\.", "[._]")
     try:
         found = subprocess.run(
-            ["git", "grep", "--untracked", "-lIwF", "-e", canonical],
+            ["git", "grep", "--untracked", "-lIwE", "-e", pattern],
             cwd=ROOT,
             capture_output=True,
             text=True,

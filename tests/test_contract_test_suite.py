@@ -221,3 +221,8 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
     assert order(output) != in_file
     assert sorted(order(output)) == sorted(in_file)
     assert order(run("--order-seed", "7")[1]) == order(output)
+
+    # The workers of pytest-xdist stop with an error when their orders differ.
+    code, output = run("--order-seed", "random", "-n", "2")
+    assert code == 1, output
+    assert "11 passed" in output

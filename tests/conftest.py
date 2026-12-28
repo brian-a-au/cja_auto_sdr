@@ -40,10 +40,10 @@ def pytest_addoption(parser):
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
-    # The controller picks the number, and pytest-xdist hands the option to its workers,
-    # which must all collect the same order.
+    # The workers of pytest-xdist must all collect the same order. They read the option from the command
+    # line again, so the main process hands them its number in the environment.
     if config.getoption("--order-seed") == "random":
-        config.option.order_seed = str(random.randrange(1_000_000))
+        config.option.order_seed = os.environ.setdefault("PYTEST_ORDER_SEED", str(random.randrange(1_000_000)))
     hermetic.install()
     if config.option.basetemp:
         hermetic.allow_folder(config.option.basetemp)
