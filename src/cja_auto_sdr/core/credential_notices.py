@@ -22,10 +22,13 @@ import os
 import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.constants import CREDENTIAL_FIELDS, ENV_VAR_MAPPING, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = [
     "CONFIG_CHECK_SCHEMA",
@@ -372,7 +375,7 @@ def make_private_dirs(path: Path) -> None:
 # ==================== FILE KEYS ====================
 
 
-def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: logging.Logger) -> None:
+def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: AnyLogger) -> None:
     """Report the keys of a credential file that the tool does not read.
 
     A key the tool does not know gives one debug line that names the key. A
@@ -424,6 +427,9 @@ def notion_setting(name: str) -> str | None:
     return os.environ.get(name) or read_dotenv_settings([name]).get(name)
 
 
+_DOTENV_READ_EXCEPTIONS: tuple[type[Exception], ...] = (ImportError, *RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS)
+
+
 def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
     """Return the values that ``.env`` in the working folder gives for *names*. Never raises.
 
@@ -442,7 +448,7 @@ def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
         from dotenv import dotenv_values
 
         written = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
-    except (ImportError, *RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS) as e:
+    except _DOTENV_READ_EXCEPTIONS as e:
         logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, e)
         return {}
     blocked = {*ENV_VAR_MAPPING.values(), "CJA_PROFILE"}

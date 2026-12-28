@@ -53,6 +53,8 @@ from cja_auto_sdr.org.snapshot_utils import sorted_snapshot_strings
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.core.logging import AnyLogger
+
 from cja_auto_sdr.org.cache import OrgReportCache, OrgReportLock
 
 # The only component fields the org report reads besides the default ``id`` and
@@ -136,7 +138,7 @@ class OrgComponentAnalyzer:
         self,
         cja: cjapy.CJA,
         config: OrgReportConfig,
-        logger: logging.Logger,
+        logger: AnyLogger,
         org_id: str = "unknown",
         cache: OrgReportCache | None = None,
     ):
@@ -637,16 +639,16 @@ class OrgComponentAnalyzer:
             raise ValueError("--sample must be at least 1")
 
         try:
-            all_data_views = list_data_views(self.cja, self.logger)
+            listing = list_data_views(self.cja, self.logger)
         except Exception as e:  # Intentional: API boundary, return empty result to preserve command resilience.
             self.logger.error("Failed to list data views: %s", e)
             return [], False, 0
 
-        if all_data_views is None:
+        if listing is None:
             return [], False, 0
 
         all_data_views = _normalize_dataview_listing_payload_or_raise(
-            all_data_views,
+            listing,
             operation="getDataViews (org-report)",
         )
         if not all_data_views:
@@ -752,7 +754,7 @@ class OrgComponentAnalyzer:
             List of DataViewSummary objects
         """
         summaries = []
-        to_fetch = []
+        to_fetch: list[dict[str, Any]] = []
         cache_hits = 0
         cache_stale = 0
 
@@ -914,7 +916,7 @@ class OrgComponentAnalyzer:
             ),
         )
 
-    def _get_thread_client(self):
+    def _get_thread_client(self) -> cjapy.CJA:
         if not self.config.cja_per_thread:
             return self.cja
 
@@ -954,7 +956,7 @@ class OrgComponentAnalyzer:
         return owner, owner_id, created, modified, description
 
     def _fetch_component_summary(
-        self, cja: Any, component: str, dv_id: str
+        self, cja: cjapy.CJA, component: str, dv_id: str
     ) -> tuple[set[str], dict[str, str] | None, int, int]:
         """Fetch one component kind ("metrics" or "dimensions") for a data view.
 
@@ -1053,13 +1055,14 @@ class OrgComponentAnalyzer:
                         and metadata_assessment.kind is PayloadKind.ERROR
                         and metadata_assessment.reason in TOLERATED_LEGACY_LOOKUP_REASONS
                     )
-                    if metadata_assessment.is_valid or tolerated_legacy_metadata:
+                    dv_details = metadata_assessment.payload or raw_dv_details
+                    if isinstance(dv_details, dict) and (metadata_assessment.is_valid or tolerated_legacy_metadata):
                         metadata_lookup_failed = False
-                        dv_details = metadata_assessment.payload or raw_dv_details
                         owner, owner_id = extract_owner(dv_details.get("owner"))
                         created = dv_details.get("created") or dv_details.get("createdDate")
                         modified = dv_details.get("modified") or dv_details.get("modifiedDate")
-                        description = dv_details.get("description", "")
+                        raw_description = dv_details.get("description", "")
+                        description = None if raw_description is None else str(raw_description)
                         has_description = bool(description and description.strip())
                     else:
                         self.logger.warning(
@@ -1812,7 +1815,7 @@ class OrgComponentAnalyzer:
                 "reason": "no_components" if isolated_pct is None else None,
             }
             checks.append(check)
-            if check["status"] == "fail":
+            if isolated_pct is not None and check["status"] == "fail":
                 violations.append(
                     {
                         "type": "isolated_threshold_exceeded",
@@ -1840,7 +1843,7 @@ class OrgComponentAnalyzer:
         Returns:
             Dict with naming audit results
         """
-        audit = {
+        audit: dict[str, Any] = {
             "total_components": len(component_index),
             "case_styles": {"snake_case": 0, "camelCase": 0, "PascalCase": 0, "other": 0},
             "prefix_groups": {},
@@ -2015,7 +2018,7 @@ class OrgComponentAnalyzer:
         if not self.cache:
             return data_views, [], 0, 0
 
-        to_fetch = []
+        to_fetch: list[dict[str, Any]] = []
         valid_summaries = []
         valid_count = 0
         stale_count = 0

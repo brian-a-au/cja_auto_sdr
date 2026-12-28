@@ -22,9 +22,9 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Iterator
+from collections.abc import Hashable, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -36,6 +36,9 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
@@ -294,7 +297,7 @@ class DerivedFieldInventoryBuilder:
         inventory = builder.build(metrics_df, dimensions_df, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
@@ -352,7 +355,7 @@ class DerivedFieldInventoryBuilder:
 
     def _process_row(
         self,
-        row: dict[str, Any] | pd.Series,
+        row: Mapping[Hashable, Any] | pd.Series,
         component_type: str,
         stats: BatchProcessingStats | None = None,
     ) -> DerivedFieldSummary | None:
@@ -1155,7 +1158,7 @@ class DerivedFieldInventoryBuilder:
             return match_field
 
         # Helper to get value - handles multiple CJA formats
-        def get_value():
+        def get_value() -> Any:
             # Try arg2 structure first (nested object with val)
             arg2 = pred.get("arg2", {})
             if isinstance(arg2, dict) and "val" in arg2:

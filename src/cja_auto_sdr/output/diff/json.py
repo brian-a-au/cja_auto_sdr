@@ -7,10 +7,9 @@ Extracted from generator.py. Provides:
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.advisory_builders import build_diff_advisories
 from cja_auto_sdr.core.colors import _format_error_msg
@@ -21,6 +20,9 @@ from cja_auto_sdr.diff.models import (
     DiffResult,
     InventoryItemDiff,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 def _serialize_component_diff(d: ComponentDiff) -> dict:
@@ -163,7 +165,7 @@ def write_diff_json_output(
     diff_result: DiffResult,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     changes_only: bool = False,
 ) -> str:
     """

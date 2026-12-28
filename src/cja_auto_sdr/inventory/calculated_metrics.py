@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -38,6 +39,11 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
@@ -416,12 +422,12 @@ class CalculatedMetricsInventoryBuilder:
         inventory = builder.build(cja, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
         self,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_id: str,
         data_view_name: str = "",
     ) -> CalculatedMetricsInventory:
@@ -444,9 +450,7 @@ class CalculatedMetricsInventoryBuilder:
         try:
             # Get calculated metrics filtered by data view ID
             calc_metrics_df = make_api_call_with_retry(
-                cja.getCalculatedMetrics,
-                dataIds=data_view_id,
-                full=True,
+                partial(cja.getCalculatedMetrics, dataIds=data_view_id, full=True),
                 logger=self.logger,
                 operation_name="getCalculatedMetrics",
             )
@@ -1206,10 +1210,10 @@ class CalculatedMetricsInventoryBuilder:
         func = condition.get("func", "")
 
         # Helper to get left/right operands - handles both col1/col2 and left/right formats
-        def get_left():
+        def get_left() -> str:
             return self._get_reference_name(condition.get("col1", condition.get("left", {})))
 
-        def get_right():
+        def get_right() -> str:
             return self._get_reference_name(condition.get("col2", condition.get("right", {})))
 
         if func == "gt":
@@ -1254,8 +1258,8 @@ class CalculatedMetricsInventoryBuilder:
             return normalized_id[:12] + "..."
         return normalized_id
 
-    def _get_reference_name(self, node: dict[str, Any]) -> str:
-        """Extract a human-readable name from a formula node."""
+    def _get_reference_name(self, node: object) -> str:
+        """Extract a human-readable name from a formula node. Gives "" when *node* is not a dict."""
         if not isinstance(node, dict):
             return ""
 

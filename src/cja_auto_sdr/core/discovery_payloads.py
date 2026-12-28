@@ -396,7 +396,7 @@ def _normalize_dataview_lookup_payload(raw_payload: Any) -> tuple[dict[str, Any]
         first_record = records[0]
         if not isinstance(first_record, Mapping):
             return None, raw_type, "non_mapping_dataframe_row"
-        return dict(first_record), raw_type, "dataframe_first_record"
+        return {str(key): value for key, value in first_record.items()}, raw_type, "dataframe_first_record"
 
     if isinstance(raw_payload, Mapping):
         return dict(raw_payload), raw_type, "mapping_payload"

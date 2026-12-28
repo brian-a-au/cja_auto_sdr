@@ -10,10 +10,12 @@ import logging
 import os
 import re
 import sys
+from collections.abc import MutableMapping
 from datetime import UTC, datetime
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any, TextIO, TypeAlias
 
 from cja_auto_sdr.core.constants import LOG_FILE_BACKUP_COUNT, LOG_FILE_MAX_BYTES
 from cja_auto_sdr.core.error_policies import RECOVERABLE_BEST_EFFORT_EXCEPTIONS
@@ -430,12 +432,17 @@ def _atexit_shutdown_registered() -> bool:
     return _atexit_registered
 
 
-class ContextLoggerAdapter(logging.LoggerAdapter):
+# A plain logger, or one that with_log_context() gave run fields. A function that takes a
+# logger from its caller accepts both, so annotate its parameter with this name.
+AnyLogger: TypeAlias = "logging.Logger | logging.LoggerAdapter[Any]"
+
+
+class ContextLoggerAdapter(logging.LoggerAdapter[logging.Logger]):
     """LoggerAdapter that merges contextual fields into record extras."""
 
-    def process(self, msg: str, kwargs: dict) -> tuple[str, dict]:
+    def process(self, msg: str, kwargs: MutableMapping[str, Any]) -> tuple[str, MutableMapping[str, Any]]:
         extra = kwargs.get("extra")
-        merged_extra = dict(self.extra)
+        merged_extra = dict(self.extra or {})
         if isinstance(extra, dict):
             merged_extra.update(extra)
         kwargs["extra"] = merged_extra
@@ -508,10 +515,7 @@ def _unwrap_logger(logger: logging.Logger | logging.LoggerAdapter | None) -> log
     return None
 
 
-def with_log_context(
-    logger: logging.Logger | logging.LoggerAdapter | object,
-    **context: object,
-) -> logging.Logger | logging.LoggerAdapter | object:
+def with_log_context(logger: AnyLogger, **context: object) -> AnyLogger:
     """Return a logger enriched with persistent contextual fields."""
     if not isinstance(logger, (logging.Logger, logging.LoggerAdapter)):
         # Preserve test doubles/mocks that may not satisfy logging interfaces.
@@ -599,7 +603,7 @@ def setup_logging(
     batch_mode: bool = False,
     log_level: str | None = None,
     log_format: str = "text",
-    stream: object | None = None,
+    stream: TextIO | None = None,
 ) -> logging.Logger:
     """Setup logging to both file and console.
 
@@ -622,9 +626,9 @@ def setup_logging(
         _atexit_registered = True
 
     # Create logs directory if it doesn't exist
-    log_dir = Path("logs")
+    log_dir: Path | None = Path("logs")
     try:
-        log_dir.mkdir(exist_ok=True)
+        Path("logs").mkdir(exist_ok=True)
     except PermissionError:
         print("Warning: Cannot create logs directory (permission denied). Logging to console only.", file=sys.stderr)
         log_dir = None
@@ -635,6 +639,7 @@ def setup_logging(
     # Create log filename with timestamp
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
 
+    log_file: Path | None = None
     if log_dir is not None:
         if batch_mode:
             log_file = log_dir / f"SDR_Batch_Generation_{timestamp}.log"
@@ -642,8 +647,6 @@ def setup_logging(
             # An ID with a "/" or another special character must not change the path.
             safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(data_view_id))
             log_file = log_dir / f"SDR_Generation_{safe_id}_{timestamp}.log"
-    else:
-        log_file = None
 
     # Determine log level with priority: parameter > env var > default
     if log_level is None:
@@ -666,7 +669,7 @@ def setup_logging(
     # Configure logging handlers (route console logs to the given stream, or
     # stdout by default; stderr is used when the primary stdout stream must stay
     # clean for machine-readable output such as --output stdout)
-    handlers = [logging.StreamHandler(stream if stream is not None else sys.stdout)]
+    handlers: list[logging.Handler] = [logging.StreamHandler(stream if stream is not None else sys.stdout)]
     if log_file is not None:
         # Use RotatingFileHandler to prevent unbounded log growth. The file is always UTF-8,
         # because the locale encoding (e.g. on Windows) cannot hold every character we log.
@@ -691,7 +694,7 @@ def setup_logging(
 
     # Select formatter based on log_format
     if log_format.lower() == "json":
-        formatter = JSONFormatter()
+        formatter: logging.Formatter = JSONFormatter()
     else:
         formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
 

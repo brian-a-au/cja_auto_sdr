@@ -17,9 +17,12 @@ from __future__ import annotations
 import logging
 import math
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __version__ = "1.0.0"
 
@@ -104,7 +107,7 @@ def _is_missing_cell(value: Any) -> bool:
 def normalize_api_response(
     response: Any,
     response_type: str = "items",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> list[dict[str, Any]] | None:
     """Normalize CJA API responses (DataFrame or list) to list of dicts.
 
@@ -128,7 +131,7 @@ def normalize_api_response(
             return None
         # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
         return [
-            {key: value for key, value in record.items() if not _is_missing_cell(value)}
+            {str(key): value for key, value in record.items() if not _is_missing_cell(value)}
             for record in response.to_dict("records")
         ]
 
@@ -175,15 +178,15 @@ def extract_short_name(full_id: Any, separator: str = "/") -> str:
         # The value is turned into text below.
         pass
 
-    full_id = str(full_id).strip()
-    if not full_id:
+    text = str(full_id).strip()
+    if not text:
         return ""
-    if separator in full_id:
-        return full_id.split(separator)[-1]
+    if separator in text:
+        return text.split(separator)[-1]
     # Also handle dot notation (XDM paths)
-    if "." in full_id:
-        return full_id.split(".")[-1]
-    return full_id
+    if "." in text:
+        return text.split(".")[-1]
+    return text
 
 
 # ==================== NORMALIZATION HELPERS ====================
@@ -281,7 +284,7 @@ class BatchProcessingStats:
     providing visibility into data quality issues.
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.processed = 0
         self.skipped = 0
         self.errors: list[str] = []
@@ -347,7 +350,7 @@ def validate_required_id(
     item_data: dict[str, Any],
     id_field: str = "id",
     name_field: str = "name",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> str | None:
     """Validate that an item has a required ID field.
 

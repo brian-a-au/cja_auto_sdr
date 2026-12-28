@@ -11,6 +11,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks.backends import (
@@ -25,6 +26,9 @@ from cja_auto_sdr.core.locks.backends import (
 )
 from cja_auto_sdr.core.logging import emit_diagnostic
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 DEFAULT_LOCK_BACKEND_ENV = "CJA_LOCK_BACKEND"
 
 
@@ -38,7 +42,7 @@ def _utcnow_iso() -> str:
 
 
 def _emit_lock_backend_fallback(
-    logger: logging.Logger | None,
+    logger: AnyLogger | None,
     *,
     from_backend: str,
     to_backend: str,
@@ -59,7 +63,7 @@ def _emit_lock_backend_fallback(
 def create_lock_backend(
     backend_name: str | None = None,
     *,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> LockBackend:
     """Create lock backend from explicit value or environment override."""
     log = logger or logging.getLogger(__name__)
@@ -104,7 +108,7 @@ class LockManager:
         owner: str,
         stale_threshold_seconds: int = 3600,
         backend_name: str | None = None,
-        logger: logging.Logger | None = None,
+        logger: AnyLogger | None = None,
     ):
         self.lock_path = lock_path
         self.owner = owner

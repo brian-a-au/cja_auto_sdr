@@ -76,7 +76,7 @@ _COUNT_SECTIONS = ("Metrics", "Dimensions", "Segments", "Calculated Metrics", "D
 
 def _schema_property_type(entry: dict) -> str:
     """Return the Notion property type for a DATABASE_SCHEMA entry (its single key)."""
-    return next(iter(entry))
+    return str(next(iter(entry)))
 
 
 def describe_database_schema() -> str:
@@ -312,7 +312,7 @@ def build_catalog_row_properties(
 def ensure_database(
     client: Any,
     *,
-    parent_page_id: str,
+    parent_page_id: str | None,
     database_id: str | None,
     create_if_missing: bool,
 ) -> tuple[str, str]:
@@ -347,6 +347,9 @@ def ensure_database(
             "passed. Re-run with --notion-create-database to bootstrap a new "
             "SDR Registry database under NOTION_PARENT_PAGE_ID.",
         )
+
+    if parent_page_id is None:
+        raise ValueError("NOTION_PARENT_PAGE_ID is not set. A new SDR Registry database is created under that page.")
 
     # Title resolves from NOTION_DATABASE_TITLE (which the --notion-database-title
     # flag populates), then from .env in the working folder, and falls back to the default.

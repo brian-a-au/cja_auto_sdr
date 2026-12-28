@@ -28,13 +28,13 @@ class ComponentDiff:
     """Represents a diff for a single component (metric or dimension)."""
 
     id: str
-    name: str
+    name: str | None  # Adobe can return null as the name
     change_type: ChangeType
     source_data: dict | None = None  # Full data from source
     target_data: dict | None = None  # Full data from target
     changed_fields: dict[str, tuple[Any, Any]] | None = None  # field -> (source_value, target_value)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -53,7 +53,7 @@ class MetadataDiff:
     target_description: str = ""
     changed_fields: dict[str, tuple[str, str]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -291,14 +291,14 @@ class InventoryItemDiff:
     """Represents a diff for a single inventory item (calculated metric or segment)."""
 
     id: str
-    name: str
+    name: str | None  # Adobe can return null as the name
     change_type: ChangeType
     inventory_type: str  # 'calculated_metric' or 'segment'
     source_data: dict | None = None
     target_data: dict | None = None
     changed_fields: dict[str, tuple[Any, Any]] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.changed_fields is None:
             self.changed_fields = {}
 
@@ -357,7 +357,7 @@ class DiffResult:
     segments_diffs: list[InventoryItemDiff] | None = None
     coverage: DiffCoverage | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.generated_at:
             self.generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         if not self.tool_version:
@@ -379,14 +379,15 @@ class DataViewSnapshot:
     data_view_name: str = ""
     owner: str = ""
     description: str = ""
-    metrics: list[dict] = None  # Full metric data from API
-    dimensions: list[dict] = None  # Full dimension data from API
-    metadata: dict = None  # Tool version, counts, etc.
+    # None is accepted for these three and replaced in __post_init__, so a reader never sees None.
+    metrics: list[dict] = None  # type: ignore[assignment]  # Full metric data from API
+    dimensions: list[dict] = None  # type: ignore[assignment]  # Full dimension data from API
+    metadata: dict = None  # type: ignore[assignment]  # Tool version, counts, etc.
     # Inventory data (optional, v2.0+)
     calculated_metrics_inventory: list[dict] | None = None
     segments_inventory: list[dict] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.created_at:
             self.created_at = datetime.now(UTC).isoformat()
         if self.metrics is None:
@@ -429,7 +430,12 @@ class DataViewSnapshot:
 
     def to_dict(self) -> dict:
         """Convert snapshot to dictionary for JSON serialization."""
-        result = {
+        metadata: dict[str, Any] = {
+            "tool_version": self.metadata.get("tool_version", __version__),
+            "metrics_count": len(self.metrics),
+            "dimensions_count": len(self.dimensions),
+        }
+        result: dict[str, Any] = {
             "snapshot_version": self.snapshot_version,
             "created_at": self.created_at,
             "data_view_id": self.data_view_id,
@@ -438,18 +444,14 @@ class DataViewSnapshot:
             "description": self.description,
             "metrics": self.metrics,
             "dimensions": self.dimensions,
-            "metadata": {
-                "tool_version": self.metadata.get("tool_version", __version__),
-                "metrics_count": len(self.metrics),
-                "dimensions_count": len(self.dimensions),
-            },
+            "metadata": metadata,
         }
         if self.calculated_metrics_inventory is not None:
             result["calculated_metrics_inventory"] = self.calculated_metrics_inventory
-            result["metadata"]["calculated_metrics_count"] = len(self.calculated_metrics_inventory)
+            metadata["calculated_metrics_count"] = len(self.calculated_metrics_inventory)
         if self.segments_inventory is not None:
             result["segments_inventory"] = self.segments_inventory
-            result["metadata"]["segments_count"] = len(self.segments_inventory)
+            metadata["segments_count"] = len(self.segments_inventory)
         return result
 
     @staticmethod
