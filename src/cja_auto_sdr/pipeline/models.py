@@ -77,13 +77,6 @@ class ProcessingResult:
         )
 
     @property
-    def component_counts_text(self) -> str:
-        """Return the counts for people, with N/A for a type that could not be read."""
-        metrics = "N/A" if "metrics" in self.unread_components else self.metrics_count
-        dimensions = "N/A" if "dimensions" in self.unread_components else self.dimensions_count
-        return f"Metrics: {metrics}, Dimensions: {dimensions}"
-
-    @property
     def file_size_formatted(self) -> str:
         """Return human-readable file size (for example, ``1.5 MB``)."""
         return generator.format_file_size(self.file_size_bytes)

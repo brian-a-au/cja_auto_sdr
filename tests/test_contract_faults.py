@@ -23,6 +23,7 @@ import pytest
 from tests.contract_harness import (
     CREDENTIALS,
     DV_ID,
+    DV_ID_2,
     MODES,
     CliResult,
     FakeOrg,
@@ -37,6 +38,7 @@ from tests.contract_oracles import (
     error_report_problems,
     hidden_failure_problems,
     json_document,
+    json_errors,
     settle,
     stream_problems,
     traceback_problems,
@@ -46,6 +48,14 @@ from tests.contract_oracles import (
 IN_PROCESS = [mode for mode in MODES if not mode.subprocess_only]
 ONLINE = [mode for mode in IN_PROCESS if mode.network]
 JSON_STDOUT = ("--format", "json", "--output", "-")
+
+NAMES = {DV_ID: "Contract One", DV_ID_2: "Contract Two"}
+
+
+def by_name(argv: tuple[str, ...]) -> tuple[str, ...]:
+    """The same command line with data view names. The lookup of a name is code of its own, with its own logs."""
+    return tuple(NAMES.get(argument, argument) for argument in argv)
+
 
 # ---------------------------------------------------------------------------
 # 1. Streams
@@ -111,7 +121,7 @@ def test_streams_hold_only_what_the_caller_asked_for(mode, tmp_path):
     problems = {}
     for number, (name, options) in enumerate(VARIANTS.items()):
         workspace = Workspace.create(tmp_path / str(number))
-        result = run_cli((*mode.argv, *options), workspace, allow_network=mode.network)
+        result = run_cli((*by_name(mode.argv), *options), workspace, allow_network=mode.network)
         problems[name] = [*traceback_problems(result), *stream_problems(result)]
         problems[name] += error_report_problems(result, json_expected=False)
     settle(mode.name, problems, ACCEPTED_STREAMS, STREAM_RULE)
@@ -156,6 +166,7 @@ API_RULE = (
     "status for a part that is missing."
 )
 
+ACCEPTED_UNKNOWN: tuple[Accepted, ...] = ()
 _NOT_NAMED = "nothing says that a part is missing"
 ACCEPTED_API = (
     *(
@@ -196,14 +207,21 @@ def endpoints(result: CliResult) -> list[str]:
 
 
 def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace: Workspace) -> dict[str, list[str]]:
-    healthy = run_cli((*mode.argv, *options), workspace, org=org)
+    argv = (*mode.argv, *options)
+    if options:
+        # The run with JSON output also covers the lookup by name, and the inventories where the mode takes them.
+        argv = (*by_name(mode.argv), *options)
+        with_inventory = (*argv, "--include-segments", "--include-calculated")
+        if run_cli(with_inventory, workspace, org=org).exit_code != 1:
+            argv = with_inventory
+    healthy = run_cli(argv, workspace, org=org)
     streams_json = bool(options) and json_document(healthy.stdout) is not None
     problems = {}
     for path in endpoints(healthy):
         for number, (fault, answer) in enumerate(API_FAULTS.items()):
             if number % 2 == bool(options) and fault not in ("HTTP 500", "ConnectionError"):
                 continue  # Each fault runs with one of the two outputs, the two common ones with both.
-            result = run_cli((*mode.argv, *options), workspace, org=org.fail(re.escape(path) + "$", **answer))
+            result = run_cli(argv, workspace, org=org.fail(re.escape(path) + "$", **answer))
             found = [*traceback_problems(result), *hidden_failure_problems(result, healthy)]
             found += error_report_problems(result, json_expected=streams_json)
             found += zero_problems(result, healthy, endpoint_kind(path))
@@ -227,6 +245,30 @@ def test_api_failure_is_reported(mode, output, tmp_path):
     problems = _api_problems(mode, healthy_org(), options, Workspace.create(tmp_path))
     accepted = [entry for entry in ACCEPTED_API if entry.case.endswith("json") == bool(options)]
     settle(mode.name, problems, accepted, API_RULE)
+
+
+@pytest.mark.parametrize(
+    "mode", [mode for mode in ONLINE if DV_ID in mode.argv], ids=[mode.name for mode in ONLINE if DV_ID in mode.argv]
+)
+def test_unknown_data_view_is_named_and_fails(mode, tmp_path):
+    """An unknown name or ID fails the run, also next to a data view that exists."""
+    problems = {}
+    healthy = run_cli((*mode.argv, *JSON_STDOUT), Workspace.create(tmp_path / "healthy"))
+    streams_json = json_document(healthy.stdout) is not None  # Some modes print text for people in every format.
+    for unknown in ("No Such View", "dv_no_such_view"):
+        argv = tuple(unknown if argument == DV_ID else argument for argument in mode.argv)
+        for options in ((), JSON_STDOUT):
+            result = run_cli((*argv, *options), Workspace.create(tmp_path / f"{unknown} {len(options)}"))
+            found = [
+                *traceback_problems(result),
+                *error_report_problems(result, json_expected=bool(options) and streams_json),
+            ]
+            if result.exit_code != 1:
+                found.append(f"the data view does not exist, but the run exits {result.exit_code}")
+            if unknown not in result.stdout + result.stderr:
+                found.append("no message names the data view")
+            problems[f"{unknown}{' json' if options else ''}"] = found
+    settle(mode.name, problems, ACCEPTED_UNKNOWN, API_RULE)
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +386,9 @@ def _file_problems(result: CliResult, target: Path, fault: str, *, folder: bool)
     found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
     if result.exit_code != 1:
         found.append(f"the file could not be written, but the run exits {result.exit_code}")
+    wrong = {entry["error_type"] for entry in json_errors(result)} & {"connectivity_error", "not_found"}
+    if wrong:
+        found.append(f"the file could not be written, but error_type is {wrong}")
     if TARGET_PARENT not in result.stderr + result.stdout:
         found.append("no message names the path")
     kept = {"parent is a file": target.parent, "disk is full": target}.get(fault)
@@ -366,23 +411,58 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
         argv = [TARGET if argument in ("new_snapshot.json", "git_snapshots") else argument for argument in mode.argv]
         argv += options
         workspace = Workspace.create(tmp_path / f"{number}")
+        workspace.expand(argv)  # This makes the input files.
+        inputs = set(workspace.root.rglob("*"))
         healthy = run_cli(argv, workspace)
+        deletes = bool(inputs - set(workspace.root.rglob("*")))
         made = [path for path in healthy.written if path.startswith(TARGET)]
         if not made:
             continue
         folder = (workspace.root / TARGET).is_dir()
         # Some formats add their own suffix to the name, so the real path comes from the healthy run.
         target = workspace.root / (TARGET if folder else made[0])
+        relative_target = target.relative_to(workspace.root)
         if healthy.exit_code == 1:
             problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
         for fault in FILE_FAULTS:
+            if deletes:
+                workspace = Workspace.create(tmp_path / f"{number} {fault}")
+                workspace.expand(argv)
+                target = workspace.root / relative_target
+                number_of_inputs = len(list(workspace.root.rglob("*")))
             shutil.rmtree(workspace.root / TARGET_PARENT, ignore_errors=True)
             (workspace.root / TARGET_PARENT).unlink(missing_ok=True)
             _prepare_fault(fault, target, folder=folder)
             result = run_cli(argv, workspace, patches=[FullDisk] if fault == "disk is full" else [])
             (workspace.root / TARGET_PARENT).chmod(0o700)
-            problems[f"{name} / {fault}"] = _file_problems(result, target, fault, folder=folder)
+            found = _file_problems(result, target, fault, folder=folder)
+            shutil.rmtree(workspace.root / TARGET_PARENT, ignore_errors=True)
+            if deletes and fault != "disk is full" and len(list(workspace.root.rglob("*"))) < number_of_inputs:
+                found.append("the run deleted files, although it could know before that it cannot report them")
+            problems[f"{name} / {fault}"] = found
     settle(mode.name, problems, ACCEPTED_FILES, FILE_RULE)
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs file permissions that bind")
+@pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
+def test_log_or_state_folder_that_cannot_be_written_stops_nothing(mode, tmp_path):
+    """The logs, the cache and the locks are not what the user asked for. The run goes on with a warning, or says why not."""
+    problems = {}
+    for name in ("logs", ".cja_auto_sdr"):
+        for fault in ("is a file", "is read-only"):
+            workspace = Workspace.create(tmp_path / f"{name} {fault}")
+            workspace.expand(mode.argv)
+            folder = (workspace.home if name.startswith(".") else workspace.root) / name
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.write_text("") if fault == "is a file" else folder.mkdir()
+            folder.chmod(0o500)
+            result = run_cli(mode.argv, workspace)
+            folder.chmod(0o700)
+            found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+            if name == "logs" and result.exit_code == 1 and run_cli(mode.argv, workspace).exit_code != 1:
+                found.append("the log file could not be written, and the run stops")
+            problems[f"{name} {fault}"] = found
+    settle(mode.name, problems, (), FILE_RULE)
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +472,8 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
 BAD_FILE = "bad_input.json"
 READ_OPTIONS: dict[str, tuple[tuple[str, ...], Callable[[Workspace], str]]] = {
     "--config-file": ((DV_ID, "--config-file", BAD_FILE), lambda _: json.dumps(CREDENTIALS)),
+    "--validate-config": (("--validate-config", "--config-file", BAD_FILE), lambda _: json.dumps(CREDENTIALS)),
+    "--dry-run": ((DV_ID, "--dry-run", "--config-file", BAD_FILE), lambda _: json.dumps(CREDENTIALS)),
     "--quality-policy": (
         (DV_ID, "--quality-policy", BAD_FILE),
         lambda _: json.dumps({"fail_on_quality": "CRITICAL", "quality_report": "json", "max_issues": 5}),
@@ -467,6 +549,40 @@ def test_damaged_input_file_is_one_clear_error(option, tmp_path):
                 found.append("no message names the file")
         problems[name] = found
     settle(option, problems, ACCEPTED_INPUTS, INPUT_RULE)
+
+
+FOLDER_MODES = [mode for mode in IN_PROCESS if any(argument.endswith("_dir}") for argument in mode.argv)]
+
+
+@pytest.mark.parametrize("mode", FOLDER_MODES, ids=mode_ids(FOLDER_MODES))
+def test_damaged_file_next_to_good_ones_stops_nothing(mode, tmp_path):
+    """A folder of snapshots can hold a cut file or a file of another tool. The good files stay usable."""
+    workspace = Workspace.create(tmp_path / "healthy")
+    healthy = run_cli(mode.argv, workspace)
+    good = workspace.make_snapshot().read_text(encoding="utf-8")
+    document = json.loads(good)
+    contents = NO_JSON_OBJECT | {"cut": good[: len(good) // 2].encode()}
+    contents |= {
+        f"key {key} is {json.dumps(value)}": json.dumps(document | {key: value}).encode()
+        for key in document
+        for value in (None, 5, [], [5], "x")
+    }
+    del contents["missing"]
+    problems = {}
+    for number, (name, content) in enumerate(contents.items()):
+        workspace = Workspace.create(tmp_path / str(number))
+        folder = workspace.root / "inputs" / "snapshots"
+        shutil.copytree(tmp_path / "healthy" / "work" / "inputs", workspace.root / "inputs")
+        if mode.name.startswith("prune"):
+            shutil.rmtree(workspace.root / "inputs")
+            workspace.expand(mode.argv)
+        (folder / "contract_one_dv_contract_one_20260204_100000.json").write_bytes(content)
+        result = run_cli(mode.argv, workspace)
+        found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+        if result.exit_code == 1 != healthy.exit_code:
+            found.append("one damaged file stops the run")
+        problems[name] = found
+    settle(mode.name, problems, (), INPUT_RULE)
 
 
 def test_every_path_option_is_in_a_fault_test():

@@ -42,15 +42,20 @@ LONG_MODES = [MODES_BY_NAME[name] for name in ("batch", "org_report", "watch")]
 
 
 def _start(argv, workspace, org, env=None) -> subprocess.Popen:
-    return subprocess.Popen(
-        [sys.executable, "-u", "-m", "cja_auto_sdr", *workspace.expand(argv)],
-        cwd=workspace.root,
-        env=subprocess_environment(workspace, org, env),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
+    # A background job starts with SIGINT ignored, and a child process inherits that. A handler is not inherited.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-u", "-m", "cja_auto_sdr", *workspace.expand(argv)],
+            cwd=workspace.root,
+            env=subprocess_environment(workspace, org, env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def _finish(process: subprocess.Popen, argv) -> CliResult:
@@ -65,7 +70,11 @@ def _finish(process: subprocess.Popen, argv) -> CliResult:
     return CliResult(tuple(argv), process.returncode, out.decode("utf-8"), err.decode("utf-8"), {})
 
 
-@pytest.mark.parametrize("options", [(), ("--quiet",), ("--format", "json", "--log-format", "json")], ids=" ".join)
+@pytest.mark.parametrize(
+    "options",
+    [(), ("--quiet",), ("--format", "json", "--log-format", "json"), ("--run-summary-json", "-", "--show-timings")],
+    ids=" ".join,
+)
 def test_batch_with_real_workers_keeps_the_streams_clean(options, tmp_path):
     """Worker processes have their own logging and progress code, which a run in one process cannot test."""
     argv = (*MODES_BY_NAME["batch"].argv, "--workers", "2", *options)
@@ -127,13 +136,23 @@ def test_reader_that_closes_the_pipe_early_causes_no_traceback(mode, tmp_path):
     assert "Exception ignored" not in result.stderr, result.describe()
 
 
-@pytest.mark.parametrize("option", ["--interactive", "--profile-add"])
-def test_question_without_a_terminal_is_an_error(option, tmp_path):
+@pytest.mark.parametrize(
+    "argv", [("--interactive",), ("--profile-add", "new"), ("--profile-add", "contract")], ids=" ".join
+)
+def test_question_without_a_terminal_is_an_error(argv, tmp_path):
     """A question on a closed stdin must not wait, and must not end in a traceback."""
-    argv = (option,) if option == "--interactive" else (option, "new")
     result = run_cli_subprocess(argv, Workspace.create(tmp_path), timeout=TIME_LIMIT)
     assert result.exit_code in (0, 1, 130), result.describe()  # 0: the interactive mode was cancelled.
     assert not traceback_problems(result), result.describe()
+
+
+def test_watch_reports_a_failed_sign_in(tmp_path):
+    org = healthy_org().fail("/ims/token/v3$", **{"raise": "ConnectionError"})
+    result = run_cli_subprocess(MODES_BY_NAME["watch"].argv, Workspace.create(tmp_path), org=org)
+    assert result.exit_code == 1, result.describe()
+    problems = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+    assert not problems, f"{problems}\n{result.describe()}"
+    assert not result.stdout, "stdout is only for events"
 
 
 def test_watch_writes_one_json_event_per_line(tmp_path):

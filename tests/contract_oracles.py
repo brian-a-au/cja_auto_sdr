@@ -174,6 +174,8 @@ def error_report_problems(result: CliResult, *, json_expected: bool) -> list[str
         problems.append("exit 1, but neither stdout nor stderr has an error message")
     if claim := SUCCESS_CLAIM.search(console):
         problems.append(f"exit 1, but the output claims success: {claim[0].strip()!r}")
+    if doubled := re.search(r"(\b\w[^:\n]{7,}: )\1", console):
+        problems.append(f"the error message repeats its prefix: {doubled[0]!r}")
     if json_expected and wants_json_errors(parsed(result.argv)):
         if not json_errors(result):
             problems.append('exit 1 with machine output, but stderr has no line {"error": ..., "error_type": ...}')

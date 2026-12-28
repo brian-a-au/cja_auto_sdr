@@ -37,6 +37,7 @@ def _generator_module() -> ModuleType:
 
 if TYPE_CHECKING:
     from cja_auto_sdr import generator
+    from cja_auto_sdr.pipeline.models import ProcessingResult
 else:
     generator = LazyModule(__name__, "_generator_module")
 
@@ -670,6 +671,13 @@ def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> 
     return "unavailable" if statuses.get(inv_type) == "failed" else count
 
 
+def _component_counts_text(result: ProcessingResult) -> str:
+    """Return the counts for people, with N/A for a type that could not be read."""
+    metrics = "N/A" if "metrics" in result.unread_components else result.metrics_count
+    dimensions = "N/A" if "dimensions" in result.unread_components else result.dimensions_count
+    return f"Metrics: {metrics}, Dimensions: {dimensions}"
+
+
 def _print_single_mode_inventory_summary(
     result: Any,
     *,
@@ -932,7 +940,7 @@ def _run_single_mode(
             _summary(
                 generator.ConsoleColors.success(f"SUCCESS: Quality validation completed for {result.data_view_name}")
             )
-            _summary(f"  {result.component_counts_text}")
+            _summary(f"  {_component_counts_text(result)}")
             _summary(f"  Data Quality Issues: {result.dq_issues_count}")
         else:
             _summary(generator.ConsoleColors.success(f"SUCCESS: SDR generated for {result.data_view_name}"))
@@ -943,7 +951,7 @@ def _run_single_mode(
             else:
                 _summary(f"  Output: {result.output_file}")
             _summary(f"  Size: {result.file_size_formatted}")
-            _summary(f"  {result.component_counts_text}")
+            _summary(f"  {_component_counts_text(result)}")
             if result.dq_issues_count > 0:
                 _summary(generator.ConsoleColors.warning(f"  Data Quality Issues: {result.dq_issues_count}"))
 

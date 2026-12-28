@@ -5412,9 +5412,20 @@ def resolve_data_view_names(
 
 
 def _preflight_output_file(output_file: str | None, is_stdout: bool) -> None:
-    """Exit with an error if ``output_file`` is an existing directory (call before destructive work)."""
-    if not is_stdout and output_file and os.path.isdir(output_file):
+    """Exit with an error if ``output_file`` cannot be written (call before destructive work)."""
+    if is_stdout or not output_file:
+        return
+    if os.path.isdir(output_file):
         _exit_error(f"Cannot write output to '{output_file}': path is a directory", "output_error")
+    if not os.path.exists(output_file):
+        accessible, _, reason, folder = _check_output_dir_access(Path(output_file).parent)
+        if not accessible:
+            problem = {
+                "not_directory": "the parent path is not a directory",
+                "parent_not_directory": f"{folder} is not a directory",
+                "parent_not_writable": f"{folder} is not writable",
+            }.get(reason, "the folder is not writable")
+            _exit_error(f"Cannot write output to '{output_file}': {problem}", "output_error")
 
 
 def _warn_output_ignored(output_file: str | None, *, scope: str, hint: str) -> None:
