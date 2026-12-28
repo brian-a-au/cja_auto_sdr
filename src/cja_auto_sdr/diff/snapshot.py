@@ -162,7 +162,7 @@ class SnapshotManager:
         # Store the name exactly as returned so snapshots from earlier releases compare equal;
         # writers blank a null name for display.
         dv_name = dv_info.get("name", "Unknown")
-        dv_owner = dv_info.get("owner", {})
+        dv_owner = dv_info.get("owner") or {}  # A null owner is no owner, not the text "None".
         owner_name = dv_owner.get("name", "") if isinstance(dv_owner, dict) else str(dv_owner)
         dv_description = dv_info.get("description", "")
 

@@ -702,7 +702,7 @@ class ParallelAPIFetcher:
                 )
 
             validated_payload = assessment.payload or {}
-            self.logger.info("Successfully fetched data view info: %s", validated_payload.get("name", "Unknown"))
+            self.logger.info("Successfully fetched data view info: %s", validated_payload.get("name") or "Unknown")
             self._record_fetch_status("dataview", "success")
             return validated_payload
 

@@ -34,6 +34,7 @@ from cja_auto_sdr.core.json_io import write_json_atomic_compatible, write_text_a
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.csv_staging import csv_member_name, publish_csv_bundle
 from cja_auto_sdr.output.excel_staging import staged_excel_writer
+from cja_auto_sdr.output.markdown_escape import escape_markdown_inline
 from cja_auto_sdr.output.sdr.coverage import SdrCoverage, coverage_section_labels
 
 __all__ = [
@@ -1180,17 +1181,12 @@ def escape_markdown(text: Any) -> str:
     except (TypeError, ValueError):
         # pd.isna returns an array for list-like input; truth-testing it raises.
         pass
-    text = str(text)
-    # Escape backslashes first so a literal backslash before a pipe cannot
-    # swallow the pipe escape, then escape pipes that would break tables
-    text = text.replace("\\", "\\\\")
-    text = text.replace("|", "\\|")
-    # Escape backticks
-    text = text.replace("`", "\\`")
-    # Replace newlines with spaces in table cells
-    text = text.replace("\n", " ")
-    text = text.replace("\r", " ")
-    return text.strip()
+    return _escape_markdown_cell(str(text))
+
+
+def _escape_markdown_cell(text: str) -> str:
+    """Escape *text* for a table cell. Newlines become spaces, because a table row is one line."""
+    return escape_markdown_inline(text).replace("\n", " ").replace("\r", " ").strip()
 
 
 def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str | None = None) -> str:
@@ -1220,19 +1216,8 @@ def df_to_markdown_table(df: pd.DataFrame, sheet_name: str, empty_message: str |
     df_obj = df.astype(object)
     df_esc = df_obj.where(df_obj.notna(), "").astype(str)
 
-    # Plain-Python escaping over each column's list: faster than six per-column
-    # pandas `.str` passes, with identical results.
-    def _esc(text: str) -> str:
-        return (
-            text.replace("\\", "\\\\")
-            .replace("|", "\\|")
-            .replace("`", "\\`")
-            .replace("\n", " ")
-            .replace("\r", " ")
-            .strip()
-        )
-
-    escaped_cols = [[_esc(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])]
+    # Plain-Python escaping over each column's list: faster than per-column pandas `.str` passes.
+    escaped_cols = [[_escape_markdown_cell(cell) for cell in df_esc.iloc[:, i].tolist()] for i in range(df_esc.shape[1])]
     data_rows = ["| " + " | ".join(row) + " |" for row in zip(*escaped_cols, strict=True)]
 
     return "\n".join([header_row, separator_row, *data_rows])

@@ -22,6 +22,7 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _esc
+from cja_auto_sdr.output.markdown_escape import markdown_code
 
 
 def _format_markdown_side_by_side(diff: ComponentDiff, source_label: str, target_label: str) -> list[str]:
@@ -41,7 +42,7 @@ def _format_markdown_side_by_side(diff: ComponentDiff, source_label: str, target
         return lines
 
     # Component header
-    lines.append(f"\n**`{diff.id}`** - {_display_name(diff.name)}\n")
+    lines.append(f"\n**{markdown_code(diff.id)}** - {_esc(_display_name(diff.name))}\n")
 
     # Side-by-side table
     lines.append(f"| Field | {_esc(source_label)} | {_esc(target_label)} |")
@@ -61,7 +62,7 @@ def _format_markdown_side_by_side(diff: ComponentDiff, source_label: str, target
         old_str = "*(empty)*" if old_formatted == "(empty)" else _esc(old_formatted)
         new_str = "*(empty)*" if new_formatted == "(empty)" else _esc(new_formatted)
 
-        lines.append(f"| `{_esc(field_name)}` | {old_str} | {new_str} |")
+        lines.append(f"| {markdown_code(field_name)} | {old_str} | {new_str} |")
 
     lines.append("")
     return lines
@@ -101,8 +102,8 @@ def write_diff_markdown_output(
 
         # Metadata
         md_parts.append("## Comparison Details\n")
-        md_parts.append(f"**{diff_result.source_label}:** {_display_name(meta.source_name)} (`{meta.source_id}`)")
-        md_parts.append(f"**{diff_result.target_label}:** {_display_name(meta.target_name)} (`{meta.target_id}`)")
+        md_parts.append(f"**{_esc(diff_result.source_label)}:** {_esc(_display_name(meta.source_name))} (`{meta.source_id}`)")
+        md_parts.append(f"**{_esc(diff_result.target_label)}:** {_esc(_display_name(meta.target_name))} (`{meta.target_id}`)")
         md_parts.append(f"**Generated:** {diff_result.generated_at}")
         md_parts.append(f"**Tool Version:** {diff_result.tool_version}\n")
 
@@ -157,7 +158,7 @@ def write_diff_markdown_output(
                     symbol = _get_change_emoji(diff.change_type)
                     detail = _get_change_detail(diff, truncate=False)
                     md_parts.append(
-                        f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                        f"| {symbol} | {markdown_code(diff.id)} | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
                     )
 
                 # Add side-by-side detail for modified items
@@ -184,7 +185,7 @@ def write_diff_markdown_output(
                     symbol = _get_change_emoji(diff.change_type)
                     detail = _get_change_detail(diff, truncate=False)
                     md_parts.append(
-                        f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                        f"| {symbol} | {markdown_code(diff.id)} | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
                     )
 
                 # Add side-by-side detail for modified items
@@ -216,7 +217,7 @@ def write_diff_markdown_output(
                         symbol = _get_change_emoji(diff.change_type)
                         detail = _get_inventory_change_detail(diff, truncate=False)
                         md_parts.append(
-                            f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                            f"| {symbol} | {markdown_code(diff.id)} | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
                         )
                 else:
                     md_parts.append("*No changes*")
@@ -233,7 +234,7 @@ def write_diff_markdown_output(
                         symbol = _get_change_emoji(diff.change_type)
                         detail = _get_inventory_change_detail(diff, truncate=False)
                         md_parts.append(
-                            f"| {symbol} | `{_esc(diff.id)}` | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
+                            f"| {symbol} | {markdown_code(diff.id)} | {_esc(_display_name(diff.name))} | {_esc(detail)} |"
                         )
                 else:
                     md_parts.append("*No changes*")

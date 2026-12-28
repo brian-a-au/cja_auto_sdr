@@ -20,7 +20,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry
+from cja_auto_sdr.output.writers.notion import _call_with_rate_limit_retry, _rich_text
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -143,7 +143,7 @@ def repair_database_schema(client: Any, *, database_id: str, dry_run: bool = Fal
 
 
 def _rt(content: str) -> list[dict]:
-    return [{"type": "text", "text": {"content": str(content)[:2000]}}]
+    return _rich_text(content)
 
 
 def _title(content: str) -> list[dict]:
@@ -356,7 +356,7 @@ def ensure_database(
     created = _call_with_rate_limit_retry(
         client.databases.create,
         parent={"type": "page_id", "page_id": parent_page_id},
-        title=[{"type": "text", "text": {"content": title_text}}],
+        title=_rt(title_text),
         initial_data_source={"properties": DATABASE_SCHEMA},
     )
     data_sources = created.get("data_sources") or []
