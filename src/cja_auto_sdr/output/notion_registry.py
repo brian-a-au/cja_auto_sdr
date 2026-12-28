@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from cja_auto_sdr.core.json_io import parse_json, write_json_atomic_compatible
+from cja_auto_sdr.core.json_io import parse_json, write_json_atomic, write_json_atomic_compatible
 
 REGISTRY_FILENAME = ".notion_pages.json"
 _LOCK_SUFFIX = ".lock"
@@ -103,6 +104,11 @@ def _exclusive_registry_lock(registry_path: Path) -> Iterator[None]:
         fd.close()
 
 
+def _text_or_none(value: object) -> str | None:
+    """Return an ID that is text. Any other value is damage, and Notion would reject it."""
+    return value if isinstance(value, str) and value else None
+
+
 def _coerce_entry(raw: object) -> RegistryEntry:
     """Read v1 string entries OR dict entries; always return a current RegistryEntry."""
     if isinstance(raw, str):
@@ -110,12 +116,12 @@ def _coerce_entry(raw: object) -> RegistryEntry:
     if isinstance(raw, dict):
         orphans = raw.get("orphaned_page_ids")
         entry: RegistryEntry = {
-            "page_id": raw.get("page_id"),
-            "database_row_id": raw.get("database_row_id"),
-            "orphaned_page_ids": [str(p) for p in orphans] if isinstance(orphans, list) else [],
+            "page_id": _text_or_none(raw.get("page_id")),
+            "database_row_id": _text_or_none(raw.get("database_row_id")),
+            "orphaned_page_ids": [p for p in orphans if isinstance(p, str)] if isinstance(orphans, list) else [],
         }
-        if raw.get("data_source_id"):
-            entry["data_source_id"] = raw["data_source_id"]
+        if data_source_id := _text_or_none(raw.get("data_source_id")):
+            entry["data_source_id"] = data_source_id
         return entry
     return _default_entry()
 
@@ -179,6 +185,12 @@ def _move_damaged_registry_aside(path: Path) -> Path:
 
 
 def save_registry(path: Path, registry: dict[str, RegistryEntry]) -> None:
+    """Write the registry. A run that stops here leaves the old or the new file, and no cut one."""
+    target = Path(os.path.realpath(path))
+    if os.path.isfile(target):
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+        write_json_atomic(target, registry, indent=2, ensure_ascii=False, file_mode=mode, trailing_newline=False)
+        return
     write_json_atomic_compatible(
         path,
         registry,

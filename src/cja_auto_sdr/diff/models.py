@@ -433,8 +433,10 @@ class DataViewSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         """Convert snapshot to dictionary for JSON serialization."""
+        # A loaded file can hold any value here, and the comparison accepts such a file.
+        stored: object = self.metadata
         metadata: dict[str, Any] = {
-            "tool_version": self.metadata.get("tool_version", __version__),
+            "tool_version": stored.get("tool_version", __version__) if isinstance(stored, Mapping) else __version__,
             "metrics_count": len(self.metrics),
             "dimensions_count": len(self.dimensions),
         }

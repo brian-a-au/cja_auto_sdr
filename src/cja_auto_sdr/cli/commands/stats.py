@@ -13,8 +13,10 @@ import cjapy
 
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
 from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.discovery_exceptions import payload_error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.logging import redact_text
 
 __all__ = [
     "_build_inspection_name_resolution_logger",
@@ -360,7 +362,7 @@ def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
         "metrics": 0,
         "dimensions": 0,
         "total_components": 0,
-        "description": f"Error: {error!s}",
+        "description": f"Error: {redact_text(str(error))}",
     }
 
 
@@ -387,7 +389,8 @@ def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:
         require_expected_id=False,
     )
     if dv_info is None:
-        raise ValueError(f"Data view validation failed for '{data_view_id}' ({lookup_failure_reason})")
+        detail = payload_error_text(raw_dv_info)
+        raise ValueError(f"Data view validation failed for '{data_view_id}' ({lookup_failure_reason}): {detail}")
 
     metrics_count = _require_numeric_component_count_for_stats(
         cja,
@@ -562,7 +565,18 @@ def show_stats(
             print()
             print("=" * generator.BANNER_WIDTH)
 
-        # Every row is printed above; a failed row still makes the run exit 1.
+        # Every row is printed above; a failed row still makes the run exit 1. The table and the
+        # CSV rows have no room for the reason, so it goes to stderr.
+        failed_rows = [row for row in stats_data if row["id"] in failed_ids]
+        for row in failed_rows:
+            reason = str(row["description"]).removeprefix("Error: ")
+            generator._emit_discovery_error(
+                f"Could not read data view '{row['id']}': {reason}",
+                is_machine_readable=is_machine_readable,
+                error_type="not_found" if "not found" in reason.casefold() else "connectivity_error",
+                additional_fields={"data_view_id": row["id"]},
+                human_to_stderr=True,
+            )
         return not failed_ids
     except FileNotFoundError:
         generator._emit_discovery_error(

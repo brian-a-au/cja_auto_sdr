@@ -20,9 +20,11 @@ only for output of worker processes, for hash seeds and for signals.
 
 from __future__ import annotations
 
+import builtins
 import copy
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -46,6 +48,7 @@ CREDENTIALS = {
     "secret": "p8e-contract-test-value",
     "scopes": "openid,AdobeID,read_organizations,additional_info.projectedProductContext",
 }
+ACCESS_TOKEN = "contract-token-4f1e9c"
 DV_ID = "dv_contract_one"
 DV_ID_2 = "dv_contract_two"
 ORG_FILE_VARIABLE = "CJA_CONTRACT_ORG_FILE"
@@ -67,7 +70,9 @@ class FakeOrg:
     segments: list[dict[str, Any]] = field(default_factory=list)
     connections: list[dict[str, Any]] = field(default_factory=list)
     failures: dict[str, dict[str, Any]] = field(default_factory=dict)
-    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}`` or ``{"raise": "ConnectionError"}``."""
+    """Regular expression of a URL path -> ``{"status": 500, "body": {...}}``, ``{"raise": "ConnectionError"}`` or ``{"delay": 5}``."""
+    not_in_listing: list[str] = field(default_factory=list)
+    """Fields that the list of data views leaves out. A request for one data view still returns them."""
 
     def clone(self) -> FakeOrg:
         return copy.deepcopy(self)
@@ -343,6 +348,19 @@ def empty_org() -> FakeOrg:
 # ---------------------------------------------------------------------------
 
 
+def exception_type(name: str) -> type[BaseException]:
+    """The exception class for a name in ``FakeOrg.failures``: one of ``requests``, else a built-in one.
+
+    A client does not raise only ``requests`` errors. The real ``cjapy`` raises ``KeyError``
+    or ``TypeError`` for an answer that it did not expect.
+    """
+    return getattr(requests.exceptions, name, None) or getattr(builtins, name)
+
+
+DELAY_MARKER_VARIABLE = "CJA_CONTRACT_DELAY_MARKER"
+"""A file with this path is made when a slow request starts, so that a test can wait for it."""
+
+
 class UnroutedRequestError(AssertionError):
     """The CLI asked for a URL that the fake API does not know."""
 
@@ -353,6 +371,10 @@ class FakeAdobe:
     def __init__(self, org: FakeOrg):
         self.org = org
         self.requests: list[tuple[str, str]] = []
+        self.sign_ins: list[dict[str, str]] = []
+        """The credential of each token request, as Adobe gets it."""
+        self.org_ids: set[str] = set()
+        """The organization IDs in the headers of the API calls."""
         self._lock = threading.Lock()
 
     def _page(self, rows: list[dict[str, Any]], params: dict[str, Any]) -> dict[str, Any]:
@@ -373,7 +395,7 @@ class FakeAdobe:
     def _route(self, path: str, params: dict[str, Any]) -> tuple[int, Any]:
         org = self.org
         if path.endswith("/ims/token/v3"):
-            return 200, {"access_token": "contract-token", "expires_in": 86399, "token_type": "bearer"}
+            return 200, {"access_token": ACCESS_TOKEN, "expires_in": 86399, "token_type": "bearer"}
         if match := re.search(r"/data/dataviews/([^/]+)/(metrics|dimensions)$", path):
             dv_id, kind = match.groups()
             table = getattr(org, kind)
@@ -391,7 +413,7 @@ class FakeAdobe:
                     return 200, copy.deepcopy(row)
             return 404, {"statusCode": 404, "errorCode": "not_found", "message": "Connection not found"}
         for suffix, rows in (
-            ("/data/dataviews", org.data_views),
+            ("/data/dataviews", [{k: v for k, v in r.items() if k not in org.not_in_listing} for r in org.data_views]),
             ("/data/connections", org.connections),
             ("/calculatedmetrics", org.calculated_metrics),
             ("/segments", org.segments),
@@ -408,10 +430,27 @@ class FakeAdobe:
             self.requests.append((method.upper(), path))
         for pattern, answer in self.org.failures.items():
             if re.search(pattern, path):
+                if "delay" in answer:
+                    if marker := os.environ.get(DELAY_MARKER_VARIABLE):
+                        Path(marker).touch()
+                    threading.Event().wait(answer["delay"])
+                    break
                 if error := answer.get("raise"):
-                    raise getattr(requests.exceptions, error)(f"contract test: {error}")
+                    raise exception_type(error)(answer.get("text", f"contract test: {error}"))
                 return self._response(url, int(answer["status"]), answer.get("body"))
         return self._response(url, *self._route(path, params or {}))
+
+    def credentials(self) -> list[dict[str, str]]:
+        """Each different credential of this run. The organization ID is there once an API call was made."""
+        names = {"client_id": "client_id", "client_secret": "secret", "scope": "scopes"}
+        found: list[dict[str, str]] = []
+        for request in self.sign_ins:
+            used = {name: request[field] for field, name in names.items() if field in request}
+            if len(self.org_ids) == 1:
+                used["org_id"] = next(iter(self.org_ids))
+            if used not in found:
+                found.append(used)
+        return found
 
     @staticmethod
     def _response(url: str, status: int, body: Any) -> requests.Response:
@@ -429,6 +468,11 @@ class FakeAdobe:
         fake = self
 
         def _request(_session: requests.Session, method: str, url: str, **kwargs: Any) -> requests.Response:
+            if isinstance(data := kwargs.get("data"), dict) and "client_secret" in data:
+                fake.sign_ins.append(dict(data))
+            for headers in (_session.headers, kwargs.get("headers") or {}):
+                if org_id := headers.get("x-gw-ims-org-id"):
+                    fake.org_ids.add(str(org_id))
             return fake.request(method, url, kwargs.get("params"))
 
         with patch.object(requests.Session, "request", _request):
@@ -520,7 +564,7 @@ MODES: tuple[Mode, ...] = (
     Mode("notion_repair_database", "notion_repair_database", ("--notion-repair-database",)),
     Mode("notion_prune_orphans", "notion_prune_orphans", ("--notion-prune-orphans",)),
     Mode("push_to_notion", "push_to_notion", ("--push-to-notion", "{sdr_json}")),
-    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "60s"), subprocess_only=True),
+    Mode("watch", "watch", ("--watch", DV_ID, "--interval", "1h"), subprocess_only=True),
 )
 
 MODES_BY_NAME = {mode.name: mode for mode in MODES}
@@ -546,6 +590,8 @@ class CliResult:
     written: dict[str, Path]
     """Files that are new or changed, as relative path -> absolute path."""
     requests: list[tuple[str, str]] = field(default_factory=list)
+    credentials: list[dict[str, str]] = field(default_factory=list)
+    """Each different credential that reached Adobe, with the field names of ``CREDENTIALS``."""
     escaped: BaseException | None = None
     """An exception that left ``main()``. A user sees it as a traceback."""
 
@@ -678,16 +724,20 @@ def run_cli(
 
     # The first expansion can run the CLI itself, so it comes before the state is saved.
     arguments = tuple(workspace.expand(argv))
+    generator._data_view_cache.clear()  # A new process starts with an empty cache.
     before = _snapshot_tree(workspace.root)
     fake = FakeAdobe(org if org is not None else healthy_org())
     out, err = io.StringIO(), io.StringIO()
     code, escaped = 0, None
     old_cwd = Path.cwd()
 
-    def _token(_fields: Any) -> tuple[int, Any]:
+    def _token(fields: Any) -> tuple[int, Any]:
+        fake.sign_ins.append(dict(fields))
         response = fake.request("POST", sign_in.IMS_SIGN_IN_URL)
         return response.status_code, response.json()
 
+    loggers = [item for item in logging.root.manager.loggerDict.values() if isinstance(item, logging.Logger)]
+    handlers = {logger: list(logger.handlers) for logger in loggers}
     os.chdir(workspace.root)
     extra = [factory() for factory in patches]
     try:
@@ -695,6 +745,7 @@ def run_cli(
             patch.dict(os.environ, _environment(workspace, env), clear=True),
             patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
             patch.object(sys, "stdin", io.StringIO("")),
+            patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
             patch.object(sign_in, "post_token_request", _token),
             fake.installed(),
@@ -716,9 +767,14 @@ def run_cli(
                     item.stop()
     finally:
         os.chdir(old_cwd)
+        # A handler that this run added holds its streams, and the next run must not write there.
+        for logger in logging.root.manager.loggerDict.values():
+            if isinstance(logger, logging.Logger):
+                logger.handlers[:] = handlers.get(logger, [])
     after = _snapshot_tree(workspace.root)
     written = {name: workspace.root / name for name, state in after.items() if before.get(name) != state}
-    result = CliResult(arguments, code, out.getvalue(), err.getvalue(), written, fake.requests, escaped)
+    used = fake.credentials()
+    result = CliResult(arguments, code, out.getvalue(), err.getvalue(), written, fake.requests, used, escaped)
     if not allow_network and fake.requests:
         raise AssertionError(f"This mode is marked as offline but called Adobe: {fake.requests}\n{result.describe()}")
     return result

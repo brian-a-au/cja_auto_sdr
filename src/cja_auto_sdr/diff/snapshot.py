@@ -330,6 +330,8 @@ class SnapshotManager:
                     self._parse_snapshot_created_at(data.get("created_at"))
                 except ValueError:  # noqa: S112 - other JSON files in the folder are not snapshots
                     continue
+                if not isinstance(data.get("data_view_id"), (str, type(None))):
+                    continue  # Callers sort and compare the IDs.
                 snapshots.append(
                     {
                         "filename": filename,

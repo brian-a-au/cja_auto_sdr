@@ -1969,8 +1969,8 @@ class TestRunDryRunAPIValidation:
         # Still passes because the DV was found
         assert result is True
 
-    def test_dv_validation_missing_component_method_degrades_to_zero(self, capsys):
-        """Missing metric/dimension methods should not abort dry-run validation."""
+    def test_dv_validation_missing_component_method_is_not_counted_as_zero(self, capsys):
+        """A component that cannot be read should not abort the dry run, and it is not shown as 0."""
         logger = logging.getLogger("test_dry_run_missing_component_method")
 
         def _mock_retry_call(*_args, **kwargs):
@@ -2000,7 +2000,7 @@ class TestRunDryRunAPIValidation:
         assert result is True
         captured = capsys.readouterr()
         assert "dv_partial: Partial DV" in captured.out
-        assert "Components: 0 metrics, 2 dimensions" in captured.out
+        assert "Components: N/A metrics, 2 dimensions" in captured.out
 
     def test_dv_not_found(self, capsys):
         """Lines 6636-6638: data view getDataView returns None."""

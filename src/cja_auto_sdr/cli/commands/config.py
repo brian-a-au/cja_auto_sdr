@@ -20,6 +20,7 @@ from cja_auto_sdr.core.credential_notices import (
 )
 from cja_auto_sdr.core.json_io import dumps_json, load_json, write_json_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.logging import redact_text
 
 __all__ = [
     "_check_output_dir_access",
@@ -67,7 +68,7 @@ def _print_api_connection_failure(
 
     hint = _api_connection_hint(exc)
     label = "API connection failed (unexpected)" if unexpected and hint is None else "API connection failed"
-    summary = api_connection_error_summary(exc) or str(exc)
+    summary = api_connection_error_summary(exc) or redact_text(str(exc))
     print(generator.ConsoleColors.error(f"  \u2717 {label}: {summary}"))
     if hint:
         print()

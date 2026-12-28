@@ -376,6 +376,14 @@ _OVERLAP = (
 EXCEPTIONS: dict[tuple[str, str], str] = {
     (
         "sleep",
+        "test_contract_signals.py::InterruptAtRequest::start::interrupt",
+    ): "Each request must take longer than the main thread needs to queue the next one, so that the queue fills.",
+    (
+        "sleep",
+        "test_contract_signals.py::LoseLock::start::hang",
+    ): "The main thread must already wait for the requests, and it gives no sign of that. Too short only hides a bug.",
+    (
+        "sleep",
         "test_batch_processor.py::TestBatchStopOnErrorCollectsRunningViews::test_stop_on_error_collects_running_views::fake_worker",
     ): _OVERLAP,
     (

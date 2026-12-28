@@ -28,6 +28,7 @@ from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.discovery_exceptions import (
     is_dataview_lookup_not_found_error as _is_inaccessible_dataview_lookup_error_core,
 )
+from cja_auto_sdr.core.discovery_exceptions import is_service_failure_payload, payload_error_text
 from cja_auto_sdr.core.discovery_normalization import (
     extract_owner_name as _extract_owner_name_normalized,
 )
@@ -62,7 +63,9 @@ from cja_auto_sdr.core.discovery_payloads import (
     count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import APIError
 from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.logging import redact_text
 
 if TYPE_CHECKING:
     import cjapy
@@ -424,6 +427,7 @@ def _emit_discovery_error(
     human_to_stderr: bool = False,
 ) -> None:
     """Emit discovery/inspection errors in machine or human-readable form."""
+    message = redact_text(message)
     if is_machine_readable:
         payload: dict[str, Any] = {"error": message, "error_type": error_type}
         if additional_fields:
@@ -545,8 +549,10 @@ def _require_accessible_dataview(cja: cjapy.CJA, data_view_id: str) -> DataViewP
     """Fetch a data view and raise DiscoveryNotFoundError when inaccessible/invalid."""
     raw_payload = _fetch_dataview_lookup_payload(cja, data_view_id)
 
-    payload, _, _ = _coerce_valid_dataview_lookup_payload(raw_payload, data_view_id=data_view_id)
+    payload, reason, _ = _coerce_valid_dataview_lookup_payload(raw_payload, data_view_id=data_view_id)
     if payload is None:
+        if is_service_failure_payload(raw_payload):
+            raise APIError(f"Lookup of data view '{data_view_id}' failed ({reason}): {payload_error_text(raw_payload)}")
         raise DiscoveryNotFoundError(f"Data view '{data_view_id}' not found")
     return payload
 
@@ -658,6 +664,10 @@ def _normalize_component_records_or_raise(
 ) -> list[ComponentPayload]:
     """Normalize component payloads to dict rows or fail on error-shaped responses."""
     assessment = _assess_component_payload(raw_payload)
+    if is_service_failure_payload(raw_payload):
+        raise APIError(
+            f"Failed to retrieve {component_label} for data view '{data_view_id}': {payload_error_text(raw_payload)}"
+        )
     if assessment.kind is _PayloadKind.ERROR:
         raise DiscoveryNotFoundError(f"Failed to retrieve {component_label} for data view '{data_view_id}'")
     if assessment.kind is _PayloadKind.INVALID:
@@ -718,17 +728,17 @@ def _count_component_items_for_fetch_spec_with_retry(
     fetch_spec: _ComponentFetchSpec,
     *,
     logger: AnyLogger,
-) -> int:
-    """Return component count via retry-aware fetches, degrading non-fatal issues to zero."""
-    count = _count_component_items_for_fetch_spec_best_effort(
+    fallback_value: int | str = 0,
+) -> int | str:
+    """Return component count via retry-aware fetches, degrading non-fatal issues to ``fallback_value``."""
+    return _count_component_items_for_fetch_spec_best_effort(
         cja,
         data_view_id,
         fetch_spec,
-        fallback_value=0,
+        fallback_value=fallback_value,
         use_retry=True,
         logger=logger,
     )
-    return count if isinstance(count, int) else 0
 
 
 def _build_component_list_fetcher(

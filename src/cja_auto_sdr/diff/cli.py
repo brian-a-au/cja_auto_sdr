@@ -10,6 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.error_output import errors_as_json, report_error
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = ["dispatch_cross_data_view_diff_cli_mode", "dispatch_snapshot_cli_modes"]
@@ -132,6 +133,14 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
             is_machine_readable=generator._stderr_errors_as_json(args),
             error_type="configuration_error",
             human_to_stderr=True,
+        )
+        sys.exit(1)
+    if not resolved_ids and diagnostics.error_type == "connectivity_error" and generator._stderr_errors_as_json(args):
+        # The lookup itself failed, so nothing is known about the names. The log tells people so.
+        generator._emit_discovery_error(
+            diagnostics.error_message or "Failed to resolve data view names",
+            is_machine_readable=True,
+            error_type="connectivity_error",
         )
         sys.exit(1)
     return resolved_ids
@@ -724,12 +733,12 @@ def dispatch_snapshot_cli_modes(
         prev_snapshot = snapshot_mgr.get_most_recent_snapshot(snapshot_dir, data_view_inputs[0])
 
         if not prev_snapshot:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: No previous snapshots found for data view '{data_view_inputs[0]}' in {snapshot_dir}",
-                ),
-                file=sys.stderr,
+            report_error(
+                f"No previous snapshots found for data view '{data_view_inputs[0]}' in {snapshot_dir}",
+                error_type="not_found",
             )
+            if errors_as_json():
+                sys.exit(1)
             print(
                 f"Create a snapshot first with: cja_auto_sdr {data_view_inputs[0]} --snapshot {snapshot_dir}/baseline.json",
                 file=sys.stderr,

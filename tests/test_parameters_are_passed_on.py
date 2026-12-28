@@ -23,9 +23,6 @@ EXCEPTIONS = {
     ("generator.py", "_dispatch_post_validation_report_modes", "_resolve_command_output_format", "output_to_stdout"): (
         "--show-config always prints to stdout and says that --output is ignored"
     ),
-    ("inventory/segments.py", "_parse_definition", "_reference_from_node", "depth"): (
-        "the two functions count different things: nested definitions and nested reference nodes"
-    ),
     ("org/snapshot_utils.py", "org_report_snapshot_search_dirs", "org_report_snapshot_dir_paths", "org_id"): (
         "this branch runs only when org_id is None"
     ),
