@@ -15,6 +15,7 @@ This module stays light: it imports nothing from the package.
 
 from __future__ import annotations
 
+import argparse
 from collections.abc import Mapping
 
 __all__ = [
@@ -63,7 +64,7 @@ _COMMANDS_BY_RUN_MODE: Mapping[str, tuple[str, ...]] = {
 """Run mode -> its commands, in the order in which the dispatch looks at them."""
 
 
-def active_command(args: Any, run_mode: str) -> str:
+def active_command(args: argparse.Namespace, run_mode: str) -> str:
     """Return the command that *args* runs. *run_mode* is the value of the inferred ``RunMode``."""
     if run_mode == "sdr":
         if getattr(args, "quality_report", None):
@@ -412,7 +413,7 @@ def single_purpose_conflict(given: frozenset[str], command: str) -> tuple[str, s
     return None
 
 
-def _is_met(args: Any, need: str) -> bool:
+def _is_met(args: argparse.Namespace, need: str) -> bool:
     if need == "format=notion":
         # The wizard of --interactive chooses the format later.
         return getattr(args, "format", None) == "notion" or bool(getattr(args, "interactive", False))
@@ -425,7 +426,7 @@ def _is_met(args: Any, need: str) -> bool:
 
 
 def describe_ineffective_options(
-    args: Any,
+    args: argparse.Namespace,
     *,
     given: frozenset[str],
     command: str,
