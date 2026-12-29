@@ -7,6 +7,8 @@ Covers:
 """
 
 import importlib
+import subprocess
+import sys
 
 import pytest
 
@@ -247,3 +249,32 @@ class TestMakeGetattrLazyTargetMissing:
         getattr_fn = make_getattr("test_module", ["foo"], target_module="os")
         with pytest.raises(AttributeError, match="has no attribute"):
             getattr_fn("nonexistent")
+
+
+_IMPORT_EACH_MODULE_FIRST = """
+import importlib, pkgutil, sys
+import cja_auto_sdr
+names = [m.name for m in pkgutil.walk_packages(cja_auto_sdr.__path__, "cja_auto_sdr.") if m.name[-8:] != "__main__"]
+for name in names:
+    for loaded in [loaded for loaded in sys.modules if loaded.partition(".")[0] == "cja_auto_sdr"]:
+        del sys.modules[loaded]
+    try:
+        importlib.import_module(name)
+    except ImportError as error:
+        print(f"{name}: {error}")
+print(len(names), "modules")
+"""
+
+
+def test_each_module_can_be_the_first_one_that_is_imported():
+    """Modules import each other. An import cycle fails or works, depending on the module that comes first.
+
+    ``.github/codeql/codeql-config.yml`` turns off the CodeQL query for this, because it also counts imports
+    under ``if TYPE_CHECKING``.
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", _IMPORT_EACH_MODULE_FIRST], capture_output=True, text=True, check=True, timeout=120
+    )
+    *failed, count = result.stdout.splitlines()
+    assert int(count.split()[0]) > 100, result.stdout
+    assert not failed, "Move an import of the cycle into the function that needs it:\n" + "\n".join(failed)
