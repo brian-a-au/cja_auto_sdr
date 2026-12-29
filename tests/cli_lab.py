@@ -615,7 +615,11 @@ class Lab:
         if not any("SDR_Batch" in name for name in result.written):
             facts.add(("order of stdout", *printed))
         facts.update(("stderr", line) for line in _lines(_clean(result.stderr, self.folder)))
-        facts.update(("request", *request, str(count)) for request, count in Counter(result.requests).items())
+        for request, count in Counter(result.requests).items():
+            # Each thread of the org report signs in, and how many threads start depends on the speed of the machine.
+            # With --org-shared-client there is always one sign-in, and without it there are at least two.
+            several = "/ims/token/" in request[1] and count > 1
+            facts.add(("request", *request, "several" if several else str(count)))
         for relative, data in self._files.changed():
             name = _clean(relative, self.folder)
             if ".git" in Path(relative).parts:
@@ -661,16 +665,17 @@ class Lab:
     def lasting_changes(
         self, argv: tuple[str, ...], other: tuple[str, ...], *, ignore: Callable[[tuple[str, ...]], bool]
     ) -> frozenset:
-        """Return the facts in which *other* differs from *argv* in each of three runs, so not by chance.
+        """Return the facts in which *other* differs from *argv* in each of seven runs, so not by chance.
 
-        Facts that *ignore* accepts do not count, and without another difference one run is enough.
+        Facts that *ignore* accepts do not count, and without another difference one run is enough. With three
+        runs, a fact that changes in every second run gave a false alarm in one of about 60 comparisons.
         """
 
         def changes(words: tuple[str, ...]) -> frozenset:
             return frozenset(fact for fact in self.changes(argv, self.run(words)) if not ignore(fact))
 
         changed = changes(other)
-        for _ in range(2):
+        for _ in range(6):
             if changed:
                 # A difference that also comes back between two runs of the same command is chance.
                 again = changes(argv)
