@@ -159,6 +159,7 @@ from cja_auto_sdr.core.error_output import (
     report_error,
     scoped_error_output,
     set_errors_as_json,
+    set_name_files,
 )
 from cja_auto_sdr.core.exceptions import (
     APIError,
@@ -8063,6 +8064,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
         _exit_error("--run-summary-json stdout cannot be combined with --output stdout")
     if output_to_stdout or run_summary_to_stdout:
         args.quiet = True
+    set_name_files(output_to_stdout and not getattr(args, "quiet_explicit", False))
 
     # Auto-detect format from output file extension if --format not explicitly set
     output_path = getattr(args, "output", None)

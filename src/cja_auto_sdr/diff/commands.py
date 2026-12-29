@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import glob
 import logging
 import os
 import shutil
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from cja_auto_sdr.core.colors import ConsoleColors
-from cja_auto_sdr.core.error_output import errors_as_json, report_error
+from cja_auto_sdr.core.error_output import errors_as_json, name_output_files, report_error
 from cja_auto_sdr.core.exceptions import OutputError, error_text
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
@@ -69,6 +70,7 @@ def _print_diff_output_destination_error(error: OutputError) -> None:
 def _write_diff_report(
     render: Callable[[str | Path], str | None],
     *,
+    base_filename: str,
     output_format: str,
     output_dir: str | Path,
     diff_output: str | None,
@@ -106,6 +108,11 @@ def _write_diff_report(
         return
 
     output_content = render(output_dir)
+    files = sorted(Path(output_dir).glob(f"{glob.escape(base_filename)}[._]*"))
+    name_output_files(files)
+    if not quiet:
+        for path in files:
+            print(f"Diff output written to: {path}")
     if diff_output and output_content and output_format != "all":
         # Terminal color codes are for stdout; the file gets plain text.
         write_text_atomic_compatible(diff_output, ConsoleColors.ANSI_ESCAPE.sub("", output_content))
@@ -553,6 +560,7 @@ def handle_diff_command(
                         group_by_field_limit=group_by_field_limit,
                         output_to_stdout=output_to_stdout,
                     ),
+                    base_filename=base_filename,
                     output_format=effective_format,
                     output_dir=output_dir,
                     diff_output=diff_output,
@@ -897,6 +905,7 @@ def handle_diff_snapshot_command(
                         group_by_field_limit=group_by_field_limit,
                         output_to_stdout=output_to_stdout,
                     ),
+                    base_filename=base_filename,
                     output_format=effective_format,
                     output_dir=output_dir,
                     diff_output=diff_output,
@@ -1068,6 +1077,7 @@ def handle_compare_snapshots_command(
                         group_by_field_limit=group_by_field_limit,
                         output_to_stdout=output_to_stdout,
                     ),
+                    base_filename=base_filename,
                     output_format=effective_format,
                     output_dir=output_dir,
                     diff_output=diff_output,

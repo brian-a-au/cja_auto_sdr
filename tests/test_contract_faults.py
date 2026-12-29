@@ -40,6 +40,7 @@ from tests.contract_run_oracles import (
     json_document,
     json_errors,
     lost_neighbour_problems,
+    lost_result_problems,
     misplaced_error_problems,
     settle,
     stream_problems,
@@ -77,6 +78,7 @@ VARIANTS = {
     "agent mode to a file": ("--agent-mode", "--output", "report.json"),
     "json logs": ("--log-format", "json"),
     "run summary to stdout": ("--run-summary-json", "-"),
+    "timings": ("--show-timings",),
 }
 
 STREAM_RULE = (
@@ -113,8 +115,8 @@ ACCEPTED_STREAMS = (
     ),
     Accepted(
         "batch",
-        "plain|json|csv",
-        "both a log record",
+        "plain|json|csv|timings",
+        "both a log record|same block of text",
         "The summary is for the terminal and for the log file of the run.",
     ),
 )
@@ -129,6 +131,37 @@ def test_streams_hold_only_what_the_caller_asked_for(mode, tmp_path):
         problems[name] = [*traceback_problems(result), *stream_problems(result)]
         problems[name] += error_report_problems(result, json_expected=False)
     settle(mode.name, problems, ACCEPTED_STREAMS, STREAM_RULE)
+
+
+def _formats() -> list[str]:
+    """Every value of ``--format`` that is one format and needs no network."""
+    from cja_auto_sdr.cli.parser import parse_arguments
+
+    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    formats = next(action.choices for action in parser._actions if "--format" in action.option_strings)
+    return [name for name in formats if name not in ("notion", "all", "reports", "data", "ci")]
+
+
+ONE_PER_COMMAND = list({mode.run_mode if mode.name != "batch" else "batch": mode for mode in reversed(ONLINE)}.values())
+LOST_RULE = (
+    "Why: with --agent-mode or --output - the caller has only stdout and stderr. A report that is in a file, or that "
+    "was not made, is lost when no line says so.\n"
+    "Fix: write the document to stdout, or print the path of the file. When the mode cannot write this format to "
+    "stdout, take the format out of the *_STDOUT_FORMATS table in cli/agent_output.py, or reject the options."
+)
+ACCEPTED_LOST: tuple[Accepted, ...] = ()
+
+
+@pytest.mark.parametrize("mode", ONE_PER_COMMAND, ids=mode_ids(ONE_PER_COMMAND))
+def test_result_is_on_stdout_or_a_message_names_its_file(mode, tmp_path):
+    """Every format, for the caller that reads stdout and for the one that is an agent."""
+    problems = {}
+    for output_format in _formats():
+        for title, options in (("agent mode", ("--agent-mode",)), ("stdout", ("--output", "-"))):
+            case = f"{title}, {output_format}"
+            result = run_cli((*mode.argv, *options, "--format", output_format), Workspace.create(tmp_path / case))
+            problems[case] = [*traceback_problems(result), *lost_result_problems(result)]
+    settle(mode.name, problems, ACCEPTED_LOST, LOST_RULE)
 
 
 # ---------------------------------------------------------------------------
@@ -351,11 +384,7 @@ class FullDisk:
 
 def _write_options(mode: Mode) -> dict[str, tuple[str, ...]]:
     """Every way in which this mode may be told where to write. Those that write nothing are dropped later."""
-    from cja_auto_sdr.cli.parser import parse_arguments
-
-    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
-    formats = next(action.choices for action in parser._actions if "--format" in action.option_strings)
-    single = [name for name in formats if name not in ("notion", "all", "reports", "data", "ci")]
+    single = _formats()
     if mode.name in SMALL_REPORT:
         single = ["json", "markdown"]
     cases = {f"--output, {name}": ("--format", name, "--output", TARGET) for name in single}

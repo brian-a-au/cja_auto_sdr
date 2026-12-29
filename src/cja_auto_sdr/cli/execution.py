@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
 from cja_auto_sdr.core.credential_notices import notion_setting
-from cja_auto_sdr.core.error_output import report_error, report_failed_result
+from cja_auto_sdr.core.error_output import name_output_files, report_error, report_failed_result
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
@@ -633,6 +633,7 @@ def _run_batch_mode(
     results = processor.process_batch(data_views)
     successful_results = list(results.get("successful", []))
     processed_results = successful_results + list(results.get("failed", []))
+    name_output_files(path for result in processed_results for path in result.emitted_output_files)
 
     total_runtime = time.monotonic() - processing_start_time
     if not args.quiet:
@@ -924,6 +925,7 @@ def _run_single_mode(
         log_to_stderr=bool(getattr(args, "agent_mode", False)),
     )
     processed_results = [result]
+    name_output_files(result.emitted_output_files)
     git_step_ok = True
 
     total_runtime = time.monotonic() - processing_start_time

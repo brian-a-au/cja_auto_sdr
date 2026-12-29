@@ -23,6 +23,11 @@ import requests
 
 import cja_auto_sdr
 from cja_auto_sdr.cli.commands import watch
+from cja_auto_sdr.core.constants import (
+    DEFAULT_API_FETCH_WORKERS,
+    DEFAULT_BATCH_WORKERS,
+    DEFAULT_ORG_REPORT_WORKERS,
+)
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks.manager import LockManager
 from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, data_view, healthy_org, run_cli
@@ -139,10 +144,23 @@ INTERRUPTED_RUNS = {
         for mode in MODES
         if mode.network and not mode.subprocess_only and "notion" not in mode.name
     },
-    "batch": ("--batch", *MANY, "--continue-on-error"),
+    "batch": ("--batch", *MANY, "--continue-on-error", "--workers", str(DEFAULT_BATCH_WORKERS)),
     "stats": (*MANY, "--stats"),
 }
 """Every mode that calls Adobe. The two with a list of data views get many."""
+
+
+def _most_late_requests(name: str, requests_for_one_report: int) -> int:
+    """The requests that the running jobs may still send: the number of workers x the requests of one job.
+
+    A job of ``--batch`` is one whole report. A job of the org report reads the metrics and the
+    dimensions of one data view. In the other modes a job is one request.
+    """
+    if name == "batch":
+        return DEFAULT_BATCH_WORKERS * requests_for_one_report
+    if name in ("org_report", "org_stats"):
+        return DEFAULT_ORG_REPORT_WORKERS * 2
+    return DEFAULT_API_FETCH_WORKERS
 
 
 class InterruptAtRequest:
@@ -187,6 +205,7 @@ def test_ctrl_c_ends_every_mode(tmp_path):
     for number, dv_id in enumerate(MANY):
         org.data_views.append(data_view(dv_id, f"Many {number}"))
         org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    one_report = len(run_cli(("--batch", DV_ID), Workspace.create(tmp_path / "one")).requests)
     old = signal.signal(signal.SIGINT, signal.default_int_handler)
     problems = []
     try:
@@ -202,8 +221,8 @@ def test_ctrl_c_ends_every_mode(tmp_path):
                 # Python itself turns a KeyboardInterrupt that leaves main() into exit code 130.
                 if result.exit_code != 130 and not isinstance(result.escaped, KeyboardInterrupt):
                     problems.append(f"{where}: exit code {result.exit_code}, {result.escaped!r}")
-                if sender.after > len(MANY):
-                    problems.append(f"{where}: {sender.after} more requests")
+                if sender.after > (most := _most_late_requests(name, one_report)):
+                    problems.append(f"{where}: {sender.after} more requests, the running jobs need {most} at most")
                 # One is allowed: when Ctrl+C lands inside Thread.start(), the executor never learns of that thread.
                 if "--org-report" in argv and sender.running_at_exit > 1:
                     problems.append(f"{where}: the org lock is free, and {sender.running_at_exit} requests still run")

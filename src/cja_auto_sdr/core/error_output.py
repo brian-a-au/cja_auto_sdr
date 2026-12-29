@@ -13,7 +13,7 @@ import functools
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ParamSpec, TextIO, TypeVar
 
@@ -26,21 +26,24 @@ if TYPE_CHECKING:
     from cja_auto_sdr.pipeline.models import ProcessingResult
 
 _ERRORS_AS_JSON: ContextVar[bool] = ContextVar("cja_auto_sdr_errors_as_json", default=False)
+_NAME_FILES: ContextVar[bool] = ContextVar("cja_auto_sdr_name_files", default=False)
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
 def scoped_error_output(function: Callable[_P, _R]) -> Callable[_P, _R]:
-    """Undo ``set_errors_as_json`` when *function* ends, so that one run never changes the next one."""
+    """Undo ``set_errors_as_json`` and ``set_name_files`` when *function* ends, so that one run never changes the next one."""
 
     @functools.wraps(function)
     def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         token = _ERRORS_AS_JSON.set(False)
+        files_token = _NAME_FILES.set(False)
         last_resort = logging.lastResort
         try:
             return function(*args, **kwargs)
         finally:
             _ERRORS_AS_JSON.reset(token)
+            _NAME_FILES.reset(files_token)
             logging.lastResort = last_resort
 
     return wrapper
@@ -100,6 +103,20 @@ def set_errors_as_json(enabled: bool) -> None:
 def errors_as_json() -> bool:
     """Return True when the errors of this run are JSON lines on stderr."""
     return _ERRORS_AS_JSON.get()
+
+
+def set_name_files(enabled: bool) -> None:
+    """Set whether ``name_output_files`` prints. The caller asked for the report on stdout, so it knows no file name."""
+    _NAME_FILES.set(enabled)
+
+
+def name_output_files(paths: Iterable[str | os.PathLike[str]]) -> None:
+    """Name on stderr the files that a run wrote, because its report could not go to stdout."""
+    if not _NAME_FILES.get():
+        return
+    for path in dict.fromkeys(str(path) for path in paths):
+        if path != "<stdout>":
+            print(dumps_json({"output_file": path}) if errors_as_json() else f"Output: {path}", file=sys.stderr)
 
 
 def report_error(

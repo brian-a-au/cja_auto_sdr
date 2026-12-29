@@ -7,12 +7,20 @@ positions of the data views and the options come from ``MODES`` and from the rea
 
 from __future__ import annotations
 
+import ast
+import io
+import itertools
 import json
 import re
+import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from cja_auto_sdr.cli.interactive import interactive_select_dataviews
 from tests.contract_harness import (
     CREDENTIALS,
     DV_ID,
@@ -34,6 +42,7 @@ from tests.contract_run_oracles import (
     json_document,
     json_errors,
     readable_text,
+    report_files,
     settle,
     traceback_problems,
 )
@@ -302,3 +311,109 @@ def test_check_without_its_data_never_passes(gate, tmp_path):
 def test_every_threshold_has_a_gate():
     missing = _gate_options() - {argument for argv in GATES.values() for argument in argv}
     assert not missing, f"These options set an exit code, but GATES has no command line for them: {sorted(missing)}"
+
+
+# ---------------------------------------------------------------------------
+# Questions
+# ---------------------------------------------------------------------------
+
+PROMPT_FUNCTIONS = {"input": "builtins.input", "getpass": "getpass.getpass"}
+"""The functions that wait for a person: the name in a call, and the object that the test replaces."""
+
+
+def _question_sites() -> set[str]:
+    """Every call in src that waits for a person, as ``file:line``."""
+    sites = set()
+    for path in (Path(__file__).parent.parent / "src").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                if name in PROMPT_FUNCTIONS:
+                    sites.add(f"{path.name}:{node.lineno}")
+    return sites
+
+
+class Person:
+    """Answers the first questions, and is gone at question number *leaves_at*."""
+
+    ANSWERS = ("y", "1")
+    """Taken in turn. A question that does not know the first answer asks again."""
+
+    def __init__(self, leaves_at: int, error: type[BaseException]) -> None:
+        self.leaves_at, self.error = leaves_at, error
+        self.questions: list[str] = []
+
+    def _answer(self, _prompt: str = "", stream: object = None) -> str:
+        caller = sys._getframe(1)
+        self.questions.append(f"{Path(caller.f_code.co_filename).name}:{caller.f_lineno}")
+        number = len(self.questions) - 1
+        if number > self.leaves_at + 1:
+            raise AssertionError(f"{self.questions[-1]} still asks, but nobody is there")
+        if number >= self.leaves_at:
+            raise self.error
+        repeated = len(list(itertools.takewhile(self.questions[-1].__eq__, reversed(self.questions)))) - 1
+        return self.ANSWERS[repeated % len(self.ANSWERS)]
+
+    def start(self) -> None:
+        terminal = io.StringIO("")
+        terminal.isatty = lambda: True  # type: ignore[method-assign]
+        self.patches = [patch(target, self._answer) for target in PROMPT_FUNCTIONS.values()]
+        self.patches.append(patch.object(sys, "stdin", terminal))
+        for one in self.patches:
+            one.start()
+
+    def stop(self) -> None:
+        for one in reversed(self.patches):
+            one.stop()
+
+
+MANY = [f"dv_many_{number:02d}" for number in range(20)]
+
+
+def _select_only() -> Any:
+    """``interactive_select_dataviews`` is for programs that import it. No option of the CLI calls it."""
+
+    def select(config_file: str, profile: str | None = None) -> None:
+        interactive_select_dataviews(config_file, profile)
+
+    return patch("cja_auto_sdr.generator.interactive_wizard", select)
+
+
+ASKING: dict[str, tuple[tuple[str, ...], tuple[Callable[[], Any], ...]]] = {
+    "--interactive": (("--interactive",), ()),
+    "new profile": (("--profile-add", "new"), ()),
+    "profile that exists": (("--profile-add", "contract"), ()),
+    "name of two data views": (("Twin",), ()),
+    "name of two data views, inspection": (("--describe-dataview", "Twin"), ()),
+    "large batch": (("--batch", *MANY), ()),
+    "selection for programs": (("--interactive",), (_select_only,)),
+}
+"""The command lines that ask a question. The test fails when a call in src is reached by none of them."""
+QUESTION_RULE = (
+    "Why: a script or an agent has no person who answers. The command must end at once, and not wait or crash.\n"
+    "Fix: catch EOFError and KeyboardInterrupt at every input(), read secrets with core.profiles.read_secret(), and "
+    "return. Add a command line that reaches a new question to ASKING."
+)
+
+
+def test_no_question_waits_for_a_person_who_is_gone(tmp_path):
+    """The input ends, or the user presses Ctrl+C, at every question in src."""
+    org = twin_org()
+    for dv_id in MANY:
+        org.data_views.append(data_view(dv_id, dv_id))
+    problems: dict[str, list[str]] = {}
+    reached = set()
+    for name, (argv, patches) in ASKING.items():
+        for leaves_at, error in ((at, error) for at in range(30) for error in (EOFError, KeyboardInterrupt)):
+            case = f"{name}, {error.__name__} at question {leaves_at + 1}"
+            person = Person(leaves_at, error)
+            result = run_cli(argv, Workspace.create(tmp_path / case), org=org, patches=[*patches, lambda p=person: p])
+            if len(person.questions) <= leaves_at:
+                break  # Every question of this command has its answer.
+            reached.add(person.questions[leaves_at])
+            problems[case] = [f"{problem} (at {person.questions[-1]})" for problem in traceback_problems(result)]
+            if report_files(result):
+                problems[case].append("the command went on and wrote a file")
+    missed = _question_sites() - reached
+    assert not missed, f"No command line of ASKING reaches these questions: {sorted(missed)}\n{QUESTION_RULE}"
+    settle("questions", problems, (), QUESTION_RULE)

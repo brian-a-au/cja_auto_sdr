@@ -127,7 +127,27 @@ def stream_problems(result: CliResult) -> list[str]:
             problems.append(f"--quiet, but stdout has a progress line: {progress[0]!r}")
     if len(repeated := echoed_messages(result)) > 2:
         problems.append(f"{len(repeated)} messages are both a log record and a printed line, e.g. {repeated[0]!r}")
+    if json_document(result.stdout) is None and (blocks := repeated_blocks(result)):
+        problems.append(f"the run prints the same block of text twice, from the line {blocks[0]!r}")
     return problems
+
+
+def lost_result_problems(result: CliResult) -> list[str]:
+    """After a run that succeeded, the document is on stdout, or a message or the user names the file or folder that has it."""
+    if result.exit_code not in (0, 2, 3):
+        return []
+    output_format = parsed(result.argv).format
+    if output_format in ("json", "csv") and json_document(result.stdout) is not None:
+        return []
+    if output_format == "csv" and result.stdout.strip() and _csv_problem(result.stdout) is None:
+        return []
+    files = report_files(result)
+    said = "\n".join((*result.argv, result.stdout, result.stderr))
+    if any(name in said or name.split("/")[0] in said for name in files):
+        return []
+    if files:
+        return [f"the result is in {files[0]}, and no message says so"]
+    return [] if result.stdout.strip() else ["the result is neither on stdout nor in a file"]
 
 
 def misplaced_error_problems(result: CliResult) -> list[str]:
@@ -146,6 +166,24 @@ def echoed_messages(result: CliResult) -> list[str]:
         if len(text) > 20 and re.search(r"[a-zA-Z]{3}", text):
             (logged if record else printed).add(text)
     return sorted(logged & printed)
+
+
+BLOCK_LINES = 5
+RULER = re.compile(r"[\W_]*")
+
+
+def repeated_blocks(result: CliResult) -> list[str]:
+    """The first line of each block of text that the run prints twice, such as a summary table."""
+    lines = [line.strip() for line in (result.stdout + "\n" + result.stderr).splitlines()]
+    lines = [line for line in lines if not RULER.fullmatch(line)]
+    seen: set[tuple[str, ...]] = set()
+    repeated = []
+    for start in range(len(lines) - BLOCK_LINES + 1):
+        block = tuple(lines[start : start + BLOCK_LINES])
+        if len(set(block)) == BLOCK_LINES and block in seen:
+            repeated.append(block[0])
+        seen.add(block)
+    return repeated
 
 
 def report_files(result: CliResult) -> list[str]:
@@ -311,7 +349,7 @@ def lost_neighbour_problems(result: CliResult, healthy: CliResult, neighbours: I
 def report(problems: dict[str, list[str]], rule: str) -> str:
     """One assertion message for the broken rules of many runs."""
     lines = [f"  {name}: {problem}" for name, found in problems.items() for problem in found]
-    return "\n".join([f"{len(lines)} broken rule(s).", *lines[:250], rule])
+    return "\n".join([f"{len(lines)} broken rule(s).", *lines[:25], rule])
 
 
 # ---------------------------------------------------------------------------
