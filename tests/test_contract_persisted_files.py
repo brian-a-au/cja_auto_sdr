@@ -360,7 +360,7 @@ def test_a_damaged_file_is_an_error_message_and_not_a_traceback(store, stores, t
         try:
             read(path)
         except store.raises:
-            pass
+            pass  # the documented error for a damaged file
         except (Exception, SystemExit) as error:
             problems.setdefault(f"{type(error).__name__}: {str(error)[:90]}", name)
         capsys.readouterr()

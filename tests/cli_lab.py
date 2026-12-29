@@ -252,7 +252,7 @@ def validate(argv: Iterable[str]) -> Verdict:
         try:
             generator.main()
         except _CommandStarts:
-            pass
+            pass  # the options were accepted, and that is all we want to know
         except SystemExit as exit_:
             code = exit_.code if isinstance(exit_.code, int) else int(exit_.code is not None)
     return Verdict(arguments, code, err.getvalue(), seen.get("mode"))

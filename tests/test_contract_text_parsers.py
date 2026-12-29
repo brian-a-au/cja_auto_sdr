@@ -49,8 +49,8 @@ HOSTILE_TEXTS = (
     "[" * 5000,
     "[" * 200_000,  # json.loads() of each Python version gives up here.
 )
-MOST_MEMORY = 5_000_000
-"""Bytes. No text above needs a tenth of it."""
+MOST_MEMORY = 20_000_000
+"""Bytes. json.loads() itself takes up to 7 MB for the open brackets, and a range that is expanded takes gigabytes."""
 
 _OTHER_ARGUMENTS = {"int": 5, "Callable[[str], _NumberT]": int}
 """Annotation of a further parameter -> a value for it."""
@@ -96,7 +96,7 @@ def test_any_text_gives_a_value_or_a_value_error(name):
         try:
             function(text, *others)
         except ValueError:
-            pass
+            pass  # the right answer to a text that is not a value
         except Exception as error:
             problems.append(f"{shown!r} raises {error!r:.200}")
         finally:

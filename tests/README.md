@@ -262,7 +262,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,651 comprehensive tests**
+**Total: 13,653 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,19 +271,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,595 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,596 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
-| `e2e` | 51 | 4 | End-to-end suites with a mocked external boundary |
+| `e2e` | 52 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,704 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,651** | **234** | **unit + integration + e2e + smoke** |
+| `contract` | 2,705 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,653** | **234** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,595 | 222 | `-m "unit and not slow"` |
-| `test-integration` | 1,056 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,720 | 49 | `-m "smoke or contract"` |
+| `test-unit` | 12,596 | 222 | `-m "unit and not slow"` |
+| `test-integration` | 1,057 | 12 | `-m "integration or e2e or slow or smoke"` |
+| `smoke-test` | 2,721 | 49 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -364,7 +364,7 @@ tests/
 | `test_logging_redaction.py` | 185 | Logging, sensitive data redaction, JSON formatter |
 | `test_config_dataclasses.py` | 89 | Config dataclasses and constants functions |
 | `test_lock_manager.py` | 68 | Lock manager acquire/release/heartbeat lifecycle |
-| `test_lazy_forwarding.py` | 73 | Lazy-forwarding infrastructure and make_getattr() |
+| `test_lazy_forwarding.py` | 74 | Lazy-forwarding infrastructure and make_getattr() |
 | `test_lock_backend_edge_cases.py` | 173 | Lock backend metadata I/O, stale detection, legacy parsing |
 | `test_derived_fields_coverage.py` | 214 | Derived field complexity scoring, logic summary, predicates |
 | `test_org_analyzer_coverage.py` | 191 | Org analyzer governance, naming audit, sampling, memory, drift, clustering |
@@ -419,7 +419,7 @@ tests/
 | `test_contract_option_names.py` | 6 | The code reads only options that the parser has |
 | `test_contract_option_scope.py` | 212 | The table of commands and options is complete, and two commands never run as one |
 | `test_contract_option_values.py` | 76 | No value of an option or a variable makes a traceback or is ignored in silence |
-| `test_contract_faults_e2e.py` | 22 | Faults that need real processes: workers, pipes, signals |
+| `test_contract_faults_e2e.py` | 23 | Faults that need real processes: workers, pipes, signals |
 | `test_contract_locks.py` | 66 | Org lock promises for every backend, leftover file and failing OS call |
 | `test_contract_persisted_files.py` | 84 | Every stored JSON file when it is damaged, cut, or written by two runs |
 | `test_contract_cache_keys.py` | 35 | Every cache gives the same result as a run with no cache |
@@ -525,7 +525,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,651** | **Collected via pytest --collect-only** |
+| **Total** | **13,653** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
