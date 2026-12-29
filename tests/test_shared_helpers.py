@@ -130,3 +130,25 @@ def test_read_secret_reads_nothing_when_the_text_would_show(monkeypatch):
 def test_profile_file_with_bad_content_is_no_traceback(tmp_path, content):
     (tmp_path / "config.json").write_bytes(content)
     assert load_profile_config_json(tmp_path) is None
+
+
+@pytest.mark.parametrize("which", ["a handler that was replaced", "the logging module"])
+def test_ctrl_c_gives_back_every_lock_of_the_logging_module(which):
+    """Before Python 3.13, a Ctrl+C in the middle of a log call leaves such a lock taken."""
+    handler = logging.StreamHandler(io.StringIO())  # On no logger: another worker has just replaced it.
+    lock = logging._lock if which == "the logging module" else handler.lock
+
+    def interrupted() -> None:
+        with cancel_on_error(ThreadPoolExecutor(max_workers=1)):
+            lock.acquire()
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        interrupted()
+    with ThreadPoolExecutor(max_workers=1) as other:
+        free = other.submit(lock.acquire, timeout=5).result()
+        if free:
+            other.submit(lock.release).result()
+    if not free:
+        lock.release()
+    assert free, "A worker thread that logs now waits for ever."

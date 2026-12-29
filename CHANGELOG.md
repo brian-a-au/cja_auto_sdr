@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ctrl+C could still hang in rare cases on Python 3.11 and 3.12:** the fix in 3.19.0 did not cover a lock of the Python logging module itself. The threads that still ran could then wait for ever.
+
 ## [3.19.0] - 2026-12-29
 
 ### Changed
