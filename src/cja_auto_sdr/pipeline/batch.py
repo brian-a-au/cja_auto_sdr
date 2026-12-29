@@ -17,7 +17,7 @@ from cja_auto_sdr.core.error_output import errors_as_json, report_error, report_
 from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
-from cja_auto_sdr.core.pools import interrupts_held_back
+from cja_auto_sdr.core.pools import cancel_on_error, interrupts_held_back
 from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.pipeline.models import BatchConfig
 
@@ -254,7 +254,7 @@ class BatchProcessor:
         ]
 
         try:
-            with generator.ProcessPoolExecutor(max_workers=self.workers) as executor:
+            with cancel_on_error(generator.ProcessPoolExecutor(max_workers=self.workers)) as executor:
                 with interrupts_held_back():  # submit() starts the worker processes.
                     future_to_dv = {
                         executor.submit(generator.process_single_dataview_worker, wa): wa.data_view_id
@@ -348,8 +348,7 @@ class BatchProcessor:
                         self.logger.warning("[%s] Interrupted - cancelling remaining tasks...", self.batch_id)
                         for pending in future_to_dv:
                             pending.cancel()
-                        executor.shutdown(wait=True, cancel_futures=True)
-                        raise
+                        raise  # cancel_on_error() then waits for the workers that still run.
         finally:
             if self._shared_cache is not None:
                 cache_stats = self._shared_cache.get_statistics()

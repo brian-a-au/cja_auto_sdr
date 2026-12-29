@@ -10,6 +10,7 @@ import contextlib
 import json
 import multiprocessing
 import random
+import signal
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -150,6 +151,51 @@ def test_the_retry_options_reach_the_worker_processes(tmp_path):
         "--max-retries 1 must give 2 attempts in a worker process too. Send the option in WorkerArgs or in the "
         f"environment, and do not change a value of a module.\n{result.describe()}"
     )
+
+
+class InterruptedWhileItFills(ThreadPoolExecutor):
+    """Presses Ctrl+C while the batch still fills its queue. The first job goes on when the pool shuts down."""
+
+    count = 0
+
+    def __init__(self, max_workers: int):
+        super().__init__(max_workers)
+        self.shuts_down = threading.Event()
+
+    def submit(self, function: Any, /, *args: Any, **kwargs: Any) -> Any:
+        self.count += 1
+        if self.count == 3:
+            signal.raise_signal(signal.SIGINT)
+        return super().submit(self._run, function, *args)
+
+    def _run(self, function: Any, *args: Any) -> Any:
+        self.shuts_down.wait(30)
+        return function(*args)
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        super().shutdown(wait=False, cancel_futures=cancel_futures)
+        self.shuts_down.set()
+        super().shutdown(wait=wait)
+
+
+def test_ctrl_c_while_the_queue_fills_cancels_the_queue(tmp_path, monkeypatch):
+    started = []
+
+    def _work(arguments: Any) -> None:
+        started.append(arguments.data_view_id)
+        raise RuntimeError("injected worker failure")
+
+    monkeypatch.setattr(generator, "ProcessPoolExecutor", InterruptedWhileItFills)
+    monkeypatch.setattr(generator, "process_single_dataview_worker", _work)
+    monkeypatch.chdir(tmp_path)
+    batch = BatchProcessor(output_dir=str(tmp_path), workers=1, continue_on_error=True, quiet=True)
+    old = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            batch.process_batch([f"dv_many_{number}" for number in range(40)])
+    finally:
+        signal.signal(signal.SIGINT, old)
+    assert len(started) <= 1, f"{len(started)} of 40 data views ran after Ctrl+C. Use cancel_on_error() for the pool."
 
 
 BATCH_ENDS: dict[str, Any] = {

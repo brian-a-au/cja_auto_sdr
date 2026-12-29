@@ -213,7 +213,7 @@ def test_ctrl_c_ends_every_mode(tmp_path):
         for number, (name, argv) in enumerate(INTERRUPTED_RUNS.items()):
             workspace = Workspace.create(tmp_path / str(number))
             prepared = workspace.expand(argv)
-            for position in (2, 20):
+            for position in (1, 2, 20):
                 sender = InterruptAtRequest(position)
                 result = run_cli(prepared, workspace, org=org, patches=[lambda sender=sender: sender])
                 if sender.seen < position:
