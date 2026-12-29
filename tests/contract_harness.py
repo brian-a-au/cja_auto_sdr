@@ -780,7 +780,7 @@ def _cached_parser(build: Callable[[], argparse.ArgumentParser]) -> Callable[[],
         key = tuple(os.environ.get(name) for name in _parser_variables())
         if key not in _PARSERS:
             _PARSERS[key] = build()
-        return _PARSERS[key]
+        return copy.copy(_PARSERS[key])  # The fast path replaces exit() of its parser, so each call gets its own.
 
     return cached
 

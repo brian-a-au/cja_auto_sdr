@@ -81,6 +81,8 @@ class Stage(NamedTuple):
     caller: str
     home: str
     code: CodeType
+    mistakes_only: bool = False
+    """An ``except`` around the call lists the errors of a mistake in the code, and not every error."""
 
     @property
     def name(self) -> str:
@@ -92,21 +94,23 @@ class Stage(NamedTuple):
 
 
 @functools.cache
-def guarded_lines(path: str) -> frozenset[int]:
-    """The lines of the ``try`` bodies of a module that have a broad ``except``.
+def guarded_lines(path: str) -> tuple[frozenset[int], frozenset[int]]:
+    """The lines of the ``try`` bodies of a module that catch every error, and those that catch a mistake in the code.
 
     An ``except`` that ends in ``raise`` passes the failure on, so another place reports it.
     """
-    lines: set[int] = set()
+    every: set[int] = set()
+    mistakes: set[int] = set()
     for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
         for handler in node.handlers if isinstance(node, ast.Try) else ():
             types = ast.walk(handler.type) if handler.type else [ast.Name("BaseException")]
             names = {getattr(part, "id", getattr(part, "attr", "")) for part in types}
             broad = any(name in ("Exception", "BaseException") or name.endswith("_EXCEPTIONS") for name in names)
-            broad |= {"KeyError", "TypeError", "ValueError"} <= names  # The errors of a mistake in the code.
-            if broad and not isinstance(handler.body[-1], ast.Raise):
-                lines.update(range(node.body[0].lineno, (node.body[-1].end_lineno or 0) + 1))
-    return frozenset(lines)
+            mistake = not broad and {"KeyError", "TypeError", "ValueError"} <= names
+            if (broad or mistake) and not isinstance(handler.body[-1], ast.Raise):
+                body = range(node.body[0].lineno, (node.body[-1].end_lineno or 0) + 1)
+                (mistakes if mistake else every).update(body)
+    return frozenset(every), frozenset(mistakes)
 
 
 def _stage_of(frame: FrameType) -> Stage | None:
@@ -120,10 +124,15 @@ def _stage_of(frame: FrameType) -> Stage | None:
         return None
     path = caller.f_code.co_filename
     in_pool = Path(path).parts[-2:] == ("futures", "thread.py")
-    if in_pool or (path.startswith(PACKAGE) and caller.f_lineno in guarded_lines(path)):
-        home = Path(path).relative_to(PACKAGE).parts[0] if not in_pool else ""
-        return Stage(caller.f_code.co_qualname, home, code)
-    return None
+    if in_pool:
+        return Stage(caller.f_code.co_qualname, "", code)
+    if not path.startswith(PACKAGE):
+        return None
+    every, mistakes = guarded_lines(path)
+    if caller.f_lineno not in every | mistakes:
+        return None
+    home = Path(path).relative_to(PACKAGE).parts[0]
+    return Stage(caller.f_code.co_qualname, home, code, caller.f_lineno in mistakes)
 
 
 class Tracer:
@@ -150,14 +159,19 @@ class Tracer:
         threading.settrace(self.before[1])
 
 
-class StageError(RuntimeError, TypeError, ValueError):
-    """Every ``except`` that ``guarded_lines`` finds catches this error."""
+class StageError(RuntimeError):
+    """An error that nobody expects. An ``except`` with a list of types that misses it lets it through."""
+
+
+class StageMistakeError(StageError, TypeError, ValueError):
+    """The same for a handler that catches only the errors of a mistake in the code."""
 
 
 DENIED = "/contract/denied.file"
 STAGE_TEXT = "the stage failed"
 FAULTS: dict[str, Callable[[], Exception]] = {
     "StageError": lambda: StageError(STAGE_TEXT),
+    "StageMistakeError": lambda: StageMistakeError(STAGE_TEXT),
     "PermissionError": lambda: PermissionError(13, "Permission denied", DENIED),
 }
 
@@ -173,6 +187,7 @@ def unlisted_file_problems(result: CliResult) -> list[str]:
 
 REPORT_FILE = re.compile(r"[^\s/'\"]+\.(?:xlsx|csv|json|html|md)\b")
 LOG_RECORD = re.compile(r"\d{4}-\d\d-\d\d[ T]")
+TRACE_END = re.compile(r"\bStage(?:Mistake)?Error: ")
 ERROR_RECORD = re.compile(r"^(?:\W*|.* - )(?:ERROR|CRITICAL)\b.*", re.MULTILINE)
 
 
@@ -188,7 +203,7 @@ def second_error_problems(result: CliResult, cause: str) -> list[str]:
     The records and the traceback of the log do not count, because a user reads the message at the end.
     """
     lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.strip()]
-    shown = [line for line in lines if not LOG_RECORD.match(line) and "StageError" not in line]
+    shown = [line for line in lines if not LOG_RECORD.match(line) and not TRACE_END.search(line)]
     if result.exit_code != 1 or any(cause in line for line in shown):
         return []
     return [f"the run fails, but no message has the text {cause!r} of the failure. The last one is {shown[-1:]}"]
@@ -247,12 +262,6 @@ ACCEPTED_STAGES = (
         "no message names",
         "The function only adds up the file sizes that the summary shows. All files are complete.",
     ),
-    Accepted(
-        "library",
-        "_safe_redact_(message|extra_fields) -> .*",
-        "nothing says",
-        "The log then hides the whole text. That is the safe result, and the report itself is complete.",
-    ),
 )
 
 
@@ -277,7 +286,7 @@ def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace)
     def on_stage(entered: Stage) -> None:
         if entered == stage and left:
             left.pop()
-            error = FAULTS[fault]()
+            error = FAULTS["StageMistakeError" if fault == "StageError" and stage.mistakes_only else fault]()
             raise error
 
     return run_cli(argv, workspace, patches=[lambda: Tracer(on_stage, stage.code)])
@@ -286,7 +295,7 @@ def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace)
 def _stage_problems(
     argv: tuple[str, ...], healthy: CliResult, stage: Stage, folder: Path
 ) -> Iterator[tuple[str, list[str]]]:
-    for fault in FAULTS if stage.writes else ("StageError",):
+    for fault in ("StageError", "PermissionError") if stage.writes else ("StageError",):
         result = _fail(argv, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
         found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
         found += [*hidden_failure_problems(result, healthy), *ignored_error_problems(result)]
