@@ -27,7 +27,7 @@ import pandas as pd
 
 from cja_auto_sdr.api.quality import DataQualityChecker
 from cja_auto_sdr.core.colors import _format_error_msg
-from cja_auto_sdr.core.exceptions import OutputError
+from cja_auto_sdr.core.exceptions import OutputError, error_text
 from cja_auto_sdr.core.frames import frame_records
 from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
@@ -818,13 +818,13 @@ def build_typed_json_payload(
 
 def _log_json_write_error(logger: AnyLogger, error: Exception) -> None:
     if isinstance(error, PermissionError):
-        logger.error("Permission denied creating JSON file: %s", error)
+        logger.error("Permission denied creating JSON file: %s", error_text(error))
         logger.error("Check write permissions for the output directory")
     elif isinstance(error, OSError):
-        logger.error("OS error creating JSON file: %s", error)
+        logger.error("OS error creating JSON file: %s", error_text(error))
         logger.error("Check disk space and path validity")
     elif isinstance(error, (TypeError, ValueError)):
-        logger.error("JSON serialization error: %s", error)
+        logger.error("JSON serialization error: %s", error_text(error))
         logger.error("Data contains non-serializable values")
     else:
         logger.error(_format_error_msg("creating JSON file", error=error))

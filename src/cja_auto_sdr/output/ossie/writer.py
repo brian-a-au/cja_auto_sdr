@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.ossie.builder import build_ossie_documents
@@ -139,5 +140,5 @@ def write_ossie_output(
         logger.error("Check disk space and path validity")
         raise
     except (TypeError, ValueError) as error:
-        logger.error("Ossie serialization error: %s", error)
+        logger.error("Ossie serialization error: %s", error_text(error))
         raise

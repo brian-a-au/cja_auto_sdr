@@ -24,6 +24,7 @@ from cja_auto_sdr.core.exceptions import (
     CredentialSourceError,
     ProfileConfigError,
     ProfileNotFoundError,
+    error_text,
 )
 
 if TYPE_CHECKING:
@@ -369,7 +370,7 @@ def initialize_cja(
                     logger.warning("API connection test returned unexpected payload: %s", detail)
                     logger.warning("Proceeding anyway - errors may occur during data fetching")
             except RECOVERABLE_CONNECTION_TEST_EXCEPTIONS as test_error:
-                logger.warning("Could not verify connection with test call: %s", test_error)
+                logger.warning("Could not verify connection with test call: %s", error_text(test_error))
                 logger.warning("Proceeding anyway - errors may occur during data fetching")
         else:
             logger.debug("Skipping API connection test (verified by caller)")
@@ -399,7 +400,7 @@ def initialize_cja(
         logger.critical("=" * BANNER_WIDTH)
         logger.critical("CJA CONFIGURATION ERROR")
         logger.critical("=" * BANNER_WIDTH)
-        logger.critical("Configuration error: %s", e)
+        logger.critical("Configuration error: %s", error_text(e))
         logger.critical("This usually indicates an issue with the authentication credentials")
         logger.critical("Please verify all fields in your configuration file are correct")
         return None
@@ -416,7 +417,7 @@ def initialize_cja(
         logger.critical("=" * BANNER_WIDTH)
         logger.critical("CJA INITIALIZATION FAILED")
         logger.critical("=" * BANNER_WIDTH)
-        logger.critical("Unexpected error: %s", e)
+        logger.critical("Unexpected error: %s", error_text(e))
         logger.critical("Error type: %s", type(e).__name__)
         logger.exception("Full error details:")
         logger.critical("")

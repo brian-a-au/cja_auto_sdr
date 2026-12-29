@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pandas as pd
 
 from cja_auto_sdr.core.discovery_normalization import is_missing_value
+from cja_auto_sdr.core.exceptions import error_text
 
 if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import ComponentPayload, DataViewPayload
@@ -371,7 +372,7 @@ def _is_truthy_marker(value: object) -> bool:
         logger.debug(
             "Treating lookup marker value as truthy after bool() coercion failure: type=%s error=%s",
             type(value).__name__,
-            exc,
+            error_text(exc),
         )
         return True
 

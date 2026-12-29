@@ -57,6 +57,7 @@ from cja_auto_sdr.core.exceptions import (
     ProfileNotFoundError,
     api_connection_error_summary,
     api_connection_hint,
+    error_text,
 )
 from cja_auto_sdr.core.json_io import dumps_json, load_json, write_json_atomic
 from cja_auto_sdr.core.lazy import LazyModule
@@ -533,11 +534,9 @@ def list_profiles(output_format: str = "table") -> bool:
 
             try:
                 org_id = generator._read_profile_org_id(item)
-            except Exception:
-                logging.getLogger(__name__).debug(
-                    "Failed to read org_id from profile '%s': skipping",
-                    profile_name,
-                    exc_info=True,
+            except Exception as e:  # noqa: BLE001 - one unreadable profile must not hide the others
+                logging.getLogger(__name__).warning(
+                    "Failed to read org_id from profile '%s': %s", profile_name, error_text(e)
                 )
                 org_id = None
 
@@ -1064,9 +1063,9 @@ def _sign_in_again_failure(
     cjapy saw it.
     """
     if isinstance(exc, (requests.RequestException, OSError)) and not isinstance(exc, ValueError):
-        error_text = _without_credential_values(str(exc) or type(exc).__name__, credentials)[:MESSAGE_LIMIT]
+        detail = _without_credential_values(error_text(exc), credentials)[:MESSAGE_LIMIT]
         return "unreachable", (
-            f"{_SIGN_IN_AGAIN_FAILED}, because no answer came from Adobe's sign-in service ({error_text}). "
+            f"{_SIGN_IN_AGAIN_FAILED}, because no answer came from Adobe's sign-in service ({detail}). "
             "Check the network and the proxy, then try again."
         )
     if answer is not None and answer.status == 200 and answer.token_received is False:
@@ -1079,7 +1078,7 @@ def _sign_in_again_failure(
         # requests raises a ValueError when the answer is not JSON.
         reason = "Adobe's sign-in service gave an answer that the tool could not read."
     else:
-        text = str(exc)
+        text = error_text(exc)
         text = text.removeprefix(_CJAPY_MISSING_FIELDS_TEXT)
         adobe = _without_credential_values(text, credentials)[:MESSAGE_LIMIT]
         reason = f"Adobe's sign-in service gave no token. Its answer: {adobe}"
@@ -1117,7 +1116,7 @@ def _product_access_failure(
     if isinstance(exc, (KeyError, json.JSONDecodeError)) or getattr(exc, "operation", None) == _PROFILE_TEST_OPERATION:
         # cjapy found no "content" in the answer, or the answer is not a data view listing.
         return "product_check_failed", _product_check_failed_message(None)
-    summary = api_connection_error_summary(exc) or str(exc) or type(exc).__name__
+    summary = api_connection_error_summary(exc) or error_text(exc)
     summary = _without_credential_values(summary, credentials or {})
     # cja-rule: allow CJA012 the credentials standard sets this limit for all tools
     return "unreachable", f"The Customer Journey Analytics call failed: {summary[:MESSAGE_LIMIT]}"

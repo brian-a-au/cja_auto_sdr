@@ -19,7 +19,7 @@ import requests
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.error_output import errors_as_json, report_error
-from cja_auto_sdr.core.exceptions import OutputError
+from cja_auto_sdr.core.exceptions import OutputError, error_text
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.diff.models import DataViewSnapshot
@@ -168,7 +168,7 @@ def _populate_diff_advisory_rollup(
 ) -> None:
     """Compute diff advisory rollup and store it in *runtime_details* if provided.
 
-    This is a best-effort helper — failures are silently ignored so that
+    This is a best-effort helper: a failure is only a warning, so that
     advisory computation never breaks the diff flow.
     """
     if runtime_details is None:
@@ -178,8 +178,10 @@ def _populate_diff_advisory_rollup(
 
         advisory_summary = build_diff_advisories(diff_result, changes_only=changes_only)
         runtime_details["advisory_rollup"] = build_advisory_rollup(advisory_summary)
-    except Exception:
-        logging.getLogger("diff").debug("Advisory rollup computation failed", exc_info=True)
+    except Exception as e:  # noqa: BLE001 - advisories are an extra, so the report goes on without them
+        logging.getLogger("diff").warning(
+            "Advisory rollup computation failed: %s. The run summary has no advisories.", error_text(e)
+        )
 
 
 def _emit_api_failure_hint(exc: Exception) -> None:
@@ -214,7 +216,7 @@ def _emit_requested_inventory_failure(exc: Exception, *, is_machine_readable: bo
         return False
     hint = generator.api_connection_hint(exc)
     generator._emit_discovery_error(
-        str(exc),
+        error_text(exc),
         is_machine_readable=is_machine_readable,
         error_type="comparison_error",
         additional_fields={"hint": hint} if hint else None,
@@ -298,17 +300,18 @@ def handle_snapshot_command(
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
             if _emit_requested_inventory_failure(e, is_machine_readable=errors_as_json()):
                 return False
-            report_error(f"Failed to create snapshot: {e!s}", error_type=_failure_type(e), cause=e)
+            report_error(f"Failed to create snapshot: {error_text(e)}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             return False
         saved_path = snapshot_manager.save_snapshot(snapshot, snapshot_file)
 
         if not quiet:
+            display_name = _display_name(snapshot.data_view_name)
             print()
             print("=" * generator.BANNER_WIDTH)
             print(generator.ConsoleColors.success("SNAPSHOT CREATED SUCCESSFULLY"))
             print("=" * generator.BANNER_WIDTH)
-            print(f"Data View: {_display_name(snapshot.data_view_name)} ({snapshot.data_view_id})")
+            print(f"Data View: {display_name} ({snapshot.data_view_id})")
             print(f"Metrics: {len(snapshot.metrics)}")
             print(f"Dimensions: {len(snapshot.dimensions)}")
             if snapshot.calculated_metrics_inventory is not None:
@@ -323,7 +326,7 @@ def handle_snapshot_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        report_error(f"Failed to create snapshot: {e!s}", error_type=_failure_type(e), cause=e)
+        report_error(f"Failed to create snapshot: {error_text(e)}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         return False
 
@@ -469,7 +472,7 @@ def handle_diff_command(
                 print("Fetching target data view...")
             target_snapshot = snapshot_manager.create_snapshot(cja, target_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            report_error(f"Failed to compare data views: {e!s}", error_type=_failure_type(e), cause=e)
+            report_error(f"Failed to compare data views: {error_text(e)}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             logger.debug("Diff comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -569,7 +572,7 @@ def handle_diff_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        report_error(f"Failed to compare data views: {e!s}", error_type=_failure_type(e), cause=e)
+        report_error(f"Failed to compare data views: {error_text(e)}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         logger.debug("Diff comparison failed", exc_info=True)
         return False, False, None
@@ -782,7 +785,7 @@ def handle_diff_snapshot_command(
                 print("Fetching current data view state...")
             target_snapshot = snapshot_manager.create_snapshot(cja, data_view_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            report_error(f"Failed to compare against snapshot: {e!s}", error_type=_failure_type(e), cause=e)
+            report_error(f"Failed to compare against snapshot: {error_text(e)}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             logger.debug("Diff-snapshot comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -925,7 +928,7 @@ def handle_diff_snapshot_command(
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json" or errors_as_json()):
             return False, False, None
-        report_error(f"Failed to compare against snapshot: {e!s}", error_type=_failure_type(e), cause=e)
+        report_error(f"Failed to compare against snapshot: {error_text(e)}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         logger.debug("Diff-snapshot comparison failed", exc_info=True)
         return False, False, None
@@ -1098,6 +1101,6 @@ def handle_compare_snapshots_command(
         logger.debug("Snapshot comparison failed", exc_info=True)
         return False, False, None
     except Exception as e:
-        report_error(f"Failed to compare snapshots (unexpected): {e!s}", error_type=_failure_type(e))
+        report_error(f"Failed to compare snapshots (unexpected): {error_text(e)}", error_type=_failure_type(e))
         logger.debug("Unexpected snapshot comparison error", exc_info=True)
         return False, False, None

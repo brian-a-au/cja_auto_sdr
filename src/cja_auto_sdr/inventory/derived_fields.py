@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.frames import component_records
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.inventory.utils import (
@@ -403,9 +404,9 @@ class DerivedFieldInventoryBuilder:
                 return None
         except (json.JSONDecodeError, TypeError) as e:
             component_name = self._coerce_display_text(row.get("name", "Unknown"), fallback="Unknown")
-            self.logger.warning(f"Failed to parse fieldDefinition for '{component_name}': {e}")
+            self.logger.warning(f"Failed to parse fieldDefinition for '{component_name}': {error_text(e)}")
             if stats:
-                stats.record_skip(f"JSON parse error: {e}", component_name)
+                stats.record_skip(f"JSON parse error: {error_text(e)}", component_name)
             return None
 
         if not isinstance(functions, list) or len(functions) == 0:

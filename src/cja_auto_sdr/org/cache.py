@@ -18,6 +18,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import load_json, load_json_cached, write_json_atomic
 from cja_auto_sdr.core.locks import backends as _lock_backends
 from cja_auto_sdr.core.locks.manager import LockManager, normalize_lock_stale_threshold_seconds
@@ -692,7 +693,7 @@ class OrgReportCache:
                 has_description=entry.get("has_description", False),
             )
         except (ValueError, TypeError) as e:
-            self.logger.debug("Cache deserialization failed for %s: %s", dv_id, e)
+            self.logger.debug("Cache deserialization failed for %s: %s", dv_id, error_text(e))
             return None
 
     def put(

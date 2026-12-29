@@ -16,6 +16,7 @@ import time
 from types import FrameType
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.logging import emit_diagnostic, setup_logging
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.snapshot import SnapshotManager, parse_duration_seconds
@@ -207,7 +208,7 @@ def run_watch(args: argparse.Namespace, *, cja: cjapy.CJA | None = None) -> int:
         except RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as exc:
             # cjapy signs in while it builds the client, so bad credentials or an
             # unreachable host end up here.
-            print(f"ERROR: Failed to connect to CJA API: {exc}", file=sys.stderr)
+            print(f"ERROR: Failed to connect to CJA API: {error_text(exc)}", file=sys.stderr)
             return 1
 
     snapshot_manager = SnapshotManager(logger=_logger)

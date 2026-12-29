@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import CACHE_KEY_HASH_LENGTH
+from cja_auto_sdr.core.exceptions import error_text
 
 if TYPE_CHECKING:
     from multiprocessing.managers import SyncManager
@@ -154,7 +155,7 @@ class ValidationCache:
             return _validation_cache_key(df, item_type, required_fields, critical_fields)
 
         except (TypeError, KeyError, ValueError) as e:
-            self.logger.warning("Error generating cache key: %s. Cache disabled for this call.", e)
+            self.logger.warning("Error generating cache key: %s. Cache disabled for this call.", error_text(e))
             # Return unique key to force cache miss
             return _unique_error_key()
 
@@ -422,7 +423,7 @@ class SharedValidationCache:
             return _validation_cache_key(df, item_type, required_fields, critical_fields)
 
         except (TypeError, KeyError, ValueError) as e:
-            self.logger.warning("Error generating cache key: %s. Cache disabled for this call.", e)
+            self.logger.warning("Error generating cache key: %s. Cache disabled for this call.", error_text(e))
             # Return unique key to force cache miss
             return _unique_error_key()
 

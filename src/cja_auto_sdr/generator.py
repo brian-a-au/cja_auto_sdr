@@ -954,7 +954,7 @@ def _log_optional_inventory_failure(
 ) -> None:
     """Log non-fatal optional inventory failures consistently."""
     if summary_mode:
-        logger.warning(f"Failed to build {inventory_label}: {error}")
+        logger.warning(f"Failed to build {inventory_label}: {error_text(error)}")
     else:
         logger.error(_format_error_msg(f"during {inventory_label}", error=error))
         logger.info(f"Continuing with SDR generation despite {inventory_label} errors")
@@ -1090,9 +1090,9 @@ def _run_data_quality_validation(
         return DataQualityValidationResult(
             data_quality_df=_empty_data_quality_dataframe(),
             status="failed",
-            status_detail=f"Failed ({e})",
+            status_detail=f"Failed ({error_text(e)})",
             failed=True,
-            error_message=str(e),
+            error_message=error_text(e),
         )
     finally:
         perf_tracker.end("Data Quality Validation")
@@ -1521,7 +1521,7 @@ def _refetch_git_snapshot_for_commit(
             )
         print(ConsoleColors.warning("  Could not fetch snapshot data: CJA client initialization failed"))
     except RECOVERABLE_GIT_SNAPSHOT_REFETCH_EXCEPTIONS as e:
-        print(ConsoleColors.warning(f"  Could not fetch snapshot data: {e}"))
+        print(ConsoleColors.warning(f"  Could not fetch snapshot data: {error_text(e)}"))
         _print_api_hint(e, file=sys.stdout)
     if needs_fetch:
         return None
@@ -2989,7 +2989,7 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
             logger.error("  1. Outdated cjapy version - try: pip install --upgrade cjapy")
             logger.error("  2. CJA connection not properly initialized")
             logger.error("  3. Authentication failed silently")
-            logger.debug(f"AttributeError details: {e}")
+            logger.debug(f"AttributeError details: {error_text(e)}")
             return False
         except (APIError, ConfigurationError, OSError) as api_error:
             logger.error(f"API call failed: {api_error!s}")
@@ -3038,7 +3038,7 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
                         logger.info(f"  ... and {available_count - 10} more")
                     logger.info("")
             except (APIError, AttributeError, KeyError, TypeError, ValueError) as list_error:
-                logger.debug(f"Could not list available data views: {list_error!s}")
+                logger.debug(f"Could not list available data views: {error_text(list_error)}")
 
             # Show enhanced error message
             error_msg = ErrorMessageHelper.get_data_view_error_message(data_view_id, available_count=available_count)
@@ -3067,7 +3067,7 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
                 raise TypeError(f"Expected components payload to be dict, got {type(components).__name__}")
         except (AttributeError, KeyError, TypeError, ValueError) as payload_error:
             logger.error("Malformed data view payload returned by API")
-            logger.debug(f"Payload validation error: {payload_error!s}")
+            logger.debug(f"Payload validation error: {error_text(payload_error)}")
             return False
 
         logger.info("✓ Data view validated successfully!")
@@ -3096,7 +3096,7 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
         logger.error("=" * BANNER_WIDTH)
         logger.error("DATA VIEW VALIDATION ERROR")
         logger.error("=" * BANNER_WIDTH)
-        logger.error(f"Unexpected error during validation: {e!s}")
+        logger.error(f"Unexpected error during validation: {error_text(e)}")
         logger.exception("Full error details:")
         logger.error("")
         logger.error("Please verify:")
@@ -3247,16 +3247,18 @@ def process_inventory_summary(
         # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and the code below reads the error answer
         raw_lookup = cja.getDataView(data_view_id)
     except RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
-        report_error(f"Failed to fetch data view: {e}", error_type="connectivity_error", cause=e)
+        report_error(f"Failed to fetch data view: {error_text(e)}", error_type="connectivity_error", cause=e)
         _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
-        return {"error": redact_text(str(e))}
+        return {"error": redact_text(error_text(e))}
     except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
         if isinstance(e, SystemError):
             raise
-        report_error(f"Failed to fetch data view (unexpected): {e}", error_type="connectivity_error", cause=e)
+        report_error(
+            f"Failed to fetch data view (unexpected): {error_text(e)}", error_type="connectivity_error", cause=e
+        )
         _print_api_hint(e, context="data_view_lookup", enabled=not errors_as_json())
         logger.debug("Unexpected error fetching data view", exc_info=True)
-        return {"error": redact_text(str(e))}
+        return {"error": redact_text(error_text(e))}
 
     lookup_assessment = _assess_dataview_lookup_payload(raw_lookup, expected_data_view_id=data_view_id)
     tolerated_legacy_lookup = (
@@ -3587,6 +3589,8 @@ def process_single_dataview(
     allow_partial_for_sdr = allow_partial and not quality_report_only
     partial_reasons: list[str] = []
 
+    output_files: list[str] = []
+
     def _finalize_result(
         *,
         data_view_name: str,
@@ -3595,7 +3599,11 @@ def process_single_dataview(
         partial_reasons_override: Iterable[str] | None = None,
         **kwargs: Any,
     ) -> ProcessingResult:
-        """Build terminal results with the current partial-run context attached."""
+        """Build terminal results with the current partial-run context attached.
+
+        A failed result also names the files that were finished before the failure.
+        """
+        kwargs.setdefault("output_files", list(output_files))
         return _build_processing_result(
             data_view_id=data_view_id,
             data_view_name=data_view_name,
@@ -4149,7 +4157,7 @@ def process_single_dataview(
                     return encode_json_cell(value)
                 return value
             except (TypeError, ValueError) as e:
-                logger.warning(f"Error formatting JSON cell: {e!s}")
+                logger.warning(f"Error formatting JSON cell: {error_text(e)}")
                 return str(value)
 
         # --json-typed reads metrics/dimensions before display formatting below.
@@ -4330,8 +4338,6 @@ def process_single_dataview(
                     f"Use --output-dir.",
                     file=sys.stderr,
                 )
-
-        output_files = []
 
         try:
             if redirect_makedirs is not None:
@@ -4670,45 +4676,43 @@ def process_single_dataview(
                 data_view_name=dv_name,
                 success=False,
                 error_message=f"Permission denied: {e!s}",
-                output_files=list(output_files),
                 failure_code=FAILURE_CODE_OUTPUT_PERMISSION_DENIED,
                 failure_reason="output_permission_denied",
             )
         except (OutputError, XlsxWriterException, OSError, KeyError, TypeError, ValueError) as e:
-            logger.critical("Failed to generate output file: %s", e)
+            logger.critical("Failed to generate output file: %s", error_text(e))
             logger.exception("Full exception details:")
             logger.info("=" * BANNER_WIDTH)
             logger.info("EXECUTION FAILED")
             logger.info("=" * BANNER_WIDTH)
             logger.info("Data View: %s (%s)", dv_name, data_view_id)
-            logger.info("Error: %s", e)
+            logger.info("Error: %s", error_text(e))
             logger.info("Duration: %.2fs", time.perf_counter() - start_time)
             logger.info("=" * BANNER_WIDTH)
             flush_logging_handlers(logger)
             return _finalize_result(
                 data_view_name=dv_name,
                 success=False,
-                error_message=str(e),
-                output_files=list(output_files),
+                error_message=error_text(e),
                 failure_code=FAILURE_CODE_OUTPUT_WRITE_FAILED,
                 failure_reason=f"output_write_failed:{type(e).__name__}",
             )
 
     except Exception as e:  # Intentional: top-level processing boundary for API + runtime errors
-        logger.critical("Unexpected error processing data view %s: %s", data_view_id, e)
+        logger.critical("Unexpected error processing data view %s: %s", data_view_id, error_text(e))
         logger.exception("Full exception details:")
         logger.info("=" * BANNER_WIDTH)
         logger.info("EXECUTION FAILED")
         logger.info("=" * BANNER_WIDTH)
         logger.info("Data View ID: %s", data_view_id)
-        logger.info("Error: %s", e)
+        logger.info("Error: %s", error_text(e))
         logger.info("Duration: %.2fs", time.perf_counter() - start_time)
         logger.info("=" * BANNER_WIDTH)
         flush_logging_handlers(logger)
         return _finalize_result(
             data_view_name="Unknown",
             success=False,
-            error_message=str(e),
+            error_message=error_text(e),
             failure_code=FAILURE_CODE_UNEXPECTED_RUNTIME_ERROR,
             failure_reason=f"unexpected_runtime_error:{type(e).__name__}",
         )
@@ -4767,7 +4771,7 @@ def run_dry_run(
 
     def _dry_run_error_text(error: Exception) -> str:
         """Return a stable non-empty error string for user-facing dry-run output."""
-        text = redact_text(str(error).strip())
+        text = redact_text(error_text(error).strip())
         return text or error.__class__.__name__
 
     def _fail_dry_run_api_connection(error: Exception) -> bool:
@@ -4897,7 +4901,7 @@ def run_dry_run(
         except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
             if isinstance(e, SystemError):
                 raise
-            logger.debug(f"Unexpected dry-run validation error for {dv_id}: {e!s}", exc_info=True)
+            logger.debug(f"Unexpected dry-run validation error for {dv_id}: {error_text(e)}", exc_info=True)
             _print_dry_run_data_view_error(e, context="data_view_lookup")
             invalid_count += 1
             all_passed = False
@@ -4945,7 +4949,7 @@ def run_dry_run(
         except Exception as e:  # Residual non-API failures (e.g. cjapy internals)
             if isinstance(e, SystemError):
                 raise
-            logger.debug(f"Unexpected dry-run component validation error for {dv_id}: {e!s}", exc_info=True)
+            logger.debug(f"Unexpected dry-run component validation error for {dv_id}: {error_text(e)}", exc_info=True)
             _print_dry_run_data_view_error(e)
             invalid_count += 1
             all_passed = False
@@ -5581,6 +5585,7 @@ from cja_auto_sdr.cli.commands.discovery import (
     _to_numeric_sort_value,
     _to_searchable_text,
 )
+from cja_auto_sdr.core.exceptions import error_text
 
 if TYPE_CHECKING:
     from cja_auto_sdr.cli.commands.stats import StatsRow
@@ -6452,7 +6457,7 @@ def _populate_org_report_advisory_rollup(
 ) -> None:
     """Compute advisory rollup from org-report result and store in runtime_details.
 
-    This is a best-effort helper — failures are silently ignored so that
+    This is a best-effort helper: a failure is only a warning, so that
     advisory computation never breaks the org-report flow.
     """
     if runtime_details is None:
@@ -6462,8 +6467,10 @@ def _populate_org_report_advisory_rollup(
 
         advisory_summary = build_org_report_advisories(result, trending=trending)
         runtime_details["advisory_rollup"] = build_advisory_rollup(advisory_summary)
-    except Exception:
-        logging.getLogger("org_report").debug("Advisory rollup computation failed", exc_info=True)
+    except Exception as e:  # noqa: BLE001 - advisories are an extra, so the report goes on without them
+        logging.getLogger("org_report").warning(
+            "Advisory rollup computation failed: %s. The run summary has no advisories.", error_text(e)
+        )
 
 
 def _org_report_failure_type(error: Exception, *, signed_in: bool) -> str:
@@ -6587,7 +6594,7 @@ def run_org_report(
         listing_error = getattr(analyzer, "listing_error", None)
         if isinstance(listing_error, Exception):
             # The list of data views is unknown, so "nothing matches" would be a wrong answer.
-            _fail(f"Failed to list data views: {listing_error}", "connectivity_error", cause=listing_error)
+            _fail(f"Failed to list data views: {error_text(listing_error)}", "connectivity_error", cause=listing_error)
             _print_api_hint(listing_error, file=status_stream, enabled=not errors_as_json())
             return False, False
 
@@ -6625,7 +6632,7 @@ def run_org_report(
                 _fail(str(exc), "input_error")
             except RECOVERABLE_API_EXCEPTIONS as e:
                 comparison_failed = True
-                _fail(f"Could not compare reports: {e}", "input_error")
+                _fail(f"Could not compare reports: {error_text(e)}", "input_error")
 
         # Trending analysis (v3.4.0)
         trending = None
@@ -6854,7 +6861,7 @@ def run_org_report(
         failure_type = _org_report_failure_type(e, signed_in=analyzer is not None)
         if isinstance(e, OSError) and failure_type == "output_error":
             name_the_target(e, output_path or output_dir)
-        _fail(f"Org report failed: {e!s}", failure_type, cause=e)
+        _fail(f"Org report failed: {error_text(e)}", failure_type, cause=e)
         _print_api_hint(e, file=status_stream, enabled=not errors_as_json())
         # The "org_report" logger has no handler, so a traceback here would go to the terminal.
         if isinstance(e, RECOVERABLE_ORG_REPORT_EXCEPTIONS):
@@ -7310,6 +7317,30 @@ def _warn_sdr_mode_ignored_auto_snapshot(args: argparse.Namespace) -> None:
     )
 
 
+_MODES_WITHOUT_POSITIONAL_DATA_VIEWS = frozenset(
+    {
+        RunMode.COMPARE_SNAPSHOTS,
+        RunMode.CONFIG_STATUS,
+        RunMode.DISCOVERY,
+        RunMode.GIT_INIT,
+        RunMode.NOTION_PRINT_SCHEMA,
+        RunMode.ORG_REPORT,
+        RunMode.PROFILE_MANAGEMENT,
+        RunMode.SAMPLE_CONFIG,
+        RunMode.VALIDATE_CONFIG,
+    }
+)
+
+
+def _warn_data_views_ignored(args: argparse.Namespace, inferred_mode: RunMode) -> None:
+    """Warn about data view arguments of a mode that does not read them, e.g. ``--list-metrics ID ANOTHER_ID``."""
+    ignored = getattr(args, "data_views", None)
+    if not ignored or inferred_mode not in _MODES_WITHOUT_POSITIONAL_DATA_VIEWS:
+        return
+    names = ", ".join(str(item) for item in ignored)
+    print(ConsoleColors.warning(f"Warning: this command ignores these data view arguments: {names}"), file=sys.stderr)
+
+
 def _git_commit_ignored_scope(args: argparse.Namespace, inferred_mode: RunMode) -> str | None:
     """Return the mode, as text for a warning, when it never runs the --git-commit step."""
     if inferred_mode == RunMode.SDR:
@@ -7759,19 +7790,23 @@ def _dispatch_post_validation_report_modes(
                 sys.exit(1)
         else:
             with _name_resolution_logger(args) as temp_logger:
-                resolved_ids, stats_name_map = resolve_data_view_names(
+                resolution_result = resolve_data_view_names(
                     data_view_inputs,
                     args.config_file,
                     temp_logger,
                     profile=getattr(args, "profile", None),
                     match_mode=getattr(args, "name_match", "exact"),
+                    include_diagnostics=True,
                 )
+            resolved_ids, stats_name_map, stats_resolution_diagnostics = _coerce_name_resolution_result(
+                resolution_result
+            )
 
             if not resolved_ids:
                 _emit_discovery_error(
-                    "No valid data views found",
+                    stats_resolution_diagnostics.error_message or "No valid data views found",
                     is_machine_readable=_stderr_errors_as_json(args),
-                    error_type="not_found",
+                    error_type=stats_resolution_diagnostics.error_type or "not_found",
                     human_to_stderr=True,
                 )
                 sys.exit(1)
@@ -7940,6 +7975,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
     # Early-exit standalone modes still dispatch before deeper normalization
     # and runtime validation, but only after semantic validation runs against
     # the correct standalone policy view of the parsed argv.
+    _warn_data_views_ignored(args, inferred_mode)
     _dispatch_prevalidation_mode(args, inferred_mode, run_state=run_state)
 
     run_summary_to_stdout = getattr(args, "run_summary_json", None) in ("-", "stdout")
@@ -8660,7 +8696,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
                 else:
                     print(ConsoleColors.success(f"Quality report written to: {report_target}"))
         except (OSError, OutputError, KeyError, TypeError, ValueError) as e:
-            report_error(f"Failed to write quality report: {e!s}", error_type="output_error")
+            report_error(f"Failed to write quality report: {error_text(e)}", error_type="output_error")
             overall_failure = True
 
     fail_on_quality = getattr(args, "fail_on_quality", None)
@@ -8756,7 +8792,9 @@ def main() -> None:
                 write_run_summary_output(summary_payload, run_summary_output, output_dir=output_dir)
             except Exception as e:  # Intentional: finally-block guard; must not mask original exception
                 print(
-                    ConsoleColors.warning(f"Warning: Failed to write run summary to '{run_summary_output}': {e!s}"),
+                    ConsoleColors.warning(
+                        f"Warning: Failed to write run summary to '{run_summary_output}': {error_text(e)}"
+                    ),
                     file=sys.stderr,
                 )
                 if exit_code == 0:

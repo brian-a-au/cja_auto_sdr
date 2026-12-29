@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 
 from cja_auto_sdr.core.constants import CREDENTIAL_FIELDS, ENV_VAR_MAPPING, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
 
 if TYPE_CHECKING:
@@ -454,7 +455,7 @@ def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
 
         written = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
     except _DOTENV_READ_EXCEPTIONS as e:
-        logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, e)
+        logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, error_text(e))
         return {}
     blocked = {*ENV_VAR_MAPPING.values(), "CJA_PROFILE"}
     wanted = set(names) - blocked

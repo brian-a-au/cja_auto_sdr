@@ -18,6 +18,7 @@ from cja_auto_sdr.core.credential_notices import (
     note_file_keys,
     warn_if_readable_by_others,
 )
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json, load_json, write_json_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
@@ -68,7 +69,7 @@ def _print_api_connection_failure(
 
     hint = _api_connection_hint(exc)
     label = "API connection failed (unexpected)" if unexpected and hint is None else "API connection failed"
-    summary = api_connection_error_summary(exc) or redact_text(str(exc))
+    summary = api_connection_error_summary(exc) or redact_text(error_text(exc))
     print(generator.ConsoleColors.error(f"  \u2717 {label}: {summary}"))
     if hint:
         print()
@@ -124,7 +125,7 @@ def _read_config_status_file(config_file: str, logger: AnyLogger) -> tuple[dict[
         return None, f"Cannot read {config_file}: {e}"
     except (TypeError, ValueError) as e:
         logger.debug("Unexpected error reading config file in --config-status", exc_info=True)
-        return None, f"Cannot read {config_file}: {e}"
+        return None, f"Cannot read {config_file}: {error_text(e)}"
 
     if not isinstance(payload, dict):
         return None, f"{config_file} must contain a JSON object"

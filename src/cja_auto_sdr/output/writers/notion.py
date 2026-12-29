@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 
 import pandas as pd
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.pools import cancel_on_error
 from cja_auto_sdr.core.text import cut_text
@@ -382,17 +383,25 @@ def _extract_retry_after_seconds(err: Exception) -> float | None:
         return None
 
 
+_NO_ANSWER_ERROR_NAMES = frozenset({"RequestTimeoutError", "TransportError"})
+"""Names of the base classes for "no answer came": the time limit of notion_client, and httpx connection errors."""
+_NOTION_API_ERROR_NAMES = frozenset({"APIResponseError", "HTTPResponseError"}) | _NO_ANSWER_ERROR_NAMES
+
+
+def _has_base_named(err: Exception, names: frozenset[str]) -> bool:
+    """Compare class names, so notion_client does not have to be importable when this module loads."""
+    return any(c.__name__ in names for c in type(err).__mro__)
+
+
 def _is_notion_api_error(err: Exception) -> bool:
-    """Best-effort check for a notion_client APIResponseError without forcing import."""
-    if err.__class__.__name__ in {"APIResponseError", "HTTPResponseError"}:
-        return True
-    # Walk the MRO by class name so we don't depend on notion_client being
-    # importable at module-load time.
-    return any(c.__name__ in {"APIResponseError", "HTTPResponseError"} for c in type(err).__mro__)
+    """Whether a call to Notion failed: an error answer, or no answer at all."""
+    return _has_base_named(err, _NOTION_API_ERROR_NAMES)
 
 
 def _friendly_notion_error_message(err: Exception) -> str:
     """Map a Notion API error to a friendly, actionable message."""
+    if _has_base_named(err, _NO_ANSWER_ERROR_NAMES):
+        return f"The Notion API did not answer: {error_text(err)}. Check the network connection and try again."
     code = _extract_api_error_code(err)
     if code in {"unauthorized", "restricted_resource"}:
         return (
@@ -410,8 +419,8 @@ def _friendly_notion_error_message(err: Exception) -> str:
     if code == "rate_limited":
         return "Notion API rate limit exceeded after retries. Try again later or reduce concurrency."
     if code == "validation_error":
-        return f"Notion API rejected the payload: {err}"
-    return f"Notion API call failed ({code or 'unknown error'}): {err}"
+        return f"Notion API rejected the payload: {error_text(err)}"
+    return f"Notion API call failed ({code or 'unknown error'}): {error_text(err)}"
 
 
 def _call_with_rate_limit_retry(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns

@@ -6,6 +6,9 @@ with context about what went wrong and how to fix it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import TracebackType
+
 
 class CJASDRError(Exception):
     """Base exception for all CJA SDR errors."""
@@ -329,6 +332,47 @@ def _api_connection_hint_status_from_message(message: str) -> int | None:
     return None
 
 
+def _client_answer(exc: BaseException) -> tuple[bool, Mapping[str, object] | None]:
+    """Return whether *exc* comes from the code of cjapy, and the error body that cjapy could not read.
+
+    cjapy reads ``answer["content"]`` with no check. For an error body this raises ``KeyError('content')``,
+    and only the variables of that function still hold what Adobe answered.
+    """
+    in_client = False
+    step: TracebackType | None = exc.__traceback__
+    answer = None
+    while step is not None:
+        if str(step.tb_frame.f_globals.get("__name__", "")).partition(".")[0] == "cjapy":
+            in_client = True
+            for value in step.tb_frame.f_locals.values():
+                if isinstance(value, dict) and value.keys() & {"error", "errorCode", "statusCode", "message"}:
+                    answer = value
+        step = step.tb_next
+    return in_client, answer
+
+
+def error_text(exc: BaseException) -> str:
+    """Return the text of *exc* for a message that a user reads. Use it in place of ``str(exc)``.
+
+    ``str()`` of a ``KeyError`` is only the key in quotes, and an error inside cjapy speaks about Python
+    types. Both mean that Adobe sent an answer without the expected data, so this says what the answer was.
+    """
+    if not isinstance(exc, (LookupError, TypeError, AttributeError)) or isinstance(exc, CJASDRError):
+        return str(exc) or type(exc).__name__
+    in_client, answer = _client_answer(exc)
+    if answer is not None:
+        from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
+
+        status = min(extract_http_status_codes(answer), default=None)
+        message = next((answer[key] for key in ("message", "error", "errorCode") if answer.get(key)), "no message")
+        return f"Adobe answered with HTTP {status}: {message}" if status else f"Adobe answered with an error: {message}"
+    if in_client or (isinstance(exc, KeyError) and exc.args == ("content",)):
+        return "Adobe sent an answer without the expected data"
+    if isinstance(exc, KeyError):
+        return f"the expected key {exc} is missing"
+    return str(exc) or type(exc).__name__
+
+
 def _api_connection_hint_status(exc: Exception) -> int | None:
     """Extract a 401/403 status from structured error metadata or message text."""
     from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
@@ -355,6 +399,11 @@ def api_connection_hint(exc: Exception, *, context: str | None = None) -> str | 
         key = str(exc).strip("'\"")
         if key != "content":
             return None
+        _, answer = _client_answer(exc)
+        if answer is not None:
+            # Adobe did answer, so the advice for an empty answer does not fit.
+            status_text = error_text(exc).partition(":")[0].removeprefix("Adobe answered with ")
+            return api_connection_hint(RuntimeError(status_text), context=context)
         return (
             "Hint: This usually means the API returned an empty or malformed response.\n"
             "      Verify that both the CJA API and AEP API are added to your Adobe\n"
@@ -405,9 +454,9 @@ def api_connection_error_summary(exc: Exception, *, context: str | None = None) 
     to ``str(exc)`` in that case.
     """
     if isinstance(exc, KeyError):
-        if str(exc).strip("'\"") == "content":
-            return "empty or malformed API response"
-        return None
+        if str(exc).strip("'\"") != "content":
+            return None
+        return error_text(exc) if _client_answer(exc)[1] is not None else "empty or malformed API response"
 
     status = _api_connection_hint_status(exc)
     normalized_context = _normalize_api_connection_hint_context(

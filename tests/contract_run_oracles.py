@@ -8,6 +8,7 @@ see, so they need no change for a new mode, format or writer.
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import json
 import re
@@ -39,6 +40,7 @@ SUCCESS_CLAIM = re.compile(
 TRACEBACK = "Traceback (most recent call last)"
 
 
+@functools.cache  # The real parser needs 5 ms, and several rules ask for the same command line.
 def parsed(argv: tuple[str, ...]) -> Namespace:
     """What the command line asks for, as the real parser reads it."""
     from cja_auto_sdr.cli.parser import parse_arguments
@@ -156,12 +158,11 @@ def report_files(result: CliResult) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def traceback_problems(result: CliResult, *, client_fails: bool = False) -> list[str]:
+def traceback_problems(result: CliResult) -> list[str]:
     """No exception may leave ``main()``, and none may be printed.
 
     The record of a logger can hold a traceback on purpose (``logger.exception``), so a
-    traceback after a log record of the level ERROR is allowed. With *client_fails* the error
-    comes from inside cjapy, so its message may be one of Python.
+    traceback after a log record of the level ERROR is allowed.
     """
     if result.escaped is not None:
         return [f"{type(result.escaped).__name__} left main(): {result.escaped}"]
@@ -172,8 +173,30 @@ def traceback_problems(result: CliResult, *, client_fails: bool = False) -> list
         records = [line for line in before.splitlines() if TEXT_LOG_RECORD.match(line)]
         if found and not any(re.search(r"(ERROR|CRITICAL) - ", record) for record in records):
             return ["a Python traceback is on the terminal"]
-        if (found := INTERPRETER_MESSAGE.search(text)) and not client_fails:
+        messages = "\n".join(line for line in _messages(text) if not re.match(r"\w+Error: ", line))
+        if found := INTERPRETER_MESSAGE.search(messages):
             return [f"a message for the user is an error text of Python itself: {found[0]!r}"]
+    return bare_key_problems(result)
+
+
+def _messages(text: str) -> Iterator[str]:
+    """The lines of a stream. Of a JSON log record it is only the message, without the traceback next to it."""
+    for line in text.splitlines():
+        record = json_document(line) if line.startswith('{"timestamp"') else None
+        yield str(record["message"]) if isinstance(record, dict) and "message" in record else line
+
+
+def bare_key_problems(result: CliResult) -> list[str]:
+    """No message ends in a quoted key only, as ``Failed to list data views: 'content'`` does."""
+    texts = [f"error: {entry['error']}" for entry in json_errors(result)]
+    texts += _messages(result.stdout + "\n" + result.stderr)
+    for text in texts:
+        # An OSError ends in a quoted path, so a text with a slash is not the text of a KeyError.
+        # A line that starts with KeyError is the last line of the traceback of a log record.
+        failed = r"(?!\w+Error: )[^{}]*(?:ERROR|[Ee]rror|[Ff]ailed|[Cc]ould not)\b[^{}]*(?:: |\()"
+        bare = re.fullmatch(failed + r"['\"]([^'\"/\\]+)['\"][).]*", text.strip())
+        if bare and not any(bare[1] in argument or argument in bare[1] for argument in result.argv):
+            return [f"str() of a KeyError is only the key, and it says nothing to the user: {text!r}"]
     return []
 
 
@@ -288,7 +311,7 @@ def lost_neighbour_problems(result: CliResult, healthy: CliResult, neighbours: I
 def report(problems: dict[str, list[str]], rule: str) -> str:
     """One assertion message for the broken rules of many runs."""
     lines = [f"  {name}: {problem}" for name, found in problems.items() for problem in found]
-    return "\n".join([f"{len(lines)} broken rule(s).", *lines[:25], rule])
+    return "\n".join([f"{len(lines)} broken rule(s).", *lines[:250], rule])
 
 
 # ---------------------------------------------------------------------------

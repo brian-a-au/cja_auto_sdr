@@ -155,11 +155,10 @@ def dispatch_inventory_summary_mode(
     """Handle ``--inventory-summary`` mode and exit."""
     output_file = getattr(args, "output", None)
     if output_file and len(data_views) > 1:
-        print(
-            generator.ConsoleColors.error(
-                "ERROR: --output with --inventory-summary takes one data view; use --output-dir for several."
-            ),
-            file=sys.stderr,
+        report_error(
+            "--output with --inventory-summary takes one data view; use --output-dir for several. "
+            f"The arguments match {len(data_views)} data views: {', '.join(data_views)}",
+            error_type="invalid_arguments",
         )
         sys.exit(1)
 

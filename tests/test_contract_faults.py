@@ -210,8 +210,12 @@ def endpoints(result: CliResult) -> list[str]:
     return list(dict.fromkeys(path for _, path in result.requests))
 
 
+SMALL_REPORT = dict.fromkeys(("batch", "sdr_inventory_only"), ("--format", "markdown"))
+"""These modes run the same writers as the mode sdr. An Excel file takes longer than the rest of the run."""
+
+
 def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace: Workspace) -> dict[str, list[str]]:
-    argv = (*mode.argv, *options)
+    argv = (*mode.argv, *SMALL_REPORT.get(mode.name, ()))
     if options:  # The run with JSON output also covers the lookup by name.
         argv = (*by_name(mode.argv), *options)
     with_inventory = (*argv, "--include-segments", "--include-calculated")
@@ -219,15 +223,17 @@ def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace:
         argv = with_inventory
     healthy = run_cli(argv, workspace, org=org)
     streams_json = bool(options) and json_document(healthy.stdout) is not None
+    paths = endpoints(healthy)
+    two_views = any(DV_ID in path for path in paths) and any(DV_ID_2 in path for path in paths)
     problems = {}
-    for path in endpoints(healthy):
+    for path in paths:
         for number, (fault, answer) in enumerate(API_FAULTS.items()):
             if number % 2 == bool(options) and fault not in ("HTTP 500", "ConnectionError"):
                 continue  # Each fault runs with one of the two outputs, the two common ones with both.
+            if two_views and (DV_ID in path or DV_ID_2 in path) and number // 2 % 2 == (DV_ID_2 in path):
+                continue  # The endpoints of the two data views are the same code, so they share the faults.
             result = run_cli(argv, workspace, org=org.fail(re.escape(path) + "$", **answer))
-            # cjapy itself fails on a JSON answer that is no object.
-            client_fails = not isinstance(answer.get("body", {}), dict)
-            found = [*traceback_problems(result, client_fails=client_fails), *hidden_failure_problems(result, healthy)]
+            found = [*traceback_problems(result), *hidden_failure_problems(result, healthy)]
             found += error_report_problems(result, json_expected=streams_json)
             found += zero_problems(result, healthy, endpoint_kind(path))
             if "diff" not in mode.name:  # A comparison needs both of its data views.
@@ -350,6 +356,8 @@ def _write_options(mode: Mode) -> dict[str, tuple[str, ...]]:
     parser = parse_arguments(return_parser=True, enable_autocomplete=False)
     formats = next(action.choices for action in parser._actions if "--format" in action.option_strings)
     single = [name for name in formats if name not in ("notion", "all", "reports", "data", "ci")]
+    if mode.name in SMALL_REPORT:
+        single = ["json", "markdown"]
     cases = {f"--output, {name}": ("--format", name, "--output", TARGET) for name in single}
     cases["--output-dir"] = ("--output-dir", TARGET)
     cases["--output-dir, json"] = ("--format", "json", "--output-dir", TARGET)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.error_policies import RECOVERABLE_GIT_SUBPROCESS_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import write_json_atomic_compatible, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.diff.models import DataViewSnapshot, DiffResult
@@ -69,7 +70,7 @@ def _format_git_boundary_error(exc: Exception, *, timeout_message: str, generic_
         return timeout_message
     if isinstance(exc, FileNotFoundError):
         return "Git not found - ensure Git is installed and in PATH"
-    return f"{generic_prefix}: {exc!s}"
+    return f"{generic_prefix}: {error_text(exc)}"
 
 
 def git_repository_state(path: Path) -> GitRepositoryState:

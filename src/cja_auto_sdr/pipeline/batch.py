@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
 from cja_auto_sdr.core.error_output import errors_as_json, report_failed_result
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
 from cja_auto_sdr.core.text import cut_text
@@ -293,7 +294,7 @@ class BatchProcessor:
                         except Exception as e:  # Intentional: batch worker resilience boundary
                             is_expected = isinstance(e, generator.RECOVERABLE_BATCH_WORKER_EXCEPTIONS)
                             prefix = "EXCEPTION" if is_expected else "UNEXPECTED EXCEPTION"
-                            self.logger.error("[%s] ✗ %s: %s - %s", self.batch_id, dv_id, prefix, e)
+                            self.logger.error("[%s] ✗ %s: %s - %s", self.batch_id, dv_id, prefix, error_text(e))
                             if not is_expected:
                                 self.logger.debug("Unexpected batch worker error", exc_info=True)
                             results["failed"].append(
@@ -302,7 +303,7 @@ class BatchProcessor:
                                     data_view_name="Unknown",
                                     success=False,
                                     duration=0,
-                                    error_message=str(e),
+                                    error_message=error_text(e),
                                     failure_code=generator.FAILURE_CODE_BATCH_WORKER_EXCEPTION,
                                     failure_reason=f"batch_worker_exception:{type(e).__name__}",
                                 ),

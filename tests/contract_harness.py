@@ -20,6 +20,7 @@ only for output of worker processes, for hash seeds and for signals.
 
 from __future__ import annotations
 
+import argparse
 import builtins
 import copy
 import io
@@ -617,6 +618,9 @@ def _snapshot_tree(root: Path) -> dict[str, tuple[int, int, int]]:
     return state
 
 
+_INPUT_FILES: dict[str, bytes] = {}
+
+
 @dataclass
 class Workspace:
     """A folder with credentials and, on demand, the input files that some modes need."""
@@ -642,10 +646,18 @@ class Workspace:
         ]
 
     def _run_once(self, target: Path, argv: Iterable[str]) -> Path:
+        """Make an input file with the CLI itself. Later workspaces get a copy, because the data is always the same."""
         if not target.exists():
-            result = run_cli(argv, self, org=healthy_org())
+            arguments = tuple(argv)
+            key = " ".join(arguments).replace(str(target), "TARGET")
+            if key in _INPUT_FILES:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(_INPUT_FILES[key])
+                return target
+            result = run_cli(arguments, self, org=healthy_org())
             if not target.exists():
                 raise AssertionError(f"The setup command did not write {target}.\n{result.describe()}")
+            _INPUT_FILES[key] = target.read_bytes()
         return target
 
     def make_snapshot(self) -> Path:
@@ -699,6 +711,7 @@ def _environment(workspace: Workspace, env: dict[str, str] | None) -> dict[str, 
         RETRY_BASE_DELAY="0",
         NO_COLOR="1",
         COLUMNS="120",
+        GIT_TEMPLATE_DIR="",  # git init then copies no sample hooks.
     )
     kept.update(env or {})
     return kept
@@ -747,6 +760,8 @@ def run_cli(
             patch.object(sys, "stdin", io.StringIO("")),
             patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
+            # The help texts are the same in every run, and Python 3.14 needs half of the time of the parser to check them.
+            patch.object(argparse._ActionsContainer, "_check_help", lambda _parser, _action: None, create=True),
             patch.object(sign_in, "post_token_request", _token),
             fake.installed(),
             redirect_stdout(out),

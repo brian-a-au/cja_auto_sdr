@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from cja_auto_sdr.core.api_types import DataViewPayload
     from cja_auto_sdr.core.logging import AnyLogger
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.org.cache import OrgReportCache, OrgReportLock
 
 # The only component fields the org report reads besides the default ``id`` and
@@ -392,7 +393,7 @@ class OrgComponentAnalyzer:
             try:
                 future.cancel()
             except Exception as e:  # noqa: BLE001 - best-effort cancellation should not fail analysis shutdown.
-                logging.getLogger(__name__).debug("Best-effort future cancel failed: %s", e)
+                logging.getLogger(__name__).debug("Best-effort future cancel failed: %s", error_text(e))
                 continue
 
     @staticmethod
@@ -405,7 +406,7 @@ class OrgComponentAnalyzer:
         ``DataViewSummary.normalized_error_reason`` and is the canonical
         accessor that all output writers should use.
         """
-        normalized = " ".join(str(error).split())
+        normalized = " ".join(error_text(error).split())
         return normalized or type(error).__name__
 
     def _run_analysis_impl(self) -> OrgReportResult:
@@ -652,7 +653,7 @@ class OrgComponentAnalyzer:
         try:
             listing = list_data_views(self.cja, self.logger)
         except Exception as e:  # API boundary. The caller reads listing_error.
-            self.logger.debug("Failed to list data views: %s", e, exc_info=True)
+            self.logger.debug("Failed to list data views: %s", error_text(e), exc_info=True)
             self.listing_error = e
             return [], False, 0
 
@@ -1060,7 +1061,7 @@ class OrgComponentAnalyzer:
                     # cja-rule: allow CJA001 the details are optional, and the code below reads the error answer
                     raw_dv_details = cja.getDataView(dv_id)
                 except Exception as e:  # noqa: BLE001 - metadata enrichment is optional and best-effort only.
-                    self.logger.warning("Metadata fetch raised for %s: %s", dv_id, e)
+                    self.logger.warning("Metadata fetch raised for %s: %s", dv_id, error_text(e))
                     raw_dv_details = None
 
                 if raw_dv_details is not None:
@@ -1487,7 +1488,7 @@ class OrgComponentAnalyzer:
         try:
             Z = linkage(condensed_dist, method=self.config.cluster_method)
         except Exception as e:  # noqa: BLE001 - clustering is optional and should never fail the full org report.
-            self.logger.warning("Clustering failed: %s", e)
+            self.logger.warning("Clustering failed: %s", error_text(e))
             return None
 
         # Cut the tree at a fixed distance threshold of 0.5 (50% dissimilarity)

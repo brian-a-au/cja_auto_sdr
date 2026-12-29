@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from cja_auto_sdr.core.error_policies import RECOVERABLE_LOCK_METADATA_PARSE_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import JsonObject, dumps_json, load_json
 
 _logger = logging.getLogger(__name__)
@@ -197,7 +198,7 @@ class LockInfo:
         try:
             return parser(data)
         except RECOVERABLE_LOCK_METADATA_PARSE_EXCEPTIONS as e:
-            _logger.debug("%s lock info parse failed: %s", parser_name, e)
+            _logger.debug("%s lock info parse failed: %s", parser_name, error_text(e))
             return None
 
     @classmethod

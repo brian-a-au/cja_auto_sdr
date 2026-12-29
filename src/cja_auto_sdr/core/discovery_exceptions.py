@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from cja_auto_sdr.core.exceptions import APIError
+from cja_auto_sdr.core.exceptions import APIError, error_text
 
 _DATAVIEW_LOOKUP_NOT_FOUND_STATUS_CODES = frozenset({403, 404})
 _DATAVIEW_LOOKUP_STATUS_ATTRS = ("status_code", "statusCode", "status", "http_status", "httpStatus", "code")
@@ -42,7 +42,7 @@ def coerce_http_status_code(value: object) -> int | None:
     return None
 
 
-def iter_error_chain_nodes(error: Exception) -> list[Any]:
+def iter_error_chain_nodes(error: object) -> list[Any]:
     """Return error/cause/response nodes for robust status-code extraction."""
     pending: list[Any] = [error]
     seen: set[int] = set()
@@ -69,7 +69,7 @@ def iter_error_chain_nodes(error: Exception) -> list[Any]:
     return nodes
 
 
-def extract_http_status_codes(error: Exception) -> set[int]:
+def extract_http_status_codes(error: object) -> set[int]:
     """Extract candidate HTTP status codes from nested error objects."""
     status_codes: set[int] = set()
     for node in iter_error_chain_nodes(error):
@@ -128,7 +128,7 @@ def is_dataview_lookup_not_found_error(error: Exception) -> bool:
     # Some APIError paths omit status_code but still include a stable
     # not-found/forbidden marker in the message body.
     if isinstance(error, APIError):
-        normalized_message = str(error).casefold()
+        normalized_message = error_text(error).casefold()
         return any(marker in normalized_message for marker in _DATAVIEW_LOOKUP_NOT_FOUND_MESSAGE_MARKERS)
 
     return False

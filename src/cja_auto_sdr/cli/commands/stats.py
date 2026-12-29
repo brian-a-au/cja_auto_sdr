@@ -14,6 +14,7 @@ import cjapy
 from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.discovery_exceptions import payload_error_text
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import redact_text
@@ -309,7 +310,7 @@ def resolve_data_view_names(
             include_diagnostics=include_diagnostics,
         )
     except generator.RECOVERABLE_CONFIG_API_EXCEPTIONS as e:
-        error_message = f"Failed to resolve data view names: {e!s}"
+        error_message = f"Failed to resolve data view names: {error_text(e)}"
         logger.error(error_message)
         generator._print_api_hint(e, enabled=emit_api_hints)
         resolution_diagnostics = generator.NameResolutionDiagnostics(
@@ -325,7 +326,7 @@ def resolve_data_view_names(
     except Exception as e:
         if isinstance(e, SystemError):
             raise
-        error_message = f"Failed to resolve data view names (unexpected): {e!s}"
+        error_message = f"Failed to resolve data view names (unexpected): {error_text(e)}"
         logger.error(error_message)
         generator._print_api_hint(e, enabled=emit_api_hints)
         logger.debug("Unexpected error during name resolution", exc_info=True)
@@ -362,7 +363,7 @@ def _stats_error_row(data_view_id: str, error: Exception) -> StatsRow:
         "metrics": 0,
         "dimensions": 0,
         "total_components": 0,
-        "description": f"Error: {redact_text(str(error))}",
+        "description": f"Error: {redact_text(error_text(error))}",
     }
 
 
@@ -593,7 +594,7 @@ def show_stats(
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         generator._emit_discovery_error(
-            f"Failed to get stats: {e!s}",
+            f"Failed to get stats: {error_text(e)}",
             is_machine_readable=is_machine_readable,
             error_type="connectivity_error",
             human_to_stderr=False,

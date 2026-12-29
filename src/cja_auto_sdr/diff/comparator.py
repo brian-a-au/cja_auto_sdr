@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar
 import pandas as pd
 
 from cja_auto_sdr.core.api_types import ApiText, api_text
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.diff.models import (
     LIMITATION_DEFINITION_MISSING,
@@ -474,7 +475,9 @@ class DataViewComparator:
                     try:
                         definition = parse_json(value)
                     except (ValueError, TypeError) as exc:
-                        raise ValueError(f"Invalid {label} {inventory_type} definition_json: {exc}") from exc
+                        raise ValueError(
+                            f"Invalid {label} {inventory_type} definition_json: {error_text(exc)}"
+                        ) from exc
                     if self._masks_references:
                         self._mask_definition_references(definition, inventory_type)
                     # Canonical JSON preserves JSON types (in particular true versus 1).

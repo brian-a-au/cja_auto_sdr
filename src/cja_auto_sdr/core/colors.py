@@ -11,6 +11,8 @@ import re
 import sys
 from typing import TYPE_CHECKING, ClassVar
 
+from cja_auto_sdr.core.exceptions import error_text
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -269,14 +271,14 @@ def open_file_in_default_app(file_path: str | Path) -> bool:
             subprocess.run(["xdg-open", file_path], check=True)
         return True
     except RECOVERABLE_OPEN_FILE_EXCEPTIONS as e:
-        logger.debug(f"Failed to open file with default app: {file_path} - {e}")
+        logger.debug(f"Failed to open file with default app: {file_path} - {error_text(e)}")
         # Fallback to webbrowser for HTML files
         if file_path.endswith(".html"):
             try:
                 webbrowser.open(f"file://{os.path.abspath(file_path)}")
                 return True
             except RECOVERABLE_OPEN_FILE_EXCEPTIONS as e2:
-                logger.debug(f"Fallback webbrowser.open also failed: {e2}")
+                logger.debug(f"Fallback webbrowser.open also failed: {error_text(e2)}")
         return False
 
 
@@ -296,5 +298,5 @@ def _format_error_msg(operation: str, item_type: str | None = None, error: Excep
     if item_type:
         msg += f" for {item_type}"
     if error:
-        msg += f": {error!s}"
+        msg += f": {error_text(error)}"
     return msg

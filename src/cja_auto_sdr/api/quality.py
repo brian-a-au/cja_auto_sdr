@@ -15,6 +15,7 @@ from tqdm import tqdm
 from cja_auto_sdr.api.cache import ValidationCache
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.constants import DEFAULT_VALIDATION_WORKERS, QUALITY_SEVERITY_ORDER, TQDM_BAR_FORMAT
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.pools import cancel_on_error
 
 if TYPE_CHECKING:
@@ -530,7 +531,7 @@ class DataQualityChecker:
                         except Exception as e:  # Intentional: Future result collection must handle any worker exception
                             failures.append((task_name, e))
                             pbar.set_postfix_str(f"\u2717 {task_name}", refresh=True)
-                            self.logger.error("\u2717 %s validation failed: %s", task_name.capitalize(), e)
+                            self.logger.error("\u2717 %s validation failed: %s", task_name.capitalize(), error_text(e))
                             self.logger.exception("Full error details:")
                         pbar.update(1)
 
@@ -618,7 +619,7 @@ class DataQualityChecker:
                     "Type": ["Processing"],
                     "Item Name": ["N/A"],
                     "Issue": ["Error generating data quality report"],
-                    "Details": [str(e)],
+                    "Details": [error_text(e)],
                     "Rule ID": [None],
                     "Component IDs": [[]],
                     "Occurrences": [0],

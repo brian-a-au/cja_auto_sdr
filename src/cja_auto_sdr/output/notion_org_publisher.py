@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_database import (
     build_catalog_row_properties,
@@ -115,7 +116,7 @@ def publish_org_report_catalog_to_notion(
             cataloged.append(dv_id)
         except Exception as exc:
             if continue_on_error:
-                logger.warning("Failed to catalog data view %s: %s", dv_id, exc)
+                logger.warning("Failed to catalog data view %s: %s", dv_id, error_text(exc))
                 continue
             if _is_notion_api_error(exc):
                 raise NotionAPIError(_friendly_notion_error_message(exc)) from exc

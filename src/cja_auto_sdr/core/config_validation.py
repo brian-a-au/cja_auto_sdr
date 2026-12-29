@@ -13,6 +13,7 @@ from cja_auto_sdr.core.constants import (
     CREDENTIAL_FIELDS,
     JWT_DEPRECATED_FIELDS,
 )
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import load_json
 
 if TYPE_CHECKING:
@@ -375,5 +376,5 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
         logger.error("Check file permissions for the configuration file")
         return False
     except (OSError, AttributeError, TypeError, ValueError) as e:
-        logger.error("Unexpected error validating config file (%s): %s", type(e).__name__, e)
+        logger.error("Unexpected error validating config file (%s): %s", type(error_text(e)).__name__, error_text(e))
         return False

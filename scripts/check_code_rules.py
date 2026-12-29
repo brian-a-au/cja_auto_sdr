@@ -1166,6 +1166,45 @@ def changed_module_setting(module: Module, _project: Project) -> Iterator[Hit]:
                     yield node, f"{last_name(target.value)} is changed at run time, which a worker process does not see"
 
 
+@rule("CJA041")
+def raw_text_of_broad_exception(module: Module, _project: Project) -> Iterator[Hit]:
+    """Write ``error_text(e)`` of ``core/exceptions.py`` in a message, not ``str(e)``, ``{e}`` or ``%s`` with ``e``.
+
+    ``str()`` of a ``KeyError`` is only the key, so a user read "Failed to list data views: 'content'". The
+    rule holds where the caught types can include one that cjapy raises for an answer that it did not expect,
+    and for a parameter of the type ``Exception``.
+    """
+    if module.rel == "core/exceptions.py":  # The home of error_text() reads the raw texts.
+        return
+    broad = {"KeyError", "LookupError", "AttributeError", "TypeError", "Exception", "BaseException"}
+    scopes: list[tuple[str, Sequence[ast.AST]]] = [
+        (handler.name, handler.body)
+        for handler in module.nodes(ast.ExceptHandler)
+        if handler.name and any(n in broad or n.endswith("_EXCEPTIONS") for n in exception_names(handler))
+    ]
+    for function in module.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        arguments = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+        scopes.extend(
+            (argument.arg, function.body)
+            for argument in arguments
+            if argument.annotation is not None
+            and any(last_name(part) in broad for part in ast.walk(argument.annotation))
+        )
+    seen: set[int] = set()
+    for name, body in scopes:
+        for node in (inner for statement in body for inner in ast.walk(statement)):
+            shown: list[ast.expr] = []
+            if isinstance(node, ast.FormattedValue) and node.conversion != ord("r"):
+                shown = [node.value]
+            elif isinstance(node, ast.Call):
+                if last_name(node.func) in {"str", "print", "debug", "info", "warning", "error", "critical"}:
+                    shown = node.args
+            for value in shown:
+                if name_of(value) == name and id(value) not in seen:
+                    seen.add(id(value))
+                    yield value, f"text of an exception that can be a bare key. Write error_text({name})"
+
+
 # ---------------------------------------------------------------------------
 # Running
 # ---------------------------------------------------------------------------

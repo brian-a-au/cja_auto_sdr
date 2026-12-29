@@ -63,7 +63,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
-from cja_auto_sdr.core.exceptions import APIError
+from cja_auto_sdr.core.exceptions import APIError, error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.logging import redact_text
 
@@ -718,7 +718,9 @@ def _count_component_items_for_fetch_spec_best_effort(
             logger.debug("Could not fetch %s count for %s: non-countable payload", component_label, data_view_id)
     except RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS as e:  # Intentional best-effort boundary
         if logger:
-            logger.debug("Could not fetch %s count for %s: %s", component_label, data_view_id, e, exc_info=True)
+            logger.debug(
+                "Could not fetch %s count for %s: %s", component_label, data_view_id, error_text(e), exc_info=True
+            )
     return fallback_value
 
 

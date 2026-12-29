@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from cja_auto_sdr.core.error_output import errors_as_json, report_error
 from cja_auto_sdr.core.lazy import LazyModule
@@ -146,6 +146,23 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
     return resolved_ids
 
 
+def _exit_ambiguous_name(label: str, name: str, matches: list[str]) -> NoReturn:
+    """Report a name that several data views have, with their IDs, and exit 1."""
+    if errors_as_json():
+        report_error(
+            f"{label} '{name}' is ambiguous and matches {len(matches)} data views. Specify an exact data view ID.",
+            error_type="ambiguous_name",
+            data_view_name=name,
+            matches=matches,
+        )
+    else:
+        report_error(f"{label} '{name}' is ambiguous - matches {len(matches)} data views:", error_type="ambiguous_name")
+        for dv_id in matches:
+            print(f"  • {dv_id}", file=sys.stderr)
+        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
+    sys.exit(1)
+
+
 def _resolve_single_data_view_id_or_exit(
     data_view_inputs: list[str],
     *,
@@ -183,16 +200,7 @@ def _resolve_single_data_view_id_or_exit(
         if selected:
             return [selected]
 
-        print(
-            generator.ConsoleColors.error(
-                f"ERROR: Name '{dv_name}' is ambiguous - matches {len(resolved_ids)} data views:",
-            ),
-            file=sys.stderr,
-        )
-        for dv_id in resolved_ids:
-            print(f"  • {dv_id}", file=sys.stderr)
-        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
-        sys.exit(1)
+        _exit_ambiguous_name("Name", dv_name, resolved_ids)
 
     return [resolved_ids[0]]
 
@@ -224,16 +232,7 @@ def _resolve_diff_input_or_exit(
         f"{role.capitalize()} name '{data_view_input}' matches {len(resolved_ids)} data views. Please select one:",
     )
     if not selected:
-        print(
-            generator.ConsoleColors.error(
-                f"ERROR: {role.capitalize()} name '{data_view_input}' is ambiguous - matches {len(resolved_ids)} data views:",
-            ),
-            file=sys.stderr,
-        )
-        for dv_id in resolved_ids:
-            print(f"  • {dv_id}", file=sys.stderr)
-        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
-        sys.exit(1)
+        _exit_ambiguous_name(f"{role.capitalize()} name", data_view_input, resolved_ids)
 
     return selected
 

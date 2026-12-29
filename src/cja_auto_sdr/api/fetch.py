@@ -28,7 +28,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     assess_component_payload,
     assess_dataview_lookup_payload,
 )
-from cja_auto_sdr.core.exceptions import CircuitBreakerOpen
+from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, error_text
 from cja_auto_sdr.core.perf import PerformanceTracker
 from cja_auto_sdr.core.pools import cancel_on_error
 
@@ -498,15 +498,15 @@ class ParallelAPIFetcher:
                             pbar.set_postfix_str(f"\u2713 {task_name}", refresh=True)
                             self.logger.info("\u2713 %s fetch completed", task_name.capitalize())
                     except Exception as e:  # noqa: BLE001 - per-task boundary for heterogeneous worker failures
-                        errors[task_name] = str(e)
+                        errors[task_name] = error_text(e)
                         self._record_fetch_status(
                             task_name,
                             "failed",
                             reason="future_exception",
-                            error_message=str(e),
+                            error_message=error_text(e),
                         )
                         pbar.set_postfix_str(f"\u2717 {task_name}", refresh=True)
-                        self.logger.error("\u2717 %s fetch failed: %s", task_name.capitalize(), e)
+                        self.logger.error("\u2717 %s fetch failed: %s", task_name.capitalize(), error_text(e))
                     pbar.update(1)
 
         self.perf_tracker.end("Parallel API Fetch")
@@ -625,17 +625,17 @@ class ParallelAPIFetcher:
             return pd.DataFrame()
         # cja-rule: allow CJA017 the error is logged and the fetch is recorded as failed
         except AttributeError as e:
-            self.logger.error("API method error - getMetrics may not be available: %s", e)
+            self.logger.error("API method error - getMetrics may not be available: %s", error_text(e))
             self._record_fetch_status(
                 "metrics",
                 "failed",
                 reason="attribute_error",
-                error_message=str(e),
+                error_message=error_text(e),
             )
             return pd.DataFrame()
         except Exception as e:  # noqa: BLE001 - preserve resilient fallback-to-empty contract for metrics fetch
-            self.logger.error("Failed to fetch metrics: %s", e)
-            self._record_fetch_status("metrics", "failed", reason="exception", error_message=str(e))
+            self.logger.error("Failed to fetch metrics: %s", error_text(e))
+            self._record_fetch_status("metrics", "failed", reason="exception", error_message=error_text(e))
             return pd.DataFrame()
 
     def _fetch_dimensions(self, data_view_id: str) -> pd.DataFrame:
@@ -666,17 +666,17 @@ class ParallelAPIFetcher:
             return pd.DataFrame()
         # cja-rule: allow CJA017 the error is logged and the fetch is recorded as failed
         except AttributeError as e:
-            self.logger.error("API method error - getDimensions may not be available: %s", e)
+            self.logger.error("API method error - getDimensions may not be available: %s", error_text(e))
             self._record_fetch_status(
                 "dimensions",
                 "failed",
                 reason="attribute_error",
-                error_message=str(e),
+                error_message=error_text(e),
             )
             return pd.DataFrame()
         except Exception as e:  # noqa: BLE001 - preserve resilient fallback-to-empty contract for dimensions fetch
-            self.logger.error("Failed to fetch dimensions: %s", e)
-            self._record_fetch_status("dimensions", "failed", reason="exception", error_message=str(e))
+            self.logger.error("Failed to fetch dimensions: %s", error_text(e))
+            self._record_fetch_status("dimensions", "failed", reason="exception", error_message=error_text(e))
             return pd.DataFrame()
 
     def _fetch_dataview_info(self, data_view_id: str) -> DataViewPayload | dict[str, Any]:
@@ -700,9 +700,9 @@ class ParallelAPIFetcher:
                 )
                 detail = "invalid data view lookup payload"
                 if isinstance(lookup_data, dict):
-                    error_text = lookup_data.get("error") or lookup_data.get("message")
-                    if error_text is not None:
-                        detail = str(error_text)
+                    message = lookup_data.get("error") or lookup_data.get("message")
+                    if message is not None:
+                        detail = str(message)
                 return self._build_lookup_failure_payload(
                     data_view_id,
                     reason=assessment.reason,
@@ -729,12 +729,12 @@ class ParallelAPIFetcher:
                 circuit_breaker_open=True,
             )
         except Exception as e:  # noqa: BLE001 - preserve resilient lookup-failure payload contract
-            self.logger.error("Failed to fetch data view information: %s", e)
-            self._record_fetch_status("dataview", "failed", reason="exception", error_message=str(e))
+            self.logger.error("Failed to fetch data view information: %s", error_text(e))
+            self._record_fetch_status("dataview", "failed", reason="exception", error_message=error_text(e))
             return self._build_lookup_failure_payload(
                 data_view_id,
                 reason="exception",
-                error_message=str(e),
+                error_message=error_text(e),
             )
 
     @staticmethod

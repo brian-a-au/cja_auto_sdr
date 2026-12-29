@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import BANNER_WIDTH
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
@@ -242,7 +243,7 @@ def interactive_select_dataviews(config_file: str = "config.json", profile: str 
         return []
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         # cja-rule: allow CJA021 part of the dialog, which is all on stdout
-        print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {e!s}"))
+        print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {error_text(e)}"))
         generator._print_api_hint(e, file=sys.stdout)
         return []
 
@@ -417,7 +418,7 @@ def interactive_wizard(config_file: str = "config.json", profile: str | None = N
         return None
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         # cja-rule: allow CJA021 part of the dialog, which is all on stdout
-        print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {e!s}"))
+        print(ConsoleColors.error(f"ERROR: Failed to connect to CJA API: {error_text(e)}"))
         generator._print_api_hint(e, file=sys.stdout)
         return None
 

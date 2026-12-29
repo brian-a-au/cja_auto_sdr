@@ -24,7 +24,7 @@ from cja_auto_sdr.core.constants import (
     UPSTREAM_ADAPTER_STATUS_CODES,
 )
 from cja_auto_sdr.core.discovery_exceptions import coerce_http_status_code
-from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, RetryableHTTPError
+from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, RetryableHTTPError, error_text
 from cja_auto_sdr.core.logging import emit_diagnostic
 
 if TYPE_CHECKING:
@@ -359,7 +359,7 @@ class ErrorMessageHelper:
             f"Network Error: {error_type}",
             f"{'=' * 60}",
             f"During: {operation}",
-            f"Error details: {error!s}",
+            f"Error details: {error_text(error)}",
             "",
             "Why this happened:",
             f"  {error_info['reason']}",
@@ -894,7 +894,7 @@ def retry_with_backoff(
                     Exception
                 ) as e:  # Intentional: Retry loop must catch all to distinguish retryable vs non-retryable
                     # Non-retryable exception, raise immediately
-                    _logger.error("%s failed with non-retryable error: %s", func.__name__, e)
+                    _logger.error("%s failed with non-retryable error: %s", func.__name__, error_text(e))
                     raise
 
             # Defensive guard: should be unreachable since the last attempt
@@ -1008,7 +1008,7 @@ def make_api_call_with_retry(
                     error_msg = ErrorMessageHelper.get_network_error_message(e, operation=operation_name)
                     _logger.error("\n" + error_msg)
                 else:  # pragma: no cover — RETRYABLE_EXCEPTIONS exhausted above
-                    _logger.error("Error: %s", e)
+                    _logger.error("Error: %s", error_text(e))
                     _logger.error(
                         "Troubleshooting: Check network connectivity, verify API credentials, or try again later",
                     )
@@ -1027,13 +1027,13 @@ def make_api_call_with_retry(
                 operation_name,
                 attempt + 1,
                 max_retries + 1,
-                e,
+                error_text(e),
                 delay,
             )
             time.sleep(delay)
         except Exception as e:  # Intentional: Retry loop must catch all to distinguish retryable vs non-retryable
             # Non-retryable exception
-            _logger.error("%s failed with non-retryable error: %s", operation_name, e)
+            _logger.error("%s failed with non-retryable error: %s", operation_name, error_text(e))
             # Record failure to circuit breaker
             if circuit_breaker is not None:
                 circuit_breaker.record_failure(e)

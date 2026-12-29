@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.snapshot import SnapshotManager
 from cja_auto_sdr.output.watch_event import (
@@ -108,7 +109,7 @@ class WatchCycleRunner:
                     data_view_id=dv_id,
                     stage="fetch",
                     error_class=type(exc).__name__,
-                    error_message=str(exc),
+                    error_message=error_text(exc),
                 )
                 continue
 
@@ -138,7 +139,7 @@ class WatchCycleRunner:
                     data_view_id=dv_id,
                     stage="diff",
                     error_class=type(exc).__name__,
-                    error_message=str(exc),
+                    error_message=error_text(exc),
                 )
                 continue
 

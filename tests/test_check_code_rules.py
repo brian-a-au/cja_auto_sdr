@@ -28,6 +28,10 @@ class Sample(NamedTuple):
 
 
 SAMPLES = {
+    "raw_text_of_broad_exception": Sample(
+        bad="def f(e: Exception):\n    return f'Failed to list data views: {e}'",
+        good="def f(e: Exception):\n    return f'Failed to list data views: {error_text(e)} {e!r}'",
+    ),
     "raw_sdk_call": Sample(
         bad="def f(cja):\n    return cja.getConnections(output='raw')",
         good="def f(cja):\n    return make_api_call_with_retry(cja.getConnections, output='raw')",

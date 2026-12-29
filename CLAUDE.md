@@ -396,6 +396,7 @@ Each rule comes from a past bug. `scripts/check_code_rules.py --list` prints the
 | CJA038 | `unknown_option` | An option in a message, and an attribute of `args`, must exist in the parser. |
 | CJA039 | `blank_test_by_equality` | `column == ""` finds neither a null nor a value of spaces only. |
 | CJA040 | `changed_module_setting` | Do not change a module constant from a function. |
+| CJA041 | `raw_text_of_broad_exception` | Write `error_text(e)` of `core/exceptions.py` in a message, not `str(e)`, `{e}` or `%s` with `e`. |
 
 ### mypy Configuration
 

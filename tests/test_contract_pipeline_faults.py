@@ -1,0 +1,349 @@
+"""Failures inside the tool itself: a stage of the pipeline raises, and the run must say so.
+
+A broad ``except`` in ``src`` is a promise that a failure there is reported. The tests find
+every function that is called under such an ``except`` by a trace of a healthy run, let
+each one raise once, and check what the user sees. A new stage or writer is covered with no edit.
+"""
+
+from __future__ import annotations
+
+import ast
+import functools
+import re
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import CodeType, FrameType, SimpleNamespace
+from typing import NamedTuple
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, run_cli
+from tests.contract_notion import NOTION_ENV, FakeNotion
+from tests.contract_run_oracles import (
+    Accepted,
+    error_report_problems,
+    hidden_failure_problems,
+    report_files,
+    settle,
+    traceback_problems,
+)
+
+PACKAGE = str(Path(__file__).resolve().parent.parent / "src" / "cja_auto_sdr")
+LIBRARIES = ("api", "core", "inventory", "output")
+"""Folders whose functions work the same in every mode. Their stages fail in one mode only, the cheapest."""
+SUMMARY = "run_summary.json"
+WITH_SUMMARY = ("--run-summary-json", SUMMARY)
+
+
+class Run(NamedTuple):
+    """One command line whose stages fail. *known* names the run that already covers the stages that both have."""
+
+    name: str
+    argv: tuple[str, ...]
+    known: str = ""
+
+
+INVENTORIES = ("--include-segments", "--include-calculated")
+RICH = {
+    "sdr": ("--format", "json", *INVENTORIES, "--show-timings", *WITH_SUMMARY),
+    "quality_report": WITH_SUMMARY,
+    "batch": ("--format", "json", *WITH_SUMMARY),
+}
+"""Options that switch more stages on."""
+SDR = next(mode.argv for mode in MODES if mode.name == "sdr")
+RUNS = {
+    run.name: run
+    for run in (
+        *(
+            Run(mode.name, (*mode.argv, *RICH.get(mode.name, ())), "sdr" if mode.run_mode == "sdr" else "")
+            for mode in MODES
+            if not mode.subprocess_only
+        ),
+        Run("sdr in all formats", (*SDR, "--format", "all", *INVENTORIES, *WITH_SUMMARY), "sdr"),
+        Run("sdr in git", (*SDR, "--format", "json", "--git-commit", "--git-dir", "history", *WITH_SUMMARY), "sdr"),
+    )
+}
+
+
+class Stage(NamedTuple):
+    """One function that is called under a broad ``except``."""
+
+    caller: str
+    home: str
+    code: CodeType
+
+    @property
+    def name(self) -> str:
+        return f"{self.caller} -> {self.code.co_qualname}"
+
+    @property
+    def writes(self) -> bool:
+        return self.code.co_filename.startswith(PACKAGE + "/output/")
+
+
+@functools.cache
+def guarded_lines(path: str) -> frozenset[int]:
+    """The lines of the ``try`` bodies of a module that have a broad ``except``.
+
+    An ``except`` that ends in ``raise`` passes the failure on, so another place reports it.
+    """
+    lines: set[int] = set()
+    for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
+        for handler in node.handlers if isinstance(node, ast.Try) else ():
+            types = ast.walk(handler.type) if handler.type else [ast.Name("BaseException")]
+            names = {getattr(part, "id", getattr(part, "attr", "")) for part in types}
+            broad = any(name in ("Exception", "BaseException") or name.endswith("_EXCEPTIONS") for name in names)
+            if broad and not isinstance(handler.body[-1], ast.Raise):
+                lines.update(range(node.body[0].lineno, (node.body[-1].end_lineno or 0) + 1))
+    return frozenset(lines)
+
+
+def _stage_of(frame: FrameType) -> Stage | None:
+    """The stage that a call enters, or None when the call is not one."""
+    code, caller = frame.f_code, frame.f_back
+    if not code.co_filename.startswith(PACKAGE) or code.co_name.startswith("<"):
+        return None
+    while caller is not None and caller.f_code.co_name == "<genexpr>":
+        caller = caller.f_back
+    if caller is None:
+        return None
+    path = caller.f_code.co_filename
+    in_pool = Path(path).parts[-2:] == ("futures", "thread.py")
+    if in_pool or (path.startswith(PACKAGE) and caller.f_lineno in guarded_lines(path)):
+        home = Path(path).relative_to(PACKAGE).parts[0] if not in_pool else ""
+        return Stage(caller.f_code.co_qualname, home, code)
+    return None
+
+
+class Tracer:
+    """Calls ``on_stage`` for each stage that a run enters. An exception from there comes out of the stage."""
+
+    def __init__(self, on_stage: Callable[[Stage], None]) -> None:
+        self.on_stage = on_stage
+
+    def _trace(self, frame: FrameType, _event: str, _argument: object) -> None:
+        stage = _stage_of(frame)
+        if stage is not None:
+            self.on_stage(stage)
+
+    def start(self) -> None:
+        self.before = sys.gettrace(), threading.gettrace()
+        threading.settrace(self._trace)
+        sys.settrace(self._trace)
+
+    def stop(self) -> None:
+        sys.settrace(self.before[0])
+        threading.settrace(self.before[1])
+
+
+DENIED = "/contract/denied.file"
+FAULTS: dict[str, Callable[[], Exception]] = {
+    "RuntimeError": lambda: RuntimeError("the stage failed"),
+    "PermissionError": lambda: PermissionError(13, "Permission denied", DENIED),
+}
+
+
+def unlisted_file_problems(result: CliResult) -> list[str]:
+    """The run summary names every report that the run wrote, also when the run fails later."""
+    if SUMMARY not in result.written:
+        return []
+    listed = result.written[SUMMARY].read_text(encoding="utf-8")
+    names = {Path(name).parts[0] for name in report_files(result)} - {SUMMARY, "history"}
+    return [f"the run wrote {name}, but its summary does not list it" for name in sorted(names) if name not in listed]
+
+
+STAGE_RULE = (
+    "Why: a stage that fails without a word leaves a report that looks complete, and a program that reads the exit "
+    "code goes on with it.\n"
+    "Fix: in the except block, return a failed result with the text of the error and the files that are finished, "
+    "or write a warning that names the missing part. Do not only log it at the level DEBUG."
+)
+_REPORT_IS_THERE = "The report itself was written, and an error line follows."
+ACCEPTED_STAGES = (
+    Accepted("sdr", "main -> write_run_summary_output .*", "claims success", _REPORT_IS_THERE),
+    Accepted("sdr in git", "_refetch_git_snapshot_for_commit -> .*", "claims success", _REPORT_IS_THERE),
+    Accepted(
+        "sdr in all formats",
+        "process_single_dataview -> csv_bundle_size PermissionError",
+        "no message names",
+        "The function only adds up the file sizes that the summary shows. All files are complete.",
+    ),
+    Accepted(
+        "library",
+        "_safe_redact_(message|extra_fields) -> .*",
+        "nothing says",
+        "The log then hides the whole text. That is the safe result, and the report itself is complete.",
+    ),
+)
+
+
+def _stages(run: Run, folder: Path) -> tuple[CliResult, dict[str, Stage]]:
+    """The healthy run of a command line, and the stages that it enters."""
+    before = run_cli(run.argv, Workspace.create(folder / "warm"))  # Imports and caches of the first run are no stages.
+    found: dict[str, Stage] = {}
+
+    def remember(stage: Stage) -> None:
+        found[stage.name] = stage
+
+    healthy = run_cli(run.argv, Workspace.create(folder / "healthy"), patches=[lambda: Tracer(remember)])
+    assert healthy.exit_code == before.exit_code
+    assert healthy.exit_code != 1 or run.name not in RICH, healthy.describe()
+    return healthy, found
+
+
+def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace) -> CliResult:
+    left = [1]
+
+    def on_stage(entered: Stage) -> None:
+        if entered == stage and left:
+            left.pop()
+            error = FAULTS[fault]()
+            raise error
+
+    return run_cli(argv, workspace, patches=[lambda: Tracer(on_stage)])
+
+
+def _stage_problems(
+    argv: tuple[str, ...], healthy: CliResult, stage: Stage, folder: Path
+) -> Iterator[tuple[str, list[str]]]:
+    for fault in FAULTS if stage.writes else ("RuntimeError",):
+        result = _fail(argv, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
+        found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+        found += hidden_failure_problems(result, healthy)
+        if not unlisted_file_problems(healthy):
+            found += unlisted_file_problems(result)
+        if fault == "PermissionError" and DENIED not in result.stdout + result.stderr:
+            found.append("no message names the file that could not be written")
+        yield f"{stage.name} {fault}", found
+
+
+@pytest.mark.parametrize("name", RUNS)
+def test_stage_that_raises_is_reported(name, tmp_path):
+    run = RUNS[name]
+    healthy, stages = _stages(run, tmp_path)
+    if run.known not in ("", name):
+        for known in _stages(RUNS[run.known], tmp_path / "known")[1]:
+            stages.pop(known, None)
+    problems: dict[str, list[str]] = {}
+    for stage in stages.values():
+        if stage.home not in LIBRARIES:
+            problems.update(_stage_problems(run.argv, healthy, stage, tmp_path))
+    settle(name, problems, ACCEPTED_STAGES, STAGE_RULE)
+
+
+def test_library_stage_that_raises_is_reported(tmp_path):
+    """The stages that many modes share. Each one fails in the smallest run that has it."""
+    runs = {name: _stages(run, tmp_path / name) for name, run in RUNS.items()}
+    chosen = {
+        stage: name
+        for name, (_, stages) in sorted(runs.items(), key=lambda item: -len(item[1][1]))
+        for stage in stages.values()
+        if stage.home in LIBRARIES
+    }
+    assert chosen, "The trace of the healthy runs found no stage. Look at Tracer."
+    problems: dict[str, list[str]] = {}
+    for stage, name in chosen.items():
+        problems.update(_stage_problems(RUNS[name].argv, runs[name][0], stage, tmp_path / name))
+    settle("library", problems, ACCEPTED_STAGES, STAGE_RULE)
+
+
+# ---------------------------------------------------------------------------
+# Notion
+# ---------------------------------------------------------------------------
+
+
+def _refusal(status: int, code: str) -> Callable[[httpx.Request], httpx.Response]:
+    body = {"object": "error", "status": status, "code": code, "message": f"Notion said {code}"}
+    return lambda request: httpx.Response(status, json=body, request=request)
+
+
+def _no_connection(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("The connection failed", request=request)
+
+
+NOTION_FAULTS = {
+    "HTTP 400": _refusal(400, "validation_error"),
+    "HTTP 401": _refusal(401, "unauthorized"),
+    "HTTP 403": _refusal(403, "restricted_resource"),
+    "HTTP 404": _refusal(404, "object_not_found"),
+    "HTTP 409": _refusal(409, "conflict_error"),
+    "HTTP 429": _refusal(429, "rate_limited"),
+    "HTTP 500": _refusal(500, "internal_server_error"),
+    "HTTP 502 with HTML": lambda request: httpx.Response(502, text="<html>Bad gateway</html>", request=request),
+    "HTTP 503": _refusal(503, "service_unavailable"),
+    "no connection": _no_connection,
+}
+_NEW_DATABASE = ("--notion-create-database",)
+NOTION_COMMANDS = {
+    "sdr": (*SDR, "--format", "notion", *_NEW_DATABASE),
+    "batch": ("--batch", DV_ID, DV_ID_2, "--format", "notion", "--continue-on-error"),
+    "push": ("--push-to-notion", "{sdr_json}", *_NEW_DATABASE),
+    "org report": ("--org-report", "--format", "notion", *_NEW_DATABASE),
+}
+
+
+class FailingNotion(FakeNotion):
+    """Answers the request with the given number, and every repetition of it, with a fault."""
+
+    def __init__(self, position: int | None = None, fault: str = "") -> None:
+        super().__init__()
+        self.position, self.fault = position, fault
+        self.requests: list[tuple[str, str, bytes]] = []
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        key = (request.method, request.url.path, request.content)
+        if key not in self.requests:
+            self.requests.append(key)
+        if self.requests.index(key) == self.position:
+            return NOTION_FAULTS[self.fault](request)
+        return super().answer(request)
+
+
+NOTION_RULE = (
+    "Why: a token that has expired or a page that is not shared is a common user error. The user must read what to do, "
+    "and the other data views of a batch must still be published.\n"
+    "Fix: call the client inside the try block that raises NotionAPIError(_friendly_notion_error_message(exc)), and "
+    "return a failed result in a worker. A library never exits the process."
+)
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    """The retries of the tool and of notion_client wait for seconds."""
+    for module in ("cja_auto_sdr.output.writers.notion", "notion_client.client"):
+        monkeypatch.setattr(f"{module}.time", SimpleNamespace(sleep=lambda _seconds: None))
+
+
+def _notion_problems(result: CliResult) -> list[str]:
+    found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
+    if result.exit_code != 1:
+        found.append(f"nothing or not all was published, but the run exits {result.exit_code}")
+    if not re.search("notion", result.stdout + result.stderr, re.IGNORECASE):
+        found.append("no message says that Notion is the problem")
+    return found
+
+
+@pytest.mark.parametrize("command", NOTION_COMMANDS)
+def test_notion_failure_is_reported(command, no_waiting, tmp_path):
+    argv = NOTION_COMMANDS[command]
+    healthy = FailingNotion()
+    result = run_cli(argv, Workspace.create(tmp_path / "healthy"), env=NOTION_ENV, patches=[healthy.patcher])
+    assert result.exit_code == 0, result.describe()
+    problems: dict[str, list[str]] = {}
+    for number, fault in enumerate(NOTION_FAULTS):
+        notion = FailingNotion(number % len(healthy.requests), fault)
+        workspace = Workspace.create(tmp_path / fault)
+        result = run_cli(argv, workspace, env=NOTION_ENV, patches=[notion.patcher])
+        found = _notion_problems(result)
+        if command == "batch" and not notion.pages:
+            found.append("the other data view of the batch was not published")
+        problems[f"{fault} for request {notion.position}"] = found
+    missing_package = patch.dict(sys.modules, {"notion_client": None})
+    for case, env, patches in (("no token", {}, []), ("no package", NOTION_ENV, [lambda: missing_package])):
+        result = run_cli(argv, Workspace.create(tmp_path / case), env=env, patches=patches)
+        problems[case] = _notion_problems(result)
+    settle(command, problems, (), NOTION_RULE)
