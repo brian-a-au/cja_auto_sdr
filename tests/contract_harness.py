@@ -31,6 +31,8 @@ import locale
 import logging
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -61,6 +63,8 @@ ORG_FILE_VARIABLE = "CJA_CONTRACT_ORG_FILE"
 START_METHOD_VARIABLE = "CJA_CONTRACT_START_METHOD"
 """How ``run_cli_subprocess`` starts the worker processes of a batch, for example ``spawn`` as on Windows."""
 SITE_DIR = Path(__file__).parent / "contract_site"
+NO_GIT_HOOKS = "git_template"
+"""An empty folder. ``git init`` then copies no sample hooks. Windows drops a variable that is empty."""
 
 # ---------------------------------------------------------------------------
 # Data
@@ -639,7 +643,7 @@ class CliResult:
     stdout: str
     stderr: str
     written: dict[str, Path]
-    """Files that are new or changed, as relative path -> absolute path."""
+    """Files that are new or changed, as relative path with ``/`` on every system -> absolute path."""
     requests: list[tuple[str, str]] = field(default_factory=list)
     credentials: list[dict[str, str]] = field(default_factory=list)
     """Each different credential that reached Adobe, with the field names of ``CREDENTIALS``."""
@@ -659,12 +663,40 @@ class CliResult:
         return text
 
 
+def with_slashes(text: str, separator: str = os.sep) -> str:
+    """Return *text* with ``/`` in its paths, so that one rule fits the paths of every system.
+
+    JSON and ``repr()`` double the backslash of a Windows path, and a JSON log record of such a text doubles it again.
+    Use this for a comparison or a search only: other backslashes change too.
+    """
+    return text if separator == "/" else re.sub(rf"{re.escape(separator)}+", "/", text)
+
+
+def _writable_after_all(delete: Callable[[Path], None], path: Path) -> None:
+    """Delete, and once more without the read-only flag. Git sets it on its objects, and Windows then deletes nothing."""
+    try:
+        delete(path)
+    except PermissionError:
+        for file in (path, *path.rglob("*")):
+            if not file.is_symlink():
+                file.chmod(file.stat().st_mode | stat.S_IWUSR)
+        delete(path)
+
+
+def remove_file(path: Path) -> None:
+    _writable_after_all(os.unlink, path)
+
+
+def remove_tree(path: Path) -> None:
+    _writable_after_all(shutil.rmtree, path)
+
+
 def _snapshot_tree(root: Path) -> dict[str, tuple[int, int, int]]:
     state = {}
     for path in root.rglob("*"):
         if path.is_file() and ".git" not in path.parts:
             info = path.stat()
-            state[str(path.relative_to(root))] = (info.st_mtime_ns, info.st_size, info.st_ino)
+            state[path.relative_to(root).as_posix()] = (info.st_mtime_ns, info.st_size, info.st_ino)
     return state
 
 
@@ -684,6 +716,7 @@ class Workspace:
         root.mkdir(parents=True)
         profile = home / ".cja" / "orgs" / "contract"
         profile.mkdir(parents=True)
+        (home / NO_GIT_HOOKS).mkdir()
         for path in (root / "config.json", profile / "config.json"):
             path.write_text(json.dumps(CREDENTIALS), encoding="utf-8")
             path.chmod(0o600)
@@ -761,7 +794,7 @@ def _environment(workspace: Workspace, env: dict[str, str] | None) -> dict[str, 
         RETRY_BASE_DELAY="0",
         NO_COLOR="1",
         COLUMNS="120",
-        GIT_TEMPLATE_DIR="",  # git init then copies no sample hooks.
+        GIT_TEMPLATE_DIR=str(workspace.home / NO_GIT_HOOKS),
     )
     kept.update(env or {})
     return kept

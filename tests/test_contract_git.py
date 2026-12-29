@@ -21,7 +21,7 @@ import requests
 
 from tests.contract_harness import DV_ID, CliResult, FakeAdobe, Workspace, healthy_org, run_cli
 
-GIT_SETTINGS = {"core.fsync": "none", "init.templateDir": "", "gc.auto": "0", "maintenance.auto": "false"}
+GIT_SETTINGS = {"core.fsync": "none", "gc.auto": "0", "maintenance.auto": "false"}
 """These only make Git faster."""
 GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -77,7 +77,7 @@ def report(problems: list[str]) -> None:
 
 def _git(folder: Path, *arguments: str) -> str:
     # Only the settings of the test count here, and not those of the user who runs it.
-    env = {**os.environ, **GIT_ENV, "GIT_CONFIG_GLOBAL": os.devnull}
+    env = {**os.environ, **GIT_ENV, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TEMPLATE_DIR": ""}
     command = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *arguments]
     return subprocess.run(
         command, cwd=folder, env=env, capture_output=True, text=True, check=True, timeout=60

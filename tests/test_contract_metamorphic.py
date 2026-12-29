@@ -39,6 +39,7 @@ from tests.contract_harness import (
     hostile_org,
     run_cli,
     subprocess_environment,
+    with_slashes,
 )
 from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_oracles import MARKER, Markers, is_log, read_document, read_text, single_formats
@@ -91,7 +92,7 @@ def _report(
     }
     documents["standard output"] = read_text("standard output", result.stdout)
     reports = {
-        _clean(name)[0]: _clean(document.text.replace(str(workspace.root), "").replace(folder, ""))
+        _clean(name)[0]: _clean(with_slashes(document.text).replace(workspace.root.as_posix(), "").replace(folder, ""))
         for name, document in documents.items()
     }
     # Threads write to the log in any order.

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import stat
 import subprocess
 
 import dotenv
@@ -14,13 +16,18 @@ from tests.contract_harness import (
     MODES,
     FakeAdobe,
     Workspace,
+    _environment,
     data_view,
     healthy_org,
     mode_ids,
+    remove_file,
+    remove_tree,
     run_cli,
     run_cli_subprocess,
+    with_slashes,
 )
 from tests.logging_isolation import snapshot_logging_state
+from tests.test_contract_git import GIT_ENV
 
 
 def test_every_run_mode_has_a_command_line():
@@ -102,6 +109,39 @@ def test_git_does_not_work_on_after_a_command(tmp_path):
             )
             assert shown.stdout.strip() == value
     assert len(found) == 1
+
+
+def test_a_path_of_windows_reads_like_any_other():
+    """Windows prints ``out\\one``, and in JSON the backslash is doubled."""
+    for text in (r"in out\one\a b.json", json.dumps(r"in out\one\a b.json").strip('"'), "in out/one/a b.json"):
+        assert with_slashes(text, "\\") == "in out/one/a b.json"
+    assert with_slashes(r"a\b", "/") == r"a\b"
+
+
+def test_a_read_only_file_can_be_removed(tmp_path, monkeypatch):
+    """Git makes its objects read-only. Windows then refuses to delete them, and other systems do not."""
+    delete = os.unlink
+
+    def as_on_windows(path, *, dir_fd=None):
+        if not os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode & stat.S_IWUSR:
+            raise PermissionError(13, "Access is denied", path)
+        delete(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", as_on_windows)
+    folder = tmp_path / "repo" / "objects"
+    folder.mkdir(parents=True)
+    for file in (folder / "one", tmp_path / "two"):
+        file.touch()
+        file.chmod(0o444)
+    remove_tree(tmp_path / "repo")
+    remove_file(tmp_path / "two")
+    assert not list(tmp_path.iterdir())
+
+
+def test_no_setting_for_git_is_empty(tmp_path):
+    """Windows drops an empty variable, and Git then stops with "missing config value"."""
+    run = _environment(Workspace.create(tmp_path), GIT_ENV)
+    assert not [name for name, value in run.items() if name.startswith("GIT_") and not value]
 
 
 def test_a_run_leaves_the_logging_state_as_it_was(tmp_path):

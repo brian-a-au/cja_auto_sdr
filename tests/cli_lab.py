@@ -49,7 +49,10 @@ from tests.contract_harness import (
     Workspace,
     component,
     healthy_org,
+    remove_file,
+    remove_tree,
     run_cli,
+    with_slashes,
 )
 from tests.logging_isolation import LoggerState, LoggingState, restore_logging_state, snapshot_logging_state
 
@@ -282,7 +285,7 @@ _NOISE = [
 
 
 def _clean(text: str, folder: Path) -> str:
-    text = text.replace(str(folder), "<folder>")
+    text = with_slashes(text).replace(folder.as_posix(), "<folder>")
     for pattern, replacement in _NOISE:
         text = pattern.sub(replacement, text)
     return text
@@ -460,9 +463,9 @@ class _Folder:
             path = str(self.live / name)
             seen.add(name)
             if is_folder and name not in self._folders:
-                shutil.rmtree(path)
+                remove_tree(Path(path))
             elif not is_folder and name not in self._files:
-                os.unlink(path)
+                remove_file(Path(path))
             elif not is_folder and _stamp(path) != self._files[name]:
                 self._copy(name)
         for name in sorted(self._folders - seen - {"."}):
@@ -473,7 +476,7 @@ class _Folder:
     def _copy(self, name: str) -> None:
         path = str(self.live / name)
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(path)
+            remove_file(Path(path))
         shutil.copy2(self.template / name, path)
         self._files[name] = _stamp(path)
 
