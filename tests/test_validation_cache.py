@@ -428,6 +428,7 @@ class TestValidationCache:
         assert stats["size"] == 1
 
     @pytest.mark.slow
+    @pytest.mark.skipif("PYTEST_XDIST_WORKER" in os.environ, reason="measures time, so it runs alone")
     def test_performance_improvement(self, large_sample_dataframe):
         """Cache should provide measurable benefit on a realistic dataset."""
         logger = logging.getLogger("test.validation_cache.performance")

@@ -1577,6 +1577,7 @@ class TestLargeDatasetPerformance:
         ]
 
     @pytest.mark.slow
+    @pytest.mark.skipif("PYTEST_XDIST_WORKER" in os.environ, reason="measures time, so it runs alone")
     def test_compare_large_identical_datasets(self, logger, large_metrics, large_dimensions):
         """Test comparison of large identical datasets completes quickly"""
         import time
@@ -1606,6 +1607,7 @@ class TestLargeDatasetPerformance:
         assert result.summary.has_changes is False
 
     @pytest.mark.slow
+    @pytest.mark.skipif("PYTEST_XDIST_WORKER" in os.environ, reason="measures time, so it runs alone")
     def test_compare_large_datasets_with_changes(self, logger, large_metrics, large_dimensions):
         """Test comparison of large datasets with mixed changes"""
         import time

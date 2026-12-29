@@ -186,7 +186,8 @@ def test_cli_requested_collection_failure_exit_and_summary(
         "403": RuntimeError("HTTP 403 Forbidden"),
         "content": KeyError("content"),
     }[error_kind]
-    api_method.side_effect = failure
+    # A source without the inventory stops the run before it asks for the inventory of the target.
+    api_method.side_effect = AssertionError("not needed") if missing_source else failure
     with (
         patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "test", None)),
         patch("cja_auto_sdr.generator.cjapy.CJA", return_value=cja),

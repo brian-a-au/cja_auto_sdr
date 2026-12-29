@@ -1,0 +1,18 @@
+# Handlers that no unit test runs. Written by scripts/check_handler_coverage.py --update. Only remove lines.
+__main__.py::main except BrokenPipeError #1
+core/credentials.py::_LookupRun._read_json_file except (OSError, ValueError) #1
+core/credentials.py::read_config_credentials_quietly except (OSError, ValueError) #1
+core/error_output.py::_LastResortHandler.emit except Exception #1
+core/error_output.py::report_error except BrokenPipeError #1
+core/locks/backends.py::FcntlFileLockBackend._lock_file_problem except FileNotFoundError #1
+diff/comparator.py::DataViewComparator._normalize_value except (TypeError, ValueError) #1
+generator.py::_build_data_view_cache_key except OSError #1
+generator.py::_display_data_view_name except (TypeError, ValueError) #1
+generator.py::_main_impl except (NotionConfigurationError, NotionDependencyError, NotionAPIError) #2
+generator.py::process_single_dataview except (KeyError, TypeError, ValueError) #3
+generator.py::process_single_dataview.format_json_cell except (TypeError, ValueError) #1
+generator.py::run_dry_run except RECOVERABLE_CONFIG_API_EXCEPTIONS #3
+generator.py::run_org_report except OSError #1
+generator.py::validate_data_view except (KeyboardInterrupt, SystemExit) #1
+generator.py::validate_data_view except DiscoveryNotFoundError #1
+org/cache.py::OrgReportCache._get_fresh_entry except (ValueError, TypeError) #1

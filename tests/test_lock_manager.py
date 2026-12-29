@@ -792,7 +792,7 @@ class TestLockManagerDiagnostics:
         mock_backend = MagicMock()
         mock_backend.name = "lease"
         mock_backend.requires_heartbeat = True
-        mock_backend.write_info.side_effect = OSError("write after release")
+        mock_backend.write_info.side_effect = AssertionError("write after release")
         mgr = self._make_manager(tmp_path, mock_backend)
         mgr._handle = _mock_handle()
         mgr._lock_info = _mock_lock_info()

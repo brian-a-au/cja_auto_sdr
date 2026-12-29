@@ -1,0 +1,30 @@
+name: yanked-packages
+
+# A release can be withdrawn from PyPI long after uv.lock was written, so this also runs on a schedule.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - uv.lock
+      - scripts/check_yanked_packages.py
+      - .github/workflows/yanked-packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yanked-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          python-version: "3.14"
+          enable-cache: false
+      - name: Look for withdrawn releases in uv.lock
+        # The script is stdlib only, so skip syncing the project environment.
+        run: uv run --no-project python scripts/check_yanked_packages.py

@@ -77,7 +77,8 @@ def _flock_holder_worker(lock_path: str, ready_path: str) -> None:
         if backends_module.fcntl is None:
             return
         backends_module.fcntl.flock(fd, backends_module.fcntl.LOCK_EX)
-        Path(ready_path).write_text("1", encoding="utf-8")
+        Path(f"{ready_path}.tmp").write_text("1", encoding="utf-8")
+        os.replace(f"{ready_path}.tmp", ready_path)
         deadline = time.monotonic() + 60
         while not _release_path(ready_path).exists() and time.monotonic() < deadline:
             time.sleep(0.02)

@@ -188,6 +188,19 @@ tests/
 ├── test_contract_console.py        # Every console table keeps its columns and its values, also narrow and with colors
 ├── test_contract_statements.py     # Counts, labels, file names and claims in messages match the data
 ├── test_contract_missing_values.py # Every form of a missing value reads the same, in helpers, diffs and writers
+├── test_contract_requests.py      # Fields and hidden components that the tool asks Adobe for, and repeated requests
+├── test_contract_facts.py         # Text and JSON errors, log file and console, and other pairs that must say the same
+├── test_contract_scripts.py       # The orchestrator script finds the reason of every failure of the real CLI
+├── test_contract_scripts_e2e.py   # The example shell scripts run with the real CLI and write what they say
+├── test_contract_texts.py         # Names in docstrings, hints, the newest changelog sections, images
+├── test_contract_snippets.py      # Snippets in the docs agree with the files that they repeat
+├── test_contract_naming.py        # The naming audit on generated names
+├── test_contract_code.py          # Attributes that a lock protects, and errors printed by hand
+├── test_contract_error_handlers.py # The check that a test runs every except clause
+├── uncovered_handlers.txt         # The except clauses that no unit test runs yet
+├── injected_errors.py             # Finds an injected error that nothing raises
+├── product_state.py               # Puts the module-level state of the product back after each test
+├── ticking_clock.py               # A clock that is one second later at each look
 ├── contract_run_oracles.py          # Rules about streams, exit codes and failures (used by test_contract_*.py)
 ├── test_contract_faults.py          # Every mode with API, file system and input file faults, and its streams
 ├── test_contract_faults_e2e.py      # Faults that need real processes: workers, pipes, signals
@@ -419,6 +432,15 @@ tests/
 | `test_contract_console.py` | 0 | Every console table keeps its columns and its values, also narrow and with colors |
 | `test_contract_statements.py` | 0 | Counts, labels, file names and claims in messages match the data |
 | `test_contract_missing_values.py` | 0 | Every form of a missing value reads the same, in helpers, diffs and writers |
+| `test_contract_requests.py` | 0 | Fields and hidden components that the tool asks Adobe for, and requests that it repeats |
+| `test_contract_facts.py` | 0 | Text and JSON errors, log file and console, and other pairs that must say the same |
+| `test_contract_scripts.py` | 0 | The orchestrator script finds the reason of every failure of the real CLI |
+| `test_contract_scripts_e2e.py` | 0 | The example shell scripts run with the real CLI and write what they say |
+| `test_contract_texts.py` | 0 | Names in docstrings, hints, the newest changelog sections, workflow examples and images |
+| `test_contract_snippets.py` | 0 | Snippets in the docs agree with the TOML, YAML and JSON files that they repeat |
+| `test_contract_naming.py` | 0 | The naming audit on generated names |
+| `test_contract_code.py` | 0 | Attributes that a lock protects, and errors printed by hand |
+| `test_contract_error_handlers.py` | 0 | The check that a test runs every except clause |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |

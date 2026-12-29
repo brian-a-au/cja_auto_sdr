@@ -1591,7 +1591,7 @@ class OrgComponentAnalyzer:
         Args:
             summaries: Data view summaries
             index: Component index
-            distribution: Component distribution
+            _distribution: Component distribution
             similarity_pairs: Similarity matrix results
 
         Returns:
@@ -1711,22 +1711,23 @@ class OrgComponentAnalyzer:
                     modified_date = datetime.fromisoformat(summary.modified)
                     if modified_date.tzinfo is None:
                         modified_date = modified_date.replace(tzinfo=UTC)
-                    if modified_date < six_months_ago:
-                        recommendations.append(
-                            {
-                                "type": "stale_data_view",
-                                "severity": "low",
-                                "data_view": summary.data_view_id,
-                                "data_view_name": summary.data_view_name,
-                                "modified": summary.modified,
-                                "reason": f"Data view not modified since {summary.modified[:10]}. "
-                                "Consider reviewing if still needed or if updates are required.",
-                            },
-                        )
-                except (ValueError, TypeError):  # noqa: S110 - an unknown age gives no recommendation
+                except (ValueError, TypeError):
                     # The modified value is not an ISO date string, so its age is unknown
                     # and this data view gets no stale recommendation.
-                    pass
+                    modified_date = None
+                # Outside of the try block: a mistake in the comparison must not look like an unknown age.
+                if modified_date is not None and modified_date < six_months_ago:
+                    recommendations.append(
+                        {
+                            "type": "stale_data_view",
+                            "severity": "low",
+                            "data_view": summary.data_view_id,
+                            "data_view_name": summary.data_view_name,
+                            "modified": summary.modified,
+                            "reason": f"Data view not modified since {summary.modified[:10]}. "
+                            "Consider reviewing if still needed or if updates are required.",
+                        },
+                    )
 
             # Missing descriptions (unknown, not missing, where the metadata lookup failed)
             successful_summaries = [s for s in summaries if not s.has_error and not s.metadata_lookup_failed]
