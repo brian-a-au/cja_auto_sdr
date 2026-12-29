@@ -7,6 +7,8 @@ Tests the ErrorMessageHelper class and its integration with the codebase.
 import re
 from urllib.parse import urlparse
 
+import pytest
+
 from cja_auto_sdr.generator import ErrorMessageHelper
 
 
@@ -45,7 +47,13 @@ class TestErrorMessageHelper:
         msg = ErrorMessageHelper.get_http_error_message(500, "API request")
         assert "Internal Server Error" in msg
         assert "temporary issue" in msg
-        assert "--max-retries 5" in msg
+
+    @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+    def test_no_retry_option_for_a_status_that_cjapy_repeats(self, status):
+        """The retry options have no effect on these answers, see docs/RESILIENCE_LAYERING.md."""
+        msg = ErrorMessageHelper.get_http_error_message(status, "getMetrics")
+        assert "--max-retries" not in msg
+        assert "--retry-max-delay" not in msg
 
     def test_http_503_service_unavailable(self):
         """Test 503 service unavailable message"""
@@ -79,13 +87,9 @@ class TestErrorMessageHelper:
 
     def test_retry_max_delay_is_not_called_a_timeout(self):
         """--retry-max-delay caps the wait between retries; it is not a request timeout."""
-        messages = (
-            ErrorMessageHelper.get_http_error_message(504, "getMetrics"),
-            ErrorMessageHelper.get_network_error_message(TimeoutError("timed out"), "getMetrics"),
-        )
-        for msg in messages:
-            assert "Increase timeout" not in msg
-            assert "Wait longer between retries with --retry-max-delay 60" in msg
+        msg = ErrorMessageHelper.get_network_error_message(TimeoutError("timed out"), "getMetrics")
+        assert "Increase timeout" not in msg
+        assert "Wait longer between retries with --retry-max-delay 60" in msg
 
     def test_config_file_not_found_message(self):
         """Test config file not found error message"""

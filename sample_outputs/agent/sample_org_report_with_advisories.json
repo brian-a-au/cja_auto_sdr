@@ -1,6 +1,197 @@
 {
   "report_type": "org_analysis",
-  "data_views_analyzed": 5,
+  "version": "1.0",
+  "generated_at": "2026-12-29T21:46:07.603128+00:00",
+  "org_id": "0123456789ABCDEF01234567@AdobeOrg",
+  "parameters": {
+    "filter_pattern": null,
+    "exclude_pattern": null,
+    "limit": null,
+    "core_threshold": 0.5,
+    "core_min_count": null,
+    "overlap_threshold": 0.5,
+    "overlap_threshold_effective": 0.5,
+    "include_component_types": true,
+    "include_metadata": false,
+    "include_drift": false,
+    "skip_similarity": false,
+    "sample_size": null,
+    "sample_seed": null,
+    "enable_clustering": false,
+    "similarity_max_dvs": 250,
+    "force_similarity": false,
+    "org_stats_only": false
+  },
+  "summary": {
+    "data_views_total": 2,
+    "data_views_analyzed": 2,
+    "data_views_failed": 0,
+    "total_available_data_views": 2,
+    "is_sampled": false,
+    "similarity_analysis_complete": true,
+    "similarity_analysis_mode": "complete",
+    "total_unique_metrics": 3,
+    "total_unique_dimensions": 2,
+    "total_unique_components": 5,
+    "total_metrics_non_unique": 5,
+    "total_dimensions_non_unique": 4,
+    "total_components_non_unique": 9,
+    "derived_metrics_non_unique": 0,
+    "derived_dimensions_non_unique": 2,
+    "total_derived_fields_non_unique": 2,
+    "analysis_duration_seconds": 0.0
+  },
+  "data_view_fetch_failures": {
+    "count": 0,
+    "data_view_ids": [],
+    "failure_reason_counts": {}
+  },
+  "distribution": {
+    "core": {
+      "metrics_count": 3,
+      "dimensions_count": 2,
+      "metrics": [
+        "metrics/pageviews",
+        "metrics/pageviews_app",
+        "metrics/revenue"
+      ],
+      "dimensions": [
+        "dimensions/page",
+        "dimensions/page_type"
+      ]
+    },
+    "common": {
+      "metrics_count": 0,
+      "dimensions_count": 0,
+      "metrics": [],
+      "dimensions": []
+    },
+    "limited": {
+      "metrics_count": 0,
+      "dimensions_count": 0,
+      "metrics": [],
+      "dimensions": []
+    },
+    "isolated": {
+      "metrics_count": 0,
+      "dimensions_count": 0,
+      "metrics": [],
+      "dimensions": []
+    }
+  },
+  "data_views": [
+    {
+      "id": "dv_12345",
+      "name": "Web Production",
+      "metrics_count": 3,
+      "dimensions_count": 2,
+      "total_components": 5,
+      "status": "active",
+      "error": null,
+      "standard_metrics": 3,
+      "derived_metrics": 0,
+      "standard_dimensions": 1,
+      "derived_dimensions": 1,
+      "owner": null,
+      "owner_id": null,
+      "created": null,
+      "modified": null,
+      "description": null,
+      "has_description": false
+    },
+    {
+      "id": "dv_67890",
+      "name": "Web Staging",
+      "metrics_count": 2,
+      "dimensions_count": 2,
+      "total_components": 4,
+      "status": "active",
+      "error": null,
+      "standard_metrics": 2,
+      "derived_metrics": 0,
+      "standard_dimensions": 1,
+      "derived_dimensions": 1,
+      "owner": null,
+      "owner_id": null,
+      "created": null,
+      "modified": null,
+      "description": null,
+      "has_description": false
+    }
+  ],
+  "component_index": {
+    "dimensions/page": {
+      "type": "dimension",
+      "name": null,
+      "data_view_count": 2,
+      "data_views": [
+        "dv_12345",
+        "dv_67890"
+      ]
+    },
+    "dimensions/page_type": {
+      "type": "dimension",
+      "name": null,
+      "data_view_count": 2,
+      "data_views": [
+        "dv_12345",
+        "dv_67890"
+      ]
+    },
+    "metrics/pageviews": {
+      "type": "metric",
+      "name": null,
+      "data_view_count": 2,
+      "data_views": [
+        "dv_12345",
+        "dv_67890"
+      ]
+    },
+    "metrics/pageviews_app": {
+      "type": "metric",
+      "name": null,
+      "data_view_count": 1,
+      "data_views": [
+        "dv_12345"
+      ]
+    },
+    "metrics/revenue": {
+      "type": "metric",
+      "name": null,
+      "data_view_count": 2,
+      "data_views": [
+        "dv_12345",
+        "dv_67890"
+      ]
+    }
+  },
+  "similarity_pairs": [
+    {
+      "data_view_1": {
+        "id": "dv_12345",
+        "name": "Web Production"
+      },
+      "data_view_2": {
+        "id": "dv_67890",
+        "name": "Web Staging"
+      },
+      "jaccard_similarity": 0.8,
+      "shared_components": 4,
+      "union_size": 5,
+      "only_in_dv1": [],
+      "only_in_dv2": [],
+      "only_in_dv1_names": null,
+      "only_in_dv2_names": null
+    }
+  ],
+  "clusters": null,
+  "recommendations": [],
+  "governance_checks": [],
+  "governance_violations": null,
+  "thresholds_exceeded": false,
+  "naming_audit": null,
+  "owner_summary": null,
+  "stale_components": null,
   "advisories": {
     "advisories_version": "1.0",
     "severity": "warning",
@@ -8,24 +199,35 @@
       {
         "type": "high_overlap",
         "severity": "warning",
-        "message": "1 data view pair exceeds the effective overlap threshold of 90%.",
+        "message": "1 data view pair(s) exceed the overlap threshold of 50%.",
         "details": {
           "pairs": [
             {
-              "dv1_id": "dv_prod",
-              "dv1_name": "Production",
-              "dv2_id": "dv_stage",
-              "dv2_name": "Staging",
-              "jaccard_similarity": 0.93
+              "dv1_id": "dv_12345",
+              "dv1_name": "Web Production",
+              "dv2_id": "dv_67890",
+              "dv2_name": "Web Staging",
+              "jaccard_similarity": 0.8
             }
           ],
-          "threshold": 0.9,
-          "max_similarity": 0.93
+          "threshold": 0.5,
+          "max_similarity": 0.8
         },
-        "recommended_actions": ["review_overlap_pairs", "verify_intentional_duplicates"]
+        "recommended_actions": [
+          "review_overlap_pairs",
+          "verify_intentional_duplicates"
+        ]
       }
     ],
-    "summary": {"total_findings": 1, "by_severity": {"warning": 1}},
-    "recommended_actions": ["review_overlap_pairs", "verify_intentional_duplicates"]
+    "summary": {
+      "total_findings": 1,
+      "by_severity": {
+        "warning": 1
+      }
+    },
+    "recommended_actions": [
+      "review_overlap_pairs",
+      "verify_intentional_duplicates"
+    ]
   }
 }

@@ -2677,18 +2677,50 @@ class TestNoticeOnlyWhereACredentialIsLookedUp:
 
 
 class TestInstallationGuide:
-    def test_the_guide_shows_the_dependencies_of_pyproject(self):
+    """The tables of the guide name the packages and the extras of pyproject.toml, no more and no fewer."""
+
+    @staticmethod
+    def _table(heading: str) -> dict[str, list[str]]:
+        """Return the names in the first cell of each row -> the names in the second cell."""
         import re
+
+        guide = (Path(__file__).resolve().parent.parent / "docs" / "INSTALLATION.md").read_text("utf-8")
+        section = re.search(rf"^## {heading}\n(.*?)(?=^## )", guide, re.DOTALL | re.MULTILINE)
+        assert section, f"The guide has no section {heading!r}"
+        rows = [line.split("|")[1:3] for line in section.group(1).splitlines() if line.startswith("| `")]
+        return {
+            name: re.findall(r"`([^`]+)`", second) for first, second in rows for name in re.findall(r"`([^`]+)`", first)
+        }
+
+    @staticmethod
+    def _project() -> dict:
         import tomllib
 
         root = Path(__file__).resolve().parent.parent
-        project = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
-        guide = (root / "docs" / "INSTALLATION.md").read_text("utf-8")
-        snippet = tomllib.loads(re.search(r"```toml\n(\[project\].*?)```", guide, re.DOTALL).group(1))
+        return tomllib.loads((root / "pyproject.toml").read_text("utf-8"))["project"]
 
-        assert snippet["project"]["dependencies"] == project["project"]["dependencies"]
-        assert snippet["project"]["optional-dependencies"] == project["project"]["optional-dependencies"]
-        assert snippet.get("dependency-groups") == project["dependency-groups"]
+    @staticmethod
+    def _names(requirements: list[str]) -> set[str]:
+        import re
+
+        return {re.match(r"[\w.-]+", requirement).group() for requirement in requirements}
+
+    def test_the_guide_lists_the_dependencies_of_pyproject(self):
+        assert set(self._table("Dependencies")) == self._names(self._project()["dependencies"])
+
+    def test_the_guide_lists_the_extras_of_pyproject(self):
+        extras = self._project()["optional-dependencies"]
+        table = self._table("Optional Extras")
+
+        assert set(table) == set(extras)
+        assert "All packages of this table" in (
+            Path(__file__).resolve().parent.parent / "docs/INSTALLATION.md"
+        ).read_text("utf-8")
+        every = set()
+        for name in set(extras) - {"full"}:
+            assert set(table[name]) == self._names(extras[name])
+            every |= self._names(extras[name])
+        assert self._names(extras["full"]) == every
 
 
 class TestKnownDifferences:

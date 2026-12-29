@@ -1,0 +1,70 @@
+{
+  "manifest_version": "1.0",
+  "complete": true,
+  "generated_at": "2026-12-29T21:46:07.561974+00:00",
+  "files": [
+    {
+      "name": "metadata.csv",
+      "sheet": "Metadata",
+      "sha256": "588d98bb9733dfa5d801f3bbb536516502259e235a6fd79d86c475f3fd66c4cb",
+      "rows": 28,
+      "bytes": 1039
+    },
+    {
+      "name": "coverage.csv",
+      "sheet": "Coverage",
+      "sha256": "ffb3802b431d745cd3dd872de635ed7c259adbbb90e4052ff62c9009744eb4af",
+      "rows": 6,
+      "bytes": 277
+    },
+    {
+      "name": "data_quality.csv",
+      "sheet": "Data Quality",
+      "sha256": "858e9614d360a6a59bcb752bb2beba734e86f697a554a1d974ed89fa39fde7fe",
+      "rows": 4,
+      "bytes": 741
+    },
+    {
+      "name": "dataview_details.csv",
+      "sheet": "DataView Details",
+      "sha256": "0779a105f7d728d0e5f8d9161b58ee5ba17267e012f0b125507c71217261578e",
+      "rows": 1,
+      "bytes": 93
+    },
+    {
+      "name": "metrics.csv",
+      "sheet": "Metrics",
+      "sha256": "9a43d38372021661cf3179d8a6b6ee161c501f3e4a02d45deabce687f095ccca",
+      "rows": 3,
+      "bytes": 255
+    },
+    {
+      "name": "dimensions.csv",
+      "sheet": "Dimensions",
+      "sha256": "2b2b1cc42c4e1b8561ddbcfc4219b42de1f97ff04a34dcbcb253301deae92eee",
+      "rows": 2,
+      "bytes": 694
+    },
+    {
+      "name": "derived_fields.csv",
+      "sheet": "Derived Fields",
+      "sha256": "319cc1073cf02c644470df0fa1375bd3a628b10a0bf0a0440080c81eb8ab1ea4",
+      "rows": 1,
+      "bytes": 762
+    },
+    {
+      "name": "calculated_metrics.csv",
+      "sheet": "Calculated Metrics",
+      "sha256": "1ef7f5b3b063cc82c586e3dec0af5670f7eb1b7efcbb408c7c836bad3a7fff03",
+      "rows": 1,
+      "bytes": 611
+    },
+    {
+      "name": "segments.csv",
+      "sheet": "Segments",
+      "sha256": "2c0176a611a29fcb97655039bdce8a525af970bd99bdfe0fc9c90ee66d548981",
+      "rows": 1,
+      "bytes": 648
+    }
+  ]
+}

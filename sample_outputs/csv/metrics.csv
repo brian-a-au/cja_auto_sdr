@@ -1,4 +1,4 @@
-id,name,type,title,description,dataType,precision
-metrics/pageviews,Page Views,int,Page Views,Total number of page views,integer,0
-metrics/visits,Visits,int,Visits,Total number of visits,integer,0
-metrics/revenue,Revenue,currency,Revenue,Total revenue in USD,decimal,2
+id,name,title,description,type,schemaPath
+metrics/pageviews,Page Views,Page Views,Number of page views,int,web.pageviews
+metrics/pageviews_app,Page Views,Page Views,,int,web.pageviews_app
+metrics/revenue,Revenue,Revenue,Total revenue,currency,web.revenue

@@ -1,311 +1,192 @@
-# AGENTS.md — CJA Auto SDR Tool Contract
+# AGENTS.md: Tool Contract for Agents
 
-`cja_auto_sdr` generates Solution Design Reference (SDR) documentation from Adobe Customer Journey Analytics data views.
+This file is the contract of `cja_auto_sdr` for coding agents and scripts: the commands, the exit codes, the output and the rules for a release.
 
----
+`cja_auto_sdr` writes Solution Design Reference (SDR) documents from the data views of Adobe Customer Journey Analytics. In a checkout, run `uv sync` once and start each command with `uv run`.
 
-## Setup
+## Credentials
 
-```bash
-uv sync
-```
+| Variable | Required | Content |
+|----------|----------|---------|
+| `ORG_ID` | Yes | Adobe organization ID |
+| `CLIENT_ID` | Yes | OAuth client ID |
+| `SECRET` | Yes | Client secret |
+| `SCOPES` | Yes | OAuth scopes from the Adobe Developer Console |
+| `SANDBOX` | No | Sandbox name |
 
-### Auth: Environment Variables
+The tool looks in this order and uses the first source that has a value:
 
-| Variable   | Required | Description            |
-|------------|----------|------------------------|
-| `ORG_ID`   | Yes      | Adobe Organization ID  |
-| `CLIENT_ID`| Yes      | OAuth Client ID        |
-| `SECRET`   | Yes      | Client Secret          |
-| `SCOPES`   | Yes      | OAuth scopes from Adobe Developer Console |
-| `SANDBOX`  | No       | Sandbox name           |
+1. `--profile` or `--config-file`. Both together are an error.
+2. `CJA_PROFILE`, the name of a profile
+3. The environment variables of the table
+4. `.env` in the working folder
+5. `config.json` in the working folder
 
-### Auth: Profile Alternative
+One source must have all four required values. If one is missing, the run stops with `partial_source` and exit code 1. The tool does not fill gaps from another source. A profile is in `~/.cja/orgs/<name>/config.json`. The [Configuration Guide](docs/CONFIGURATION.md) has the details.
 
-```bash
-uv run cja_auto_sdr --profile-add <name>   # create interactively
-uv run cja_auto_sdr --profile <name> ...   # use profile
-export CJA_PROFILE=<name>                  # set default
-```
-
-Profiles are stored in `~/.cja/orgs/<name>/config.json`. The credential lookup order is `--profile` or `--config-file` (both together is an error), then `CJA_PROFILE`, then the environment variables, then `.env` in the working folder, then `config.json`. One source gives all four fields, and a partial source stops the run with `partial_source`. The tool reads `.env` as a source of its own and does not load it into the environment. A `.env` file in a profile folder is not read. `cja_auto_sdr --show-config --format json` reports the lookup.
-
----
+Notices and warnings about credentials go to stderr and never change the exit code. With `--agent-mode` or `--log-format json`, each one is a JSON log record with the logger `cja_auto_sdr.credentials`, the code in `code`, and `notice` or `warning` in `kind`. Otherwise it is a line that starts with `Notice [code]:` or `Warning [code]:`.
 
 ## Command Reference
 
-### Discovery
+These are the main commands. The [CLI Reference](docs/CLI_REFERENCE.md) has every option.
+
+### Check the Setup
 
 ```bash
-uv run cja_auto_sdr --list-dataviews [--format json|csv] [--output -]
-uv run cja_auto_sdr --list-connections [--format json|csv] [--output -]
-uv run cja_auto_sdr --list-datasets [--format json|csv] [--output -]
+uv run cja_auto_sdr --validate-config                    # credentials and API connection
+uv run cja_auto_sdr --show-config --format json          # every credential source, no API call
+uv run cja_auto_sdr --config-status --config-json        # the source in use, no API call
+uv run cja_auto_sdr --profile-test <name> --format json  # sign-in and API call of one profile
+uv run cja_auto_sdr <dv_id> --dry-run                    # one data view, writes no report
 ```
 
-Supports `--filter PATTERN`, `--exclude PATTERN`, `--limit N`, `--sort FIELD`.
+`--validate-config` and `--dry-run` print text, also with `--agent-mode`. Use their exit code. The JSON of `--show-config` has the shape `adobe-credentials/v1/config-check`, and `--profile-test` has `adobe-credentials/v1/live-test`. Both exit 0 when `ok` is true, and 1 otherwise.
 
-### Inspection (per data view)
+### Discovery and Inspection
 
 ```bash
+uv run cja_auto_sdr --list-dataviews --format json --output -
+uv run cja_auto_sdr --list-connections --format json --output -
+uv run cja_auto_sdr --list-datasets --format json --output -
 uv run cja_auto_sdr --describe-dataview <DATA_VIEW_ID_OR_NAME>
-uv run cja_auto_sdr --list-metrics <DATA_VIEW_ID_OR_NAME>    [--format json|csv] [--output -]
-uv run cja_auto_sdr --list-dimensions <DATA_VIEW_ID_OR_NAME> [--format json|csv] [--output -]
-uv run cja_auto_sdr --list-segments <DATA_VIEW_ID_OR_NAME>   [--format json|csv] [--output -]
-uv run cja_auto_sdr --list-calculated-metrics <DATA_VIEW_ID_OR_NAME> [--format json|csv] [--output -]
+uv run cja_auto_sdr --list-metrics <DATA_VIEW_ID_OR_NAME>
+uv run cja_auto_sdr --list-dimensions <DATA_VIEW_ID_OR_NAME>
+uv run cja_auto_sdr --list-segments <DATA_VIEW_ID_OR_NAME>
+uv run cja_auto_sdr --list-calculated-metrics <DATA_VIEW_ID_OR_NAME>
 uv run cja_auto_sdr <dv_id> --stats
 ```
 
-`--list-metrics`, `--list-dimensions`, `--list-segments`, `--list-calculated-metrics` support `--filter`, `--exclude`, `--sort`, `--limit`.
+All of them have `--format json`, `--format csv` and `--output -`. The `--list-*` commands also have `--filter`, `--exclude`, `--sort` and `--limit`.
 
 ### Generation
 
-| Format value | Output produced                        |
-|--------------|----------------------------------------|
-| `excel`      | `.xlsx` workbook (default)             |
-| `csv`        | CSV file(s)                            |
-| `json`       | JSON file                              |
-| `html`       | HTML report                            |
-| `markdown`   | Markdown file                          |
-| `all`        | All file formats + console             |
-| `reports`    | Alias: excel + markdown                |
-| `data`       | Alias: csv + json                      |
-| `ci`         | Alias: json + markdown                 |
-
 ```bash
-# Generate default Excel SDR
-uv run cja_auto_sdr <dv_id>
-
-# JSON SDR artifact
-uv run cja_auto_sdr <dv_id> --format json --output-dir /reports
-
-# Write to specific directory
-uv run cja_auto_sdr <dv_id> --format excel --output-dir /reports
-
-# Batch: multiple data views
-uv run cja_auto_sdr <dv_id1> <dv_id2> --format ci --continue-on-error
-
-# Run summary for observability
-uv run cja_auto_sdr <dv_id> --format json --run-summary-json -
+uv run cja_auto_sdr <dv_id>                                                # Excel
+uv run cja_auto_sdr <dv_id> --format json --output -                       # JSON on stdout
+uv run cja_auto_sdr <dv_id> --format json --output ./sdr.json              # one JSON file
+uv run cja_auto_sdr <dv_id1> <dv_id2> --format ci --continue-on-error      # several data views
+uv run cja_auto_sdr <dv_id> --fail-on-quality HIGH --run-summary-json summary.json
 ```
+
+| Format | Writes |
+|--------|--------|
+| `excel` (default), `json`, `html`, `markdown` | One file |
+| `csv` | A folder of CSV files |
+| `ossie` | Two JSON files |
+| `notion` | A page in Notion, and no file |
+| `all` | Excel, CSV, JSON, HTML and Markdown |
+| `reports`, `data`, `ci` | Excel and Markdown, CSV and JSON, JSON and Markdown |
 
 ### Comparison
 
 ```bash
-# Live diff of two data views
-uv run cja_auto_sdr --diff <dv1_id> <dv2_id> [--format json] [--output -]
-
-# Save snapshot to file (convention: place dv_id before flags)
-uv run cja_auto_sdr <dv_id> --snapshot <output_file.json>
-
-# Compare data view against snapshot file
-uv run cja_auto_sdr <dv_id> --diff-snapshot <snapshot_file.json>
-
-# Compare against most recent snapshot in snapshot-dir
-uv run cja_auto_sdr <dv_id> --compare-with-prev
-
-# Compare two snapshot files (no API calls)
-uv run cja_auto_sdr --compare-snapshots <file1.json> <file2.json>
-
-# List snapshots
-uv run cja_auto_sdr --list-snapshots [<dv_id>]
-
-# Prune snapshots by retention policy
+uv run cja_auto_sdr --diff <dv1_id> <dv2_id> --format json --output -
+uv run cja_auto_sdr <dv_id> --snapshot <file.json>                     # save a snapshot
+uv run cja_auto_sdr <dv_id> --diff-snapshot <file.json>                # compare with a file
+uv run cja_auto_sdr <dv_id> --compare-with-prev                        # compare with the latest snapshot
+uv run cja_auto_sdr --compare-snapshots <old.json> <new.json>          # no API calls
+uv run cja_auto_sdr --list-snapshots
 uv run cja_auto_sdr --prune-snapshots --keep-last 20 --keep-since 30d
 ```
 
-Key flags: `--changes-only`, `--summary`, `--format json --output -`, `--warn-threshold PERCENT`,
-`--auto-snapshot`, `--auto-prune`, `--snapshot-dir DIR`, `--keep-last N`, `--keep-since PERIOD`.
+Useful options are `--changes-only`, `--summary`, `--warn-threshold PERCENT`, `--auto-snapshot` and `--snapshot-dir DIR`.
 
-### Governance (Org-Wide)
+### Org Report
 
 ```bash
-# Basic org-wide report
-uv run cja_auto_sdr --org-report [--format json] [--output -]
-
-# With clustering
-uv run cja_auto_sdr --org-report --cluster
-
-# Force similarity matrix
-uv run cja_auto_sdr --org-report --force-similarity
-
-# CI/CD governance gates
-uv run cja_auto_sdr --org-report --duplicate-threshold 5 --fail-on-threshold
-uv run cja_auto_sdr --org-report --isolated-threshold 0.3 --fail-on-threshold
-
-# Adjust stale-lease threshold (default: 3600s)
-uv run cja_auto_sdr --org-report --lock-stale-threshold 900
-
-# Trending
+uv run cja_auto_sdr --org-report --format json --output -
+uv run cja_auto_sdr --org-report --duplicate-threshold 5 --isolated-threshold 0.3 --fail-on-threshold
 uv run cja_auto_sdr --org-report --trending-window 10
-
-# Compare to previous report
-uv run cja_auto_sdr --org-report --compare-org-report prev.json
+uv run cja_auto_sdr --org-report --compare-org-report <previous.json>
 ```
 
-### Diagnostics
-
-```bash
-# Look up an exit code
-uv run cja_auto_sdr --explain-exit-code 2
-```
-
-### Validation
-
-```bash
-# Validate config and API connectivity (no data view required)
-uv run cja_auto_sdr --validate-config
-
-# Dry-run: validate config without generating reports (requires dv_id)
-uv run cja_auto_sdr <dv_id> --dry-run
-
-# Machine-readable config status
-uv run cja_auto_sdr --config-status --config-json
-
-# Every credential source, the path of each file, and any notices (no API call)
-uv run cja_auto_sdr --show-config --format json
-
-# Test a profile: sign-in and the data views call are reported separately
-uv run cja_auto_sdr --profile-test <name> --format json
-```
-
-`--show-config --format json` prints the `adobe-credentials/v1/config-check` shape, and `--profile-test <name> --format json` prints the `adobe-credentials/v1/live-test` shape. Both exit 0 when `ok` is true and 1 when it is not. Notices and warnings about credentials go to stderr. They never go to stdout and never change the exit code. With `--agent-mode` or `--log-format json`, each one is a JSON log record with `"level": "WARNING"`, `"logger": "cja_auto_sdr.credentials"`, the code in `code`, and `notice` or `warning` in `kind`. In every other mode, each one is a plain text line that starts with `Notice [code]:` or `Warning [code]:`.
-
----
+A threshold changes the exit code only together with `--fail-on-threshold`.
 
 ## Exit Codes
 
-| Code | Meaning                                                                 | Agent Action                                      |
-|------|-------------------------------------------------------------------------|---------------------------------------------------|
-| `0`  | Success                                                                 | Continue; consume stdout output                   |
-| `1`  | General error (auth, API failure, data view not found, I/O error)       | Abort; parse stderr JSON for `error`/`error_type` |
-| `2`  | Policy threshold exceeded (diff changes found, quality gate, governance) | Flag for review; do not treat as crash            |
-| `3`  | Diff warn-threshold exceeded (`--warn-threshold`)                       | Notify; optionally escalate                       |
-| `130`| KeyboardInterrupt (SIGINT)                                              | Treat as cancelled; retry if appropriate          |
+| Code | Meaning | What an agent does |
+|------|---------|--------------------|
+| `0` | Success | Use the output |
+| `1` | Error, e.g. credentials, API, data view not found, file not writable | Stop and read stderr |
+| `2` | A diff found changes, a quality gate failed, a governance threshold is exceeded, **or the command line is wrong** | See below |
+| `3` | The changes of a diff are over `--warn-threshold` | Tell a person |
+| `130` | Somebody stopped the run | Run it again if needed |
 
-Exit code 1 takes precedence over 2 if both conditions apply.
+When stderr starts with `usage:`, code 2 means a wrong command line. Correct the command, and do not report a finding. With `--run-summary-json FILE`, the file then has `"mode": "unknown"` and `"status": "error"`. In all other cases, code 2 is a result and the output is complete.
 
-Use `--explain-exit-code CODE` to get a human-readable explanation of any exit code (meaning, common causes, automation guidance). Always exits 0.
-
----
+Code 1 wins over code 2 when both apply. `--explain-exit-code CODE` prints the causes of a code.
 
 ## Output Conventions
 
-- Use `--format json --output -` for machine-parseable stdout on command families that support direct stdout emission.
-- Machine-readable stdout uses `json` or `csv`; org-report also supports `console` on stdout for human-readable output.
-- `--output -` implies `--quiet` (suppresses banner/progress to stderr).
-- Single-SDR generation honors `--output`: a file path for the single-file formats (`json`, `html`, `markdown`, `excel`), or `--output -`/`stdout` with `--format json` to stream the SDR JSON on stdout. Multi-file formats (`csv`, `all`) and `notion` auto-name under `--output-dir`. Use `--run-summary-json` for stable machine-readable completion metadata.
-- For scheduled/agent runs, prefer retry settings such as `--max-retries 5 --retry-max-delay 60` to absorb transient Adobe API rate limits.
-- On failure, stderr receives a JSON error envelope:
+- `--output -` with `--format json` or `csv` writes only data to stdout. Logs go to stderr. An SDR and a diff have `json` but not `csv` on stdout. Org-report also supports `console` on stdout for people.
+- When a format cannot go to stdout, an SDR or diff run writes files. It prints one line `{"output_file": "<path>"}` on stderr for each of them. Formats with several files (`csv`, `ossie`, `all` and the aliases) and batch runs always write to `--output-dir`.
+- **Errors.** With `--agent-mode`, `--log-format json`, `--format json`, `--format csv` or `--output -`, a failed command writes one JSON line to stderr:
+
   ```json
   {"error": "Configuration error: Missing credentials", "error_type": "configuration_error"}
   ```
-  Discovery commands emit `error_type: output_error` when the requested output file cannot be written (for example, `--output` points at a directory or an unwritable path). Snapshot commands report the same failure as plain text on stderr instead.
-- `--run-summary-json -` writes a structured run summary to stdout regardless of output format.
-- `--explain-exit-code CODE --run-summary-json -` writes the explanation to stderr and the run-summary JSON to stdout, keeping both streams independently parseable.
-- Wrapper note: `scripts/orchestrator.py` is a higher-level JSON wrapper and always emits its own success/error envelope to stdout so callers can parse one stream. The stderr contract above applies to direct `cja_auto_sdr` CLI invocations.
 
----
+  Log records can stand before this line. Three kinds of error are always plain text: a wrong command line, options that do not go together, and `--validate-config`. The last one prints its result on stdout.
+- **Run summary.** `--run-summary-json FILE` writes the exit code, the state of each data view, the files and the failure codes. With `-`, it goes to stdout. The run exits 1 when the main output goes to stdout too, so use a file with `--agent-mode`.
+- When Adobe answers with HTTP 429 (too many requests), use fewer `--workers` and wait some minutes. The retry options help only with a weak network.
 
 ## File Conventions
 
-| Artifact          | Location                          | Override flag        |
-|-------------------|-----------------------------------|----------------------|
-| SDR reports       | Current directory (default)       | `--output-dir PATH`  |
-| Snapshots         | `./snapshots/`                    | `--snapshot-dir DIR` |
-| Log output        | stderr with `--agent-mode` or `--output -`; otherwise stdout | `--log-level`, `--log-format json` |
-| Org-report cache  | `~/.cja_auto_sdr/cache/`          | n/a                  |
-| Profiles          | `~/.cja/orgs/<name>/`             | `--profile`, `CJA_PROFILE`, `CJA_HOME` |
-
-Log levels: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. Log formats: `text` (default), `json`.
-
----
+| Files | Place | Option |
+|-------|-------|--------|
+| Reports | Current folder | `--output-dir PATH` |
+| Snapshots | `./snapshots/` | `--snapshot-dir DIR` |
+| Log files of SDR runs | `./logs/` | None |
+| Org report cache | `~/.cja_auto_sdr/cache/` | None |
+| Profiles | `~/.cja/orgs/<name>/` | `CJA_HOME` |
 
 ## Agent Integration
 
 ### `--agent-mode` Preset
 
-`--agent-mode` is a convenience preset that expands to:
-
-```
---format json --output - --log-format json
-```
-
-It applies machine-friendly defaults. Discovery, diff, and org-report flows emit machine-readable JSON on stdout with structured logs on stderr. Single-SDR generation honors `--output`: a file path writes the single-file formats (`json`, `html`, `markdown`, `excel`) to that path, and `--output -`/`stdout` with `--format json` streams the SDR JSON on stdout with logs on stderr. Multi-file formats (`csv`, `all`) and `notion` keep auto-naming, and batch generation still writes auto-named artifacts under `--output-dir`.
+`--agent-mode` stands for `--format json --output - --log-format json`. An option that you give yourself wins over the preset.
 
 ```bash
-# Direct stdout command families:
 uv run cja_auto_sdr --list-dataviews --agent-mode
-uv run cja_auto_sdr --org-report --agent-mode
-
-# Single SDR under the preset streams the SDR JSON to stdout
 uv run cja_auto_sdr <dv_id> --agent-mode | jq '.metrics'
-```
-
-Config preflight before running unattended:
-
-```bash
-uv run cja_auto_sdr --validate-config          # verify credentials + API connectivity
-uv run cja_auto_sdr --config-status --config-json  # machine-readable config state
+uv run cja_auto_sdr <dv_id> --agent-mode --run-summary-json summary.json
 ```
 
 ### Command-Family Applicability
 
-| Command Family | `--agent-mode` | Notes |
-|---|---|---|
-| Single SDR | ✅ | Preset streams the SDR JSON to stdout (`--format json --output -`); a `--output <file>` path writes json/html/markdown/excel to that file |
-| Batch SDR | Limited | Preset applies, but generated artifacts still land under `--output-dir` per data view |
-| Discovery / Inspection | ✅ | JSON on stdout for machine-readable flows; prefer exact IDs for unattended inspection |
-| Org Report | ✅ | JSON on stdout; `--format console --output -` is also supported for human-readable stdout |
-| Diff Family | ✅ | JSON on stdout for `--diff`, `--diff-snapshot`, `--compare-with-prev`, and `--compare-snapshots` |
-| Validation / Preflight | Partial | Use `--show-config --format json` or `--config-status --config-json` for JSON state; `--validate-config` remains exit-code driven |
-| Stats | Partial | Supports `--format json --output -` |
-| Fast-Path Flags | Partial | `--version` and `--completion` tolerate `--agent-mode`, but the preset is not applied before early exit |
+| Commands | `--agent-mode` |
+|----------|----------------|
+| One SDR, discovery, inspection, diffs, org report, `--stats` | JSON on stdout |
+| Several SDRs | JSON files in `--output-dir`, and their paths on stderr |
+| `--show-config` | JSON on stdout |
+| `--config-status` | Text. Use `--config-json` for JSON |
+| `--validate-config`, `--dry-run` | Text. Use the exit code |
+| `--version`, `--completion` | Accepted, with no effect |
+| `--interactive` | Exit code 1 |
 
 ### JSON `advisories` Block
 
-Org-report and diff commands include an `advisories` block in their JSON output. Parse `advisories.findings` and `advisories.recommended_actions` to drive downstream alerting or CI gate decisions. In v3.5.0, an empty advisories block with `findings: []` is still a valid machine-readable payload.
+The JSON of a diff and of an org report has an `advisories` block. Read `advisories.findings` and `advisories.recommended_actions` to decide what comes next. `findings: []` means that there is nothing to do. The run summary has a short form under `details.advisories`, with the severity, the counts, the `types` of the findings and the `recommended_actions`. The [Agent Automation Guide](docs/AGENT_AUTOMATION.md#advisories) lists all actions.
 
-Run-summary advisory rollups are available via `--run-summary-json <file>` under `details.advisories`. The compact rollup includes severity, summary counts, `types`, and `recommended_actions` for org-report and diff runs.
+### Exact IDs
 
-### Exact-ID Guidance
+Prefer exact data view IDs in unattended runs. Names are not unique. A generation run with a name uses every data view that has this name, and an inspection command stops with `ambiguous_name`.
 
-Prefer exact data view IDs (`dv_...`) over names for unattended automation. Name resolution requires an extra API call and is subject to naming ambiguity. Use `--list-dataviews --format json --output -` to resolve names to IDs in a preflight step.
+### Manifests, Playbooks and Scripts
 
-### `scripts/orchestrator.py` Scope
-
-`scripts/orchestrator.py` is a higher-level JSON wrapper that is currently strongest for batched SDR generation and discovery. It is not the primary wrapper for org-report and diff-family flows — invoke those directly via the CLI with `--agent-mode` or explicit `--format json --output -`.
-
-### Tools Manifests and Playbooks
-
-- [`tools/`](tools/) — OpenAI-compatible function call manifests for each command family (`cja_sdr_generate.json`, `cja_sdr_discover.json`, `cja_sdr_governance.json`, `cja_sdr_diff.json`, `cja_sdr_config.json`)
-- [`docs/agent-playbooks/`](docs/agent-playbooks/) — task-oriented playbooks (onboarding, quality monitor, diff reviewer, SDR auditor, snapshot manager)
-- [`examples/agent-workflows/`](examples/agent-workflows/) — end-to-end workflow examples for common agent automation patterns
-
----
+- [`tools/`](tools/README.md) has tool manifests for function calling.
+- [`docs/agent-playbooks/`](docs/agent-playbooks/README.md) has step lists for common tasks.
+- [`examples/agent-workflows/`](examples/agent-workflows/) has shell scripts for the same tasks.
+- [`scripts/orchestrator.py`](scripts/orchestrator.py) is a JSON wrapper for batched SDR generation and discovery. It always writes one JSON object to stdout, also for an error. It is not the primary tool for diffs and org reports. Call the CLI for these.
 
 ## Releasing
 
-Releasing `cja-auto-sdr` to PyPI needs the maintainer's go. Pushing a signed `v*.*.*` tag starts `.github/workflows/release.yml`. The workflow checks the tag, builds and tests the packages, uploads them to PyPI over Trusted Publishing (OIDC), creates the GitHub release, and verifies both. No person approves a deployment, so the tag push is the release decision.
+Pushing a signed `v*.*.*` tag publishes the package to PyPI. No later step waits for a person, so the tag push is the release decision.
 
-A coding agent may push the release tag only when the maintainer asks for that release, for the exact merge commit, in the session. Without that request, an agent never merges or pushes a release tag. Unattended runs never publish, e.g. scheduled jobs, CI, or `--agent-mode` runs. The commands for an agent release are in [`RELEASING.md`](RELEASING.md#releasing-with-a-coding-agent).
-
-The release steps are:
-
-1. Open a PR with the version bump and the `CHANGELOG.md` section.
-2. Merge it with `gh pr merge <number> --squash`. `main` is protected.
-3. Optionally, do a dry run with "Run workflow" on the `release` workflow. It checks and builds but uploads nothing.
-4. After the maintainer's go, tag the merged commit with `git tag -s vX.Y.Z <merge commit> -m "Release vX.Y.Z" && git push origin vX.Y.Z`. This publishes the release.
-5. Watch the run to its end.
-6. Check PyPI and the GitHub release.
-
-See [`RELEASING.md`](RELEASING.md) for the full runbook.
+A coding agent may push the release tag only when the maintainer asks for that release, for the exact merge commit, in the session. Without that request, an agent never merges or pushes a release tag. Unattended runs never publish. Follow [`RELEASING.md`](RELEASING.md#releasing-with-a-coding-agent).
 
 ## See Also
 
-- [`RELEASING.md`](RELEASING.md) — release runbook and PyPI publishing
-- [`docs/AGENT_AUTOMATION.md`](docs/AGENT_AUTOMATION.md) — scheduling patterns, agent framework integration, notifications, security
-- [`scripts/orchestrator.py`](scripts/orchestrator.py) — multi-org orchestration script
-- [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) — full human-facing CLI documentation
-- [`docs/DIFF_COMPARISON.md`](docs/DIFF_COMPARISON.md) — snapshot and diff deep-dive
-- [`docs/ORG_WIDE_ANALYSIS.md`](docs/ORG_WIDE_ANALYSIS.md) — governance analysis guide
-- [`docs/FAILURE_CODES.md`](docs/FAILURE_CODES.md) — stable `failure_code` registry for `--run-summary-json`
+- [`docs/AGENT_AUTOMATION.md`](docs/AGENT_AUTOMATION.md): advisories, schedules and notifications
+- [`docs/FAILURE_CODES.md`](docs/FAILURE_CODES.md): the failure codes of the run summary
+- [`docs/OUTPUT_FORMATS.md`](docs/OUTPUT_FORMATS.md): the files and the JSON of each format

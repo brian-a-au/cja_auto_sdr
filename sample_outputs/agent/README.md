@@ -1,21 +1,12 @@
-# Agent Contract Fixtures
+# JSON Samples for Agents
 
-Representative JSON payloads for agent-facing output contracts.
+These files show the JSON that the tool writes for agents and scripts.
 
-These fixtures document the stable structural shape of machine-readable output.
-They are intentionally small and exist for contract validation, not as complete
-examples.
+| File | Command | What to look at |
+|------|---------|-----------------|
+| `sample_list_dataviews_agent_mode.json` | `--list-dataviews --agent-mode` | `dataViews` and `count` |
+| `sample_org_report_with_advisories.json` | `--org-report --overlap-threshold 0.5 --agent-mode` | `advisories` |
+| `sample_diff_with_advisories.json` | `--diff dv_12345 dv_67890 --changes-only --agent-mode` | `summary` and `advisories` |
+| `sample_run_summary_with_advisories.json` | The diff command with `--run-summary-json summary.json` | `details.advisories` |
 
-## Fixtures
-
-| File | Source Command | Contract Surface |
-|------|--------------|-----------------|
-| `sample_list_dataviews_agent_mode.json` | `--list-dataviews --agent-mode` | `dataViews` collection |
-| `sample_org_report_with_advisories.json` | `--org-report --agent-mode` | Top-level `advisories` |
-| `sample_diff_with_advisories.json` | `--diff --agent-mode` | Top-level `advisories` |
-| `sample_run_summary_with_advisories.json` | `--run-summary-json` | `details.advisories` |
-
-## Stability
-
-These fixtures are tested by `tests/test_agent_contract_samples.py`. Structural
-keys are stable; field values are illustrative.
+`scripts/create_sample_outputs.py` makes the files with the real tool and invented data. `tests/test_agent_contract_samples.py` checks that their keys are still the keys of the tool.

@@ -244,14 +244,6 @@ def replace_generated_block(text: str, replacement: str) -> str:
     )
 
 
-def update_readme(text: str, total: int) -> str:
-    return re.sub(
-        r"Test suite \(.*?tests\)",
-        f"Test suite ({total:,}+ tests)",
-        text,
-    )
-
-
 def update_tests_readme(
     text: str,
     counts: dict[str, int],
@@ -307,27 +299,6 @@ def update_tests_readme(
     return replace_generated_block(updated_text, category_summary)
 
 
-def update_diff_comparison_docs(text: str, count: int) -> str:
-    return re.sub(
-        r"\*\*Total: \d+ tests\*\*",
-        f"**Total: {count} tests**",
-        text,
-    )
-
-
-def update_output_formats_docs(text: str, count: int) -> str:
-    updated = re.sub(
-        r"includes \d+ comprehensive tests covering",
-        f"includes {count} comprehensive tests covering",
-        text,
-    )
-    return re.sub(
-        r"\*\*Fully Tested:\*\* \d+ comprehensive tests",
-        f"**Fully Tested:** {count} comprehensive tests",
-        updated,
-    )
-
-
 def apply_updates(files: list[tuple[Path, str]]) -> int:
     changed = 0
     for path, new_content in files:
@@ -365,28 +336,10 @@ def main() -> int:
 
     files: list[tuple[Path, str]] = []
 
-    readme_path = ROOT / "README.md"
-    files.append((readme_path, update_readme(readme_path.read_text(), total)))
-
     tests_readme_path = ROOT / "tests" / "README.md"
     tests_readme_text = tests_readme_path.read_text()
     inventory_mismatches = find_tests_readme_inventory_mismatches(tests_readme_text, counts)
     files.append((tests_readme_path, update_tests_readme(tests_readme_text, counts, total, category_summary)))
-
-    diff_docs_path = ROOT / "docs" / "DIFF_COMPARISON.md"
-    if diff_docs_path.exists() and "test_diff_comparison.py" in counts:
-        files.append(
-            (diff_docs_path, update_diff_comparison_docs(diff_docs_path.read_text(), counts["test_diff_comparison.py"]))
-        )
-
-    output_docs_path = ROOT / "docs" / "OUTPUT_FORMATS.md"
-    if output_docs_path.exists() and "test_output_formats.py" in counts:
-        files.append(
-            (
-                output_docs_path,
-                update_output_formats_docs(output_docs_path.read_text(), counts["test_output_formats.py"]),
-            )
-        )
 
     if args.write_summary_markdown:
         write_summary_markdown(args.write_summary_markdown, render_category_summary_markdown(category_summary, total))

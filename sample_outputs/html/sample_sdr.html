@@ -1,232 +1,799 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CJA SDR - Sample Production Analytics</title>
+    <title>CJA Solution Design Reference</title>
     <style>
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            max-width: 1200px;
-            margin: 0 auto;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
             padding: 20px;
-            background: #f5f5f5;
+            background-color: #f5f5f5;
+            color: #333;
         }
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background-color: white;
             padding: 30px;
-            border-radius: 10px;
-            margin-bottom: 30px;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            border-radius: 8px;
         }
         h1 {
-            margin: 0 0 10px 0;
-            font-size: 2em;
+            color: #2c3e50;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+            margin-bottom: 30px;
+        }
+        h2 {
+            color: #34495e;
+            margin-top: 40px;
+            margin-bottom: 20px;
+            border-left: 4px solid #3498db;
+            padding-left: 15px;
         }
         .metadata {
-            background: white;
+            background-color: #ecf0f1;
             padding: 20px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            border-radius: 5px;
+            margin-bottom: 30px;
+        }
+        .metadata-item {
+            margin: 8px 0;
+            display: flex;
+            align-items: baseline;
+        }
+        .metadata-label {
+            font-weight: bold;
+            min-width: 200px;
+            color: #2c3e50;
+        }
+        .metadata-value {
+            color: #555;
         }
         table {
             width: 100%;
             border-collapse: collapse;
-            background: white;
-            border-radius: 8px;
-            overflow: hidden;
+            margin: 20px 0;
+            font-size: 14px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            margin-bottom: 20px;
+        }
+        thead {
+            background-color: #3498db;
+            color: white;
         }
         th {
-            background: #4a5568;
-            color: white;
             padding: 12px;
             text-align: left;
             font-weight: 600;
+            position: sticky;
+            top: 0;
         }
         td {
-            padding: 12px;
-            border-bottom: 1px solid #e2e8f0;
+            padding: 10px 12px;
+            border-bottom: 1px solid #ddd;
         }
-        tr:hover {
-            background: #f7fafc;
+        tbody tr:nth-child(even) {
+            background-color: #f8f9fa;
+        }
+        tbody tr:hover {
+            background-color: #e8f4f8;
+        }
+        .severity-CRITICAL {
+            background-color: #e74c3c !important;
+            color: white;
+            font-weight: bold;
         }
         .severity-HIGH {
-            background: #fed7d7;
-            color: #c53030;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-weight: 600;
+            background-color: #e67e22 !important;
+            color: white;
         }
         .severity-MEDIUM {
-            background: #feebc8;
-            color: #c05621;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-weight: 600;
+            background-color: #f39c12 !important;
+            color: white;
         }
         .severity-LOW {
-            background: #bee3f8;
-            color: #2c5282;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-weight: 600;
+            background-color: #95a5a6 !important;
+            color: white;
+        }
+        .severity-INFO {
+            background-color: #3498db !important;
+            color: white;
         }
         .section {
-            margin-bottom: 30px;
-        }
-        h2 {
-            color: #2d3748;
-            border-bottom: 3px solid #667eea;
-            padding-bottom: 10px;
-            margin-top: 30px;
+            margin-bottom: 50px;
         }
         .footer {
+            margin-top: 50px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
             text-align: center;
-            color: #718096;
-            margin-top: 40px;
-            padding: 20px;
+            color: #7f8c8d;
+            font-size: 12px;
+        }
+        @media print {
+            body {
+                background-color: white;
+            }
+            .container {
+                box-shadow: none;
+            }
         }
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>Customer Journey Analytics</h1>
-        <h2 style="margin: 0; font-weight: 300;">Solution Design Reference</h2>
-        <p style="margin: 10px 0 0 0; opacity: 0.9;">Generated with v3.0.16</p>
-    </div>
+    <div class="container">
+        <h1>📊 CJA Solution Design Reference</h1>
+        
+<div class="metadata">
+<h2>📋 Metadata</h2>
 
-    <div class="metadata">
-        <h2>Metadata</h2>
-        <table>
-            <tr><td><strong>Data View ID:</strong></td><td>dv_sample_12345</td></tr>
-            <tr><td><strong>Data View Name:</strong></td><td>Sample Production Analytics</td></tr>
-            <tr><td><strong>Generated:</strong></td><td>2026-01-16 18:13:55 </td></tr>
-            <tr><td><strong>Total Metrics:</strong></td><td>25</td></tr>
-            <tr><td><strong>Total Dimensions:</strong></td><td>15</td></tr>
-            <tr><td><strong>Tool Version:</strong></td><td>3.0.16</td></tr>
-        </table>
-    </div>
+            <div class="metadata-item">
+                <span class="metadata-label">Generated Date & timestamp and timezone:</span>
+                <span class="metadata-value">2026-12-29 13:46:07 PST</span>
+            </div>
+            
 
-    <div class="section">
-        <h2>Data Quality Issues</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>Severity</th>
-                    <th>Category</th>
-                    <th>Type</th>
-                    <th>Item Name</th>
-                    <th>Issue</th>
-                    <th>Details</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <td><span class="severity-HIGH">HIGH</span></td>
-                    <td>Duplicates</td>
-                    <td>Metrics</td>
-                    <td>Page Views</td>
-                    <td>Duplicate name found 2 times</td>
-                    <td>This metrics name appears 2 times in the data view</td>
-                </tr>
-                <tr>
-                    <td><span class="severity-MEDIUM">MEDIUM</span></td>
-                    <td>Null Values</td>
-                    <td>Dimensions</td>
-                    <td>Product Category</td>
-                    <td>Null values in "description" field</td>
-                    <td>Missing description for better documentation</td>
-                </tr>
-                <tr>
-                    <td><span class="severity-LOW">LOW</span></td>
-                    <td>Missing Fields</td>
-                    <td>Metrics</td>
-                    <td>Conversion Rate</td>
-                    <td>Missing description</td>
-                    <td>Description field is empty</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+            <div class="metadata-item">
+                <span class="metadata-label">Data View ID:</span>
+                <span class="metadata-value">dv_12345</span>
+            </div>
+            
 
-    <div class="section">
-        <h2>Metrics</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Name</th>
-                    <th>Type</th>
-                    <th>Title</th>
-                    <th>Description</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <td>metrics/pageviews</td>
-                    <td>Page Views</td>
-                    <td>int</td>
-                    <td>Page Views</td>
-                    <td>Total number of page views</td>
-                </tr>
-                <tr>
-                    <td>metrics/visits</td>
-                    <td>Visits</td>
-                    <td>int</td>
-                    <td>Visits</td>
-                    <td>Total number of visits</td>
-                </tr>
-                <tr>
-                    <td>metrics/revenue</td>
-                    <td>Revenue</td>
-                    <td>currency</td>
-                    <td>Revenue</td>
-                    <td>Total revenue in USD</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+            <div class="metadata-item">
+                <span class="metadata-label">Data View Name:</span>
+                <span class="metadata-value">Web Production</span>
+            </div>
+            
 
-    <div class="section">
-        <h2>Dimensions</h2>
-        <table>
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Name</th>
-                    <th>Type</th>
-                    <th>Title</th>
-                    <th>Description</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr>
-                    <td>variables/evar1</td>
-                    <td>Campaign</td>
-                    <td>string</td>
-                    <td>Marketing Campaign</td>
-                    <td>Marketing campaign tracking code</td>
-                </tr>
-                <tr>
-                    <td>variables/evar2</td>
-                    <td>Product Category</td>
-                    <td>string</td>
-                    <td>Product Category</td>
-                    <td>Product category classification</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+            <div class="metadata-item">
+                <span class="metadata-label">Tool Version:</span>
+                <span class="metadata-value">3.19.0</span>
+            </div>
+            
 
-    <div class="footer">
-        <p>Generated by CJA Auto SDR Generator v3.0.16</p>
-        <p>Features: Validation Caching • Parallel Processing • Optimized Validation</p>
+            <div class="metadata-item">
+                <span class="metadata-label">Total Metrics:</span>
+                <span class="metadata-value">3</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Metrics Breakdown:</span>
+                <span class="metadata-value">int: 2
+currency: 1</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Total Dimensions:</span>
+                <span class="metadata-value">2</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Dimensions Breakdown:</span>
+                <span class="metadata-value">string: 2</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Data Quality Validation Status:</span>
+                <span class="metadata-value">Completed</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Data Quality Issues:</span>
+                <span class="metadata-value">4</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Data Quality Summary:</span>
+                <span class="metadata-value">HIGH: 1
+MEDIUM: 1
+LOW: 2</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">--- Inventory Statistics ---:</span>
+                <span class="metadata-value"></span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Segments Count:</span>
+                <span class="metadata-value">1</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Segments Complexity (Avg / Max):</span>
+                <span class="metadata-value">6.3 / 6.3</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Segments High Complexity (≥75):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Segments Elevated Complexity (50-74):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Calculated Metrics Count:</span>
+                <span class="metadata-value">1</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Calculated Metrics Complexity (Avg / Max):</span>
+                <span class="metadata-value">10.0 / 10.0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Calculated Metrics High Complexity (≥75):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Calculated Metrics Elevated Complexity (50-74):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields Count:</span>
+                <span class="metadata-value">1</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields Breakdown:</span>
+                <span class="metadata-value">Metrics: 0, Dimensions: 1</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields Complexity (Avg / Max):</span>
+                <span class="metadata-value">3.6 / 3.6</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields High Complexity (≥75):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields Elevated Complexity (50-74):</span>
+                <span class="metadata-value">0</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Derived Fields Inventory Status:</span>
+                <span class="metadata-value">completed</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Calculated Metrics Inventory Status:</span>
+                <span class="metadata-value">completed</span>
+            </div>
+            
+
+            <div class="metadata-item">
+                <span class="metadata-label">Segments Inventory Status:</span>
+                <span class="metadata-value">completed</span>
+            </div>
+            
+</div>
+<div class="section">
+<h2>📄 Metadata</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Property</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Generated Date &amp; timestamp and timezone</td>
+      <td>2026-12-29 13:46:07 PST</td>
+    </tr>
+    <tr>
+      <td>Data View ID</td>
+      <td>dv_12345</td>
+    </tr>
+    <tr>
+      <td>Data View Name</td>
+      <td>Web Production</td>
+    </tr>
+    <tr>
+      <td>Tool Version</td>
+      <td>3.19.0</td>
+    </tr>
+    <tr>
+      <td>Total Metrics</td>
+      <td>3</td>
+    </tr>
+    <tr>
+      <td>Metrics Breakdown</td>
+      <td>int: 2\ncurrency: 1</td>
+    </tr>
+    <tr>
+      <td>Total Dimensions</td>
+      <td>2</td>
+    </tr>
+    <tr>
+      <td>Dimensions Breakdown</td>
+      <td>string: 2</td>
+    </tr>
+    <tr>
+      <td>Data Quality Validation Status</td>
+      <td>Completed</td>
+    </tr>
+    <tr>
+      <td>Data Quality Issues</td>
+      <td>4</td>
+    </tr>
+    <tr>
+      <td>Data Quality Summary</td>
+      <td>HIGH: 1\nMEDIUM: 1\nLOW: 2</td>
+    </tr>
+    <tr>
+      <td>--- Inventory Statistics ---</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Segments Count</td>
+      <td>1</td>
+    </tr>
+    <tr>
+      <td>Segments Complexity (Avg / Max)</td>
+      <td>6.3 / 6.3</td>
+    </tr>
+    <tr>
+      <td>Segments High Complexity (≥75)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Segments Elevated Complexity (50-74)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics Count</td>
+      <td>1</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics Complexity (Avg / Max)</td>
+      <td>10.0 / 10.0</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics High Complexity (≥75)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics Elevated Complexity (50-74)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Derived Fields Count</td>
+      <td>1</td>
+    </tr>
+    <tr>
+      <td>Derived Fields Breakdown</td>
+      <td>Metrics: 0, Dimensions: 1</td>
+    </tr>
+    <tr>
+      <td>Derived Fields Complexity (Avg / Max)</td>
+      <td>3.6 / 3.6</td>
+    </tr>
+    <tr>
+      <td>Derived Fields High Complexity (≥75)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Derived Fields Elevated Complexity (50-74)</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Derived Fields Inventory Status</td>
+      <td>completed</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics Inventory Status</td>
+      <td>completed</td>
+    </tr>
+    <tr>
+      <td>Segments Inventory Status</td>
+      <td>completed</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>🧭 Coverage</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Family</th>
+      <th>State</th>
+      <th>Count</th>
+      <th>Detail</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Metrics</td>
+      <td>collected</td>
+      <td>3</td>
+      <td>Collected</td>
+    </tr>
+    <tr>
+      <td>Dimensions</td>
+      <td>collected</td>
+      <td>2</td>
+      <td>Collected</td>
+    </tr>
+    <tr>
+      <td>Derived Fields</td>
+      <td>collected</td>
+      <td>1</td>
+      <td>Collected</td>
+    </tr>
+    <tr>
+      <td>Calculated Metrics</td>
+      <td>collected</td>
+      <td>1</td>
+      <td>Collected</td>
+    </tr>
+    <tr>
+      <td>Segments</td>
+      <td>collected</td>
+      <td>1</td>
+      <td>Collected</td>
+    </tr>
+    <tr>
+      <td>Data Quality</td>
+      <td>ran</td>
+      <td>4</td>
+      <td>Quality audit ran: 4 issues (HIGH: 1, MEDIUM: 1, LOW: 2).</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>🔍 Data Quality</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Severity</th>
+      <th>Category</th>
+      <th>Type</th>
+      <th>Item Name</th>
+      <th>Issue</th>
+      <th>Details</th>
+      <th>Rule ID</th>
+      <th>Component IDs</th>
+      <th>Occurrences</th>
+      <th>Unaddressable IDs</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr class="severity-HIGH">
+      <td>HIGH</td>
+      <td>Duplicates</td>
+      <td>Metrics</td>
+      <td>Page Views</td>
+      <td>Duplicate name found 2 times</td>
+      <td>This metrics name appears 2 times in the data view</td>
+      <td>dq.duplicate_name.v1</td>
+      <td>metrics/pageviews, metrics/pageviews_app</td>
+      <td>2</td>
+      <td>0</td>
+    </tr>
+    <tr class="severity-MEDIUM">
+      <td>MEDIUM</td>
+      <td>Null Values</td>
+      <td>Metrics</td>
+      <td>Page Views</td>
+      <td>Null values in "description" field</td>
+      <td>1 item(s) missing description. Items: Page Views</td>
+      <td>dq.null_critical_field.v1</td>
+      <td>metrics/pageviews_app</td>
+      <td>1</td>
+      <td>0</td>
+    </tr>
+    <tr class="severity-LOW">
+      <td>LOW</td>
+      <td>Missing Descriptions</td>
+      <td>Metrics</td>
+      <td>1 items</td>
+      <td>1 items without descriptions</td>
+      <td>Items: Page Views</td>
+      <td>dq.missing_description.v1</td>
+      <td>metrics/pageviews_app</td>
+      <td>1</td>
+      <td>0</td>
+    </tr>
+    <tr class="severity-LOW">
+      <td>LOW</td>
+      <td>Missing Descriptions</td>
+      <td>Dimensions</td>
+      <td>1 items</td>
+      <td>1 items without descriptions</td>
+      <td>Items: Page Type</td>
+      <td>dq.missing_description.v1</td>
+      <td>dimensions/page_type</td>
+      <td>1</td>
+      <td>0</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>📊 DataView Details</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>id</th>
+      <th>name</th>
+      <th>description</th>
+      <th>owner</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>dv_12345</td>
+      <td>Web Production</td>
+      <td>Website</td>
+      <td>{\n&nbsp;&nbsp;"name": "Sample Owner"\n}</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>📈 Metrics</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>id</th>
+      <th>name</th>
+      <th>title</th>
+      <th>description</th>
+      <th>type</th>
+      <th>schemaPath</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>metrics/pageviews</td>
+      <td>Page Views</td>
+      <td>Page Views</td>
+      <td>Number of page views</td>
+      <td>int</td>
+      <td>web.pageviews</td>
+    </tr>
+    <tr>
+      <td>metrics/pageviews_app</td>
+      <td>Page Views</td>
+      <td>Page Views</td>
+      <td></td>
+      <td>int</td>
+      <td>web.pageviews_app</td>
+    </tr>
+    <tr>
+      <td>metrics/revenue</td>
+      <td>Revenue</td>
+      <td>Revenue</td>
+      <td>Total revenue</td>
+      <td>currency</td>
+      <td>web.revenue</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>📐 Dimensions</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>id</th>
+      <th>name</th>
+      <th>title</th>
+      <th>description</th>
+      <th>type</th>
+      <th>schemaPath</th>
+      <th>sourceFieldType</th>
+      <th>fieldDefinition</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>dimensions/page</td>
+      <td>Page</td>
+      <td>Page</td>
+      <td>Name of the page</td>
+      <td>string</td>
+      <td>web.page</td>
+      <td></td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>dimensions/page_type</td>
+      <td>Page Type</td>
+      <td>Page Type</td>
+      <td></td>
+      <td>string</td>
+      <td>web.page_type</td>
+      <td>derived</td>
+      <td>[\n&nbsp;&nbsp;{\n&nbsp;&nbsp;&nbsp;&nbsp;"func": "raw-field",\n&nbsp;&nbsp;&nbsp;&nbsp;"id": "web.page",\n&nbsp;&nbsp;&nbsp;&nbsp;"label": "page"\n&nbsp;&nbsp;},\n&nbsp;&nbsp;{\n&nbsp;&nbsp;&nbsp;&nbsp;"func": "match",\n&nbsp;&nbsp;&nbsp;&nbsp;"field": "page",\n&nbsp;&nbsp;&nbsp;&nbsp;"branches": [\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"pred": {\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"func": "contains",\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"val": "home"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"map-to": "Home"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"pred": {\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"func": "starts-with",\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"val": "/p/"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;},\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"map-to": "Product"\n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}\n&nbsp;&nbsp;&nbsp;&nbsp;],\n&nbsp;&nbsp;&nbsp;&nbsp;"default": "Other"\n&nbsp;&nbsp;}\n]</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>🔧 Derived Fields</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>name</th>
+      <th>type</th>
+      <th>id</th>
+      <th>description</th>
+      <th>complexity_score</th>
+      <th>functions_used</th>
+      <th>branch_count</th>
+      <th>schema_fields</th>
+      <th>schema_field_list</th>
+      <th>lookup_references</th>
+      <th>rule_names</th>
+      <th>logic_summary</th>
+      <th>output_type</th>
+      <th>definition_json</th>
+      <th>summary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Page Type</td>
+      <td>Dimension</td>
+      <td>dimensions/page_type</td>
+      <td>-</td>
+      <td>3.6</td>
+      <td>Case When</td>
+      <td>2</td>
+      <td>1</td>
+      <td>web.page</td>
+      <td>-</td>
+      <td>-</td>
+      <td>Case When (2): page contains "home"→"Home"; page starts "/p/"→"Product", else: "Other"</td>
+      <td>String</td>
+      <td>[{"func":"raw-field","id":"web.page","label":"page"},{"func":"match","field":"page","branches":[{"pred":{"func":"contains","val":"home"},"map-to":"Home"},{"pred":{"func":"starts-with","val":"/p/"},"map-to":"Product"}],"default":"Other"}]</td>
+      <td>Case When (2): page contains "home"→"Home"; page starts "/p/"→"Product", else: "Other"</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>🧮 Calculated Metrics</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>name</th>
+      <th>id</th>
+      <th>description</th>
+      <th>owner</th>
+      <th>approved</th>
+      <th>tags</th>
+      <th>complexity_score</th>
+      <th>functions_used</th>
+      <th>metric_references</th>
+      <th>segment_references</th>
+      <th>formula_summary</th>
+      <th>polarity</th>
+      <th>format</th>
+      <th>created</th>
+      <th>modified</th>
+      <th>shared_to</th>
+      <th>definition_json</th>
+      <th>summary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Revenue per View</td>
+      <td>cm_1</td>
+      <td>Description of cm_1</td>
+      <td>Owner One</td>
+      <td>Yes</td>
+      <td>tag one</td>
+      <td>10.0</td>
+      <td>Division, Metric Reference</td>
+      <td>pageviews, revenue</td>
+      <td>-</td>
+      <td>revenue / pageviews</td>
+      <td>Positive</td>
+      <td>decimal</td>
+      <td>2026-01-02 10:00</td>
+      <td>2026-03-02 10:00</td>
+      <td>-</td>
+      <td>{"func":"calc-metric","version":[1,0,0],"formula":{"func":"divide","col1":{"func":"metric","name":"metrics/revenue"},"col2":{"func":"metric","name":"metrics/pageviews"}}}</td>
+      <td>revenue / pageviews</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<div class="section">
+<h2>🎯 Segments</h2>
+<table border="1" class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th>name</th>
+      <th>id</th>
+      <th>description</th>
+      <th>owner</th>
+      <th>approved</th>
+      <th>tags</th>
+      <th>complexity_score</th>
+      <th>container_type</th>
+      <th>functions_used</th>
+      <th>dimension_references</th>
+      <th>metric_references</th>
+      <th>segment_references</th>
+      <th>definition_summary</th>
+      <th>created</th>
+      <th>modified</th>
+      <th>shared_to</th>
+      <th>definition_json</th>
+      <th>summary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Home Page Visits</td>
+      <td>s_1</td>
+      <td>Description of s_1</td>
+      <td>Owner One</td>
+      <td>Yes</td>
+      <td>-</td>
+      <td>6.3</td>
+      <td>Visits</td>
+      <td>Container, Contains, Segment Reference</td>
+      <td>page</td>
+      <td>-</td>
+      <td>-</td>
+      <td>Visit where page contains 'home'</td>
+      <td>2026-01-02 10:00</td>
+      <td>2026-03-02 10:00</td>
+      <td>-</td>
+      <td>{"func":"segment","version":[1,0,0],"container":{"func":"container","context":"visits","pred":{"func":"contains","val":{"func":"attr","name":"dimensions/page"},"str":"home"}}}</td>
+      <td>Visit where page contains 'home'</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+        <div class="footer">
+            <p>Generated by CJA SDR Generator v3.19.0</p>
+            <p>Generated at 2026-12-29 13:46:07 PST</p>
+        </div>
     </div>
 </body>
 </html>
+        

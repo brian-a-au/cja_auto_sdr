@@ -55,8 +55,8 @@ VERSION_LOCATIONS: list[tuple[str, str, str]] = [
     ),
     (
         "docs/CONFIGURATION.md",
-        r"CJA SDR Generator v(\d+\.\d+\.\d+)",
-        "Configuration startup diagnostics version example",
+        r'(?:CJA SDR Generator version: |"tool_version": ")(\d+\.\d+\.\d+)',
+        "Configuration samples of the log and of the JSON output",
     ),
     (
         "CLAUDE.md",

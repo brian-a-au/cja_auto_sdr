@@ -1,192 +1,85 @@
-# CJA Auto SDR — Tool Manifests
+# Tool Manifests
 
-This directory contains OpenAI-style JSON function definitions (tool manifests) for integrating `cja_auto_sdr` into agent frameworks (OpenAI function calling, Anthropic tool use, LangChain, etc.).
+This folder has JSON manifests that describe `cja_auto_sdr` as tools for function calling in agent frameworks.
 
-## Manifest Overview
-
-| File | Tool Name | Purpose |
+| File | Tool name | Purpose |
 |------|-----------|---------|
-| `cja_sdr_generate.json` | `cja_sdr_generate` | Generate an SDR document for a single data view |
-| `cja_sdr_discover.json` | `cja_sdr_discover` | Discover and inspect CJA resources (data views, connections, datasets) |
-| `cja_sdr_config.json` | `cja_sdr_config` | Configuration preflight and status checks |
-| `cja_sdr_diff.json` | `cja_sdr_diff` | Compare data view snapshots and detect schema drift |
-| `cja_sdr_governance.json` | `cja_sdr_governance` | Org-wide governance reporting and drift detection |
+| [`cja_sdr_config.json`](cja_sdr_config.json) | `cja_sdr_config` | Preflight: check the credentials and the connection |
+| [`cja_sdr_discover.json`](cja_sdr_discover.json) | `cja_sdr_discover` | List data views, connections, datasets and components |
+| [`cja_sdr_generate.json`](cja_sdr_generate.json) | `cja_sdr_generate` | Write the SDR or a quality report of one data view |
+| [`cja_sdr_diff.json`](cja_sdr_diff.json) | `cja_sdr_diff` | Compare data views and snapshots |
+| [`cja_sdr_governance.json`](cja_sdr_governance.json) | `cja_sdr_governance` | Write an org report |
 
----
+A manifest only describes the parameters. Your wrapper starts the CLI. The exit codes and the errors are in [AGENTS.md](../AGENTS.md).
 
-## Command-Family Applicability
+## Applicability of Parameters
 
-Not every manifest parameter is valid for every command within a family. The `command` enum in each manifest determines which other parameters are applicable:
+Not every parameter fits every `command` value.
 
-- **`cja_sdr_generate`**: `data_view_id` is always required. `format` accepts the direct formats plus the CLI aliases `all`, `reports`, `data`, and `ci`. For single-SDR generation, `output` writes the single-file formats (`json`, `html`, `markdown`, `excel`) to the given file path, or streams JSON to stdout when set to `-`/`stdout` with `format: json`; multi-file formats (`csv`, `all`) and `notion` keep `output_dir` auto-naming. Standalone `quality_report` mode honors `output` for stdout or a caller-chosen file path, and falls back to `output_dir` for auto-named report files when `output` is omitted.
-- **`cja_sdr_discover`**: `data_view_id` is required only for `describe_dataview`, `list_metrics`, `list_dimensions`, `list_segments`, `list_calculated_metrics`. It is unused for `list_dataviews`, `list_connections`, `list_datasets`.
-- **`cja_sdr_diff`**: `source`/`target` apply to `diff`. `compare_snapshots_source`/`compare_snapshots_target` apply to `compare_snapshots`. `snapshot` applies to `diff_snapshot`. `compare_with_prev` requires only a data view ID (passed as `source`). `output` is for stdout JSON only. `diff_output` names the output file: it captures `console` or `format_pr_comment: true` text and receives the `json`, `markdown`, `html`, or `excel` report. Without it, file-writing formats create auto-named artifacts under `output_dir`. `csv` writes several files, so it always uses `output_dir`.
-- **`cja_sdr_governance`**: `duplicate_threshold` is an integer count of high-similarity pairs. `isolated_threshold` is a `0.0-1.0` percentage. `output` can target stdout or a named location, but the shape depends on `format`: JSON/Excel/Markdown/HTML create a single file, CSV expands to a directory of multiple files, and console ignores named file paths. `output_dir` controls auto-named artifacts.
-- **`cja_sdr_config`**: `config_json` applies to `config_status` and `show_config`. With `show_config` it gives the `adobe-credentials/v1/config-check` shape.
+| Tool | Rules |
+|------|-------|
+| `cja_sdr_config` | `config_json` applies to `config_status` and `show_config`, and not to `validate_config` |
+| `cja_sdr_discover` | `data_view_id` is required for `describe_dataview`, `list_metrics`, `list_dimensions`, `list_segments` and `list_calculated_metrics`. The other commands do not use it |
+| `cja_sdr_generate` | `quality_report` writes only the issues and no SDR. `snapshot` saves only a snapshot and no SDR. `json_typed` needs the format `json` |
+| `cja_sdr_diff` | `diff` needs `source` and `target`. `diff_snapshot` needs `source` and `snapshot`. `compare_with_prev` needs `source`. `compare_snapshots` needs `compare_snapshots_source` and `compare_snapshots_target` |
+| `cja_sdr_governance` | `duplicate_threshold` is a number of pairs, and `isolated_threshold` is a share from 0.0 to 1.0. They change the exit code only with `fail_on_threshold` |
 
----
+Use exact data view IDs, not names. `cja_sdr_discover` with `list_dataviews` gives the IDs.
 
-## Agent Mode (`agent_mode`)
+## Where the Output Goes
 
-`agent_mode` is a wrapper convenience that maps to the CLI's `--agent-mode` preset:
+`agent_mode` stands for the format `json`, the output `-` and JSON logs. A parameter that you set yourself wins.
 
-```text
---format json --output - --log-format json
-```
+| Parameter | Use |
+|-----------|-----|
+| `output` | `-` or `stdout` sends JSON to stdout. For an SDR, a quality report, a list or an org report, it can also be a file path. For a diff, use `diff_output` for a file path |
+| `diff_output` | The file for a diff in the formats `console`, `json`, `markdown`, `html` or `excel`, and for the text of `format_pr_comment` |
+| `output_dir` | The folder for files with automatic names. The formats that write several files always use it for an SDR: `csv`, `ossie`, `all`, `reports`, `data` and `ci` |
+| `run_summary_json` | The path of the [run summary](../docs/AGENT_AUTOMATION.md#run-summary), the option `--run-summary-json`. Use a file, because stdout has the main output |
 
-Important caveats:
+## Example: A Sequence of Calls
 
-- It expands to the repo's real CLI contract; it is not an independent execution mode.
-- Explicit manifest parameters still win over the preset.
-- Command-family behavior still follows the underlying CLI implementation. Discovery, diff, and org-report flows honor stdout JSON directly. Single-SDR generation honors `output` for the single-file formats (json, html, markdown, excel) and streams JSON to stdout with `output: "-"` and `format: json`; multi-file formats (csv, all) and notion auto-name under `output_dir`. Standalone `quality_report` mode also honors `output`/`output_dir`.
-
----
-
-## stdout vs. File Output
-
-- `cja_sdr_generate`: `output` writes the single-file formats (json, html, markdown, excel) to a caller-chosen file path, or streams JSON to stdout with `output: "-"`/`"stdout"` and `format: json`; multi-file formats (csv, all) and notion auto-name under `output_dir`. Standalone `quality_report` mode supports `output: "-"`/`"stdout"` for JSON or CSV stdout, a caller-chosen file path, or an auto-named report under `output_dir`.
-- `cja_sdr_diff`: use `output: "-"` or `output: "stdout"` for JSON stdout. `diff_output` names the file for `console` or `format_pr_comment: true` text and for JSON, Markdown, HTML, or Excel reports; CSV output stays auto-named under `output_dir`.
-- `cja_sdr_governance`: use `output: "-"` or `output: "stdout"` for supported stdout flows. For named outputs, JSON/Excel/Markdown/HTML create a single file, CSV creates a directory of multiple files, and console ignores named file paths. Use `output_dir` for auto-named artifacts.
-- Use `run_summary_json` to capture a stable machine-readable completion record at a known path regardless of primary output behavior.
-
----
-
-## `run-summary-json` Usage
-
-The `run_summary_json` parameter (CLI: `--run-summary-json <path>`) writes a JSON file after the command completes. An abbreviated SDR run looks like this:
+Check the setup, find the data view, and then write the SDR with a quality gate:
 
 ```json
-{
-  "summary_version": "1.1",
-  "tool_version": "3.13.3",
-  "mode": "sdr",
-  "status": "success",
-  "exit_code": 0,
-  "started_at": "2026-03-28T10:00:00.000000+00:00",
-  "ended_at": "2026-03-28T10:00:04.200000+00:00",
-  "duration_seconds": 4.2,
-  "output_format": "json",
-  "quality_gate_failed": false,
-  "result_counts": { "total": 1, "successful": 1, "failed": 0, "quality_issues": 3 },
-  "results": [
-    {
-      "data_view_id": "dv_abc123",
-      "success": true,
-      "metrics_count": 42,
-      "dimensions_count": 118,
-      "dq_issues_count": 3,
-      "output_file": "./CJA_DataView_Example_dv_abc123_SDR.json"
+[
+  {"tool": "cja_sdr_config", "parameters": {"command": "validate_config"}},
+  {"tool": "cja_sdr_discover", "parameters": {"command": "list_dataviews", "agent_mode": true}},
+  {
+    "tool": "cja_sdr_generate",
+    "parameters": {
+      "data_view_id": "dv_12345",
+      "agent_mode": true,
+      "fail_on_quality": "HIGH",
+      "run_summary_json": "/tmp/summary.json"
     }
-  ]
-}
+  }
+]
 ```
 
-Per-data-view counts live in `results[]`, and run totals live in `result_counts`. Other keys (`inputs`, `details`, `failure_rollups`, `environment`, and more) are described in [CLI_REFERENCE.md](../docs/CLI_REFERENCE.md).
+Stop when the first call does not exit 0.
 
-This is the recommended integration point for orchestrators and CI systems that need structured outcome data without parsing stdout.
+## Example: A Generic Wrapper
 
----
+1. Load the manifest and check the parameters against `parameters.properties`.
+2. Turn `command` into an option, e.g. `list_dataviews` into `--list-dataviews`. For an inspection command, the data view ID follows the option.
+3. Turn each other name into an option with hyphens, e.g. `fail_on_quality` into `--fail-on-quality`. Write a parameter with `true` as an option without a value, and leave out a parameter with `false`.
+4. Handle the names that differ from the CLI, as in the table below.
+5. Run the command, and read stdout, stderr and the exit code.
 
-## Config Preflight Flows
-
-Before running generation or governance commands in an automated pipeline, use `cja_sdr_config` to verify connectivity:
-
-1. Call `cja_sdr_config` with `command: "validate_config"` and the target `profile`.
-2. If it returns a non-zero exit code, abort and surface the error — credentials or connectivity are not ready.
-3. Optionally call `config_status` with `config_json: true` to log the effective configuration for audit purposes.
-4. Proceed with `cja_sdr_generate` or `cja_sdr_governance`.
-
-The `--validate-config` CLI flag performs a lightweight credential resolution and API ping — it does not generate any SDR output.
-
----
-
-## `scripts/orchestrator.py` Scope
-
-`scripts/orchestrator.py` is a **subprocess-based orchestration helper** for programmatic automation from Python. It is distinct from agent tool calling:
-
-- It manages subprocess invocations of `cja_auto_sdr` CLI commands.
-- It is appropriate for batch pipelines, CI scripts, and Python-native orchestration.
-- For LLM agent frameworks, prefer the tool manifests in this directory over direct subprocess invocation.
-
-The tool manifests here complement `orchestrator.py` — they describe the *interface*, while `orchestrator.py` handles *subprocess execution mechanics*.
-
----
-
-## Exact-ID Guidance
-
-All data view IDs (`data_view_id`, `source`, `target`) must be **exact CJA data view IDs**, not display names. Data view IDs begin with `dv_` followed by an alphanumeric string.
-
-Use `cja_sdr_discover` with `command: "list_dataviews"` to enumerate available data view IDs before calling generation or diff commands.
-
----
-
-## Example: Tool Calling Sequence
-
-A typical agent workflow for generating a governed SDR:
-
-```json
-// Step 1: Preflight — validate config
-{
-  "tool": "cja_sdr_config",
-  "parameters": {
-    "command": "validate_config",
-    "profile": "prod"
-  }
-}
-
-// Step 2: Discovery — find the right data view
-{
-  "tool": "cja_sdr_discover",
-  "parameters": {
-    "command": "list_dataviews",
-    "format": "json",
-    "agent_mode": true,
-    "profile": "prod"
-  }
-}
-
-// Step 3: Generate SDR with quality gate
-{
-  "tool": "cja_sdr_generate",
-  "parameters": {
-    "data_view_id": "dv_abc123xyz",
-    "format": "json",
-    "agent_mode": true,
-    "output_dir": "/tmp/reports",
-    "fail_on_quality": "HIGH",
-    "run_summary_json": "/tmp/run_summary.json",
-    "profile": "prod"
-  }
-}
-```
-
-For a standalone quality-report-only flow, set `quality_report` to `json` or `csv` and use `output` for stdout or a stable report path.
-
----
-
-## Example: Generic Wrapper Construction
-
-For a non-LLM wrapper that reads these manifests and shells out to the CLI:
-
-1. Load the manifest JSON for the target command family.
-2. Validate the caller payload against `parameters.properties` and any documented command-specific applicability rules.
-3. Convert `snake_case` parameter names to CLI flags (`run_summary_json` → `--run-summary-json`).
-4. Emit booleans as presence/absence flags, not string values (`agent_mode: true` → `--agent-mode`).
-5. Preserve exact IDs and snapshot file paths as documented instead of guessing by name.
-6. Execute `uv run cja_auto_sdr ...` and consume stdout/stderr according to the command family's documented output contract.
-
-Minimal example:
+| Parameter | On the command line |
+|-----------|---------------------|
+| `data_view_id` of `cja_sdr_generate` | First argument, without an option |
+| `source`, `target` | The two values after `--diff`. For `diff_snapshot` and `compare_with_prev`, `source` is the first argument |
+| `snapshot` of `cja_sdr_diff` | The value after `--diff-snapshot` |
+| `compare_snapshots_source`, `compare_snapshots_target` | The two values after `--compare-snapshots` |
+| `filter_pattern`, `exclude_pattern` | `--filter`, `--exclude` |
+| `config_json` with `show_config` | `--show-config --format json` |
+| All parameters of `cja_sdr_governance` | Add `--org-report` |
 
 ```text
-payload = {"command": "list_dataviews", "agent_mode": true, "format": "json"}
-argv = ["uv", "run", "cja_auto_sdr", "--list-dataviews", "--agent-mode", "--format", "json"]
+{"command": "list_dataviews", "agent_mode": true}
+["cja_auto_sdr", "--list-dataviews", "--agent-mode"]
 ```
 
----
-
-## Notes for Manifest Consumers
-
-- `show_config` (interactive config display) is intentionally excluded from all manifests — it is not suitable for automated use.
-- All `enum` values mirror the exact CLI flag values (e.g. `"INFO"`, `"LOW"` for `fail_on_quality`).
-- Boolean parameters map to presence/absence of the corresponding CLI flag (e.g. `agent_mode: true` → `--agent-mode`).
-- Parameter names use `snake_case`; CLI flags use `kebab-case` (e.g. `run_summary_json` → `--run-summary-json`).
+Python programs can use [`scripts/orchestrator.py`](../scripts/orchestrator.py) for the SDRs of several data views. It is not a tool for function calling.

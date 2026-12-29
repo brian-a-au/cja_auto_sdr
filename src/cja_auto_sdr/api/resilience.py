@@ -187,7 +187,7 @@ class ErrorMessageHelper:
                     "Check that your ORG_ID ends with '@AdobeOrg'",
                     "Ensure SCOPES is set (copy from Adobe Developer Console)",
                     "Regenerate credentials at https://developer.adobe.com/console/",
-                    f"See authentication setup: {ErrorMessageHelper.QUICKSTART_URL}#configure-credentials",
+                    f"See authentication setup: {ErrorMessageHelper.QUICKSTART_URL}#step-3-configure-the-credential",
                 ],
             },
             403: {
@@ -216,7 +216,6 @@ class ErrorMessageHelper:
                 "suggestions": [
                     "Wait a few minutes before retrying",
                     "Reduce the number of parallel workers (--workers 2)",
-                    "Use --max-retries with longer delays (--retry-max-delay 60)",
                     "Process data views in smaller batches",
                 ],
             },
@@ -225,7 +224,6 @@ class ErrorMessageHelper:
                 "reason": "Adobe's API service encountered an error",
                 "suggestions": [
                     "This is typically a temporary issue - retry in a few minutes",
-                    "Increase retry attempts (--max-retries 5)",
                     "Check Adobe Status page for known issues",
                     "If persistent, contact Adobe Support with your request details",
                 ],
@@ -236,7 +234,6 @@ class ErrorMessageHelper:
                 "suggestions": [
                     "This is typically a temporary network issue",
                     "Wait a few minutes and retry",
-                    "Increase retry attempts (--max-retries 5)",
                 ],
             },
             503: {
@@ -246,7 +243,6 @@ class ErrorMessageHelper:
                     "The service may be undergoing maintenance",
                     "Wait 5-10 minutes and retry",
                     "Check Adobe Status page: https://status.adobe.com/",
-                    "Use --max-retries 5 to automatically retry",
                 ],
             },
             504: {
@@ -254,7 +250,7 @@ class ErrorMessageHelper:
                 "reason": "The request took too long to complete",
                 "suggestions": [
                     "The data view may be very large - this is normal",
-                    "Wait longer between retries with --retry-max-delay 60",
+                    "Wait a few minutes and retry",
                     "Try processing during off-peak hours",
                     "Consider using --skip-validation to reduce processing time",
                 ],
@@ -426,7 +422,7 @@ class ErrorMessageHelper:
                     "Get credentials from:",
                     "  https://developer.adobe.com/console/",
                     "",
-                    f"See detailed setup: {ErrorMessageHelper.QUICKSTART_URL}#configure-credentials",
+                    f"See detailed setup: {ErrorMessageHelper.QUICKSTART_URL}#step-3-configure-the-credential",
                 ],
             },
             "invalid_format": {

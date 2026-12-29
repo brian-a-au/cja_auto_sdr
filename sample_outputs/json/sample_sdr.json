@@ -1,12 +1,88 @@
 {
   "metadata": {
-    "Generation Timestamp": "2026-01-16 18:13:55 ",
-    "Data View ID": "dv_sample_12345",
-    "Data View Name": "Sample Production Analytics",
-    "Total Metrics": 25,
-    "Total Dimensions": 15,
-    "Tool Version": "3.0.9"
+    "Generated Date & timestamp and timezone": "2026-12-29 13:46:07 PST",
+    "Data View ID": "dv_12345",
+    "Data View Name": "Web Production",
+    "Tool Version": "3.19.0",
+    "Total Metrics": 3,
+    "Metrics Breakdown": "int: 2\ncurrency: 1",
+    "Total Dimensions": 2,
+    "Dimensions Breakdown": "string: 2",
+    "Data Quality Validation Status": "Completed",
+    "Data Quality Issues": 4,
+    "Data Quality Summary": "HIGH: 1\nMEDIUM: 1\nLOW: 2",
+    "--- Inventory Statistics ---": "",
+    "Segments Count": 1,
+    "Segments Complexity (Avg / Max)": "6.3 / 6.3",
+    "Segments High Complexity (≥75)": 0,
+    "Segments Elevated Complexity (50-74)": 0,
+    "Calculated Metrics Count": 1,
+    "Calculated Metrics Complexity (Avg / Max)": "10.0 / 10.0",
+    "Calculated Metrics High Complexity (≥75)": 0,
+    "Calculated Metrics Elevated Complexity (50-74)": 0,
+    "Derived Fields Count": 1,
+    "Derived Fields Breakdown": "Metrics: 0, Dimensions: 1",
+    "Derived Fields Complexity (Avg / Max)": "3.6 / 3.6",
+    "Derived Fields High Complexity (≥75)": 0,
+    "Derived Fields Elevated Complexity (50-74)": 0,
+    "Derived Fields Inventory Status": "completed",
+    "Calculated Metrics Inventory Status": "completed",
+    "Segments Inventory Status": "completed"
   },
+  "data_view": {
+    "id": "dv_12345",
+    "name": "Web Production",
+    "description": "Website",
+    "owner": "{\n  \"name\": \"Sample Owner\"\n}"
+  },
+  "metrics": [
+    {
+      "id": "metrics/pageviews",
+      "name": "Page Views",
+      "title": "Page Views",
+      "description": "Number of page views",
+      "type": "int",
+      "schemaPath": "web.pageviews"
+    },
+    {
+      "id": "metrics/pageviews_app",
+      "name": "Page Views",
+      "title": "Page Views",
+      "description": null,
+      "type": "int",
+      "schemaPath": "web.pageviews_app"
+    },
+    {
+      "id": "metrics/revenue",
+      "name": "Revenue",
+      "title": "Revenue",
+      "description": "Total revenue",
+      "type": "currency",
+      "schemaPath": "web.revenue"
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "dimensions/page",
+      "name": "Page",
+      "title": "Page",
+      "description": "Name of the page",
+      "type": "string",
+      "schemaPath": "web.page",
+      "sourceFieldType": null,
+      "fieldDefinition": null
+    },
+    {
+      "id": "dimensions/page_type",
+      "name": "Page Type",
+      "title": "Page Type",
+      "description": "",
+      "type": "string",
+      "schemaPath": "web.page_type",
+      "sourceFieldType": "derived",
+      "fieldDefinition": "[\n  {\n    \"func\": \"raw-field\",\n    \"id\": \"web.page\",\n    \"label\": \"page\"\n  },\n  {\n    \"func\": \"match\",\n    \"field\": \"page\",\n    \"branches\": [\n      {\n        \"pred\": {\n          \"func\": \"contains\",\n          \"val\": \"home\"\n        },\n        \"map-to\": \"Home\"\n      },\n      {\n        \"pred\": {\n          \"func\": \"starts-with\",\n          \"val\": \"/p/\"\n        },\n        \"map-to\": \"Product\"\n      }\n    ],\n    \"default\": \"Other\"\n  }\n]"
+    }
+  ],
   "data_quality": [
     {
       "Severity": "HIGH",
@@ -14,70 +90,294 @@
       "Type": "Metrics",
       "Item Name": "Page Views",
       "Issue": "Duplicate name found 2 times",
-      "Details": "This metrics name appears 2 times in the data view"
+      "Details": "This metrics name appears 2 times in the data view",
+      "Rule ID": "dq.duplicate_name.v1",
+      "Component IDs": [
+        "metrics/pageviews",
+        "metrics/pageviews_app"
+      ],
+      "Occurrences": 2,
+      "Unaddressable IDs": 0
     },
     {
       "Severity": "MEDIUM",
       "Category": "Null Values",
-      "Type": "Dimensions",
-      "Item Name": "Product Category",
+      "Type": "Metrics",
+      "Item Name": "Page Views",
       "Issue": "Null values in \"description\" field",
-      "Details": "Missing description for better documentation"
+      "Details": "1 item(s) missing description. Items: Page Views",
+      "Rule ID": "dq.null_critical_field.v1",
+      "Component IDs": [
+        "metrics/pageviews_app"
+      ],
+      "Occurrences": 1,
+      "Unaddressable IDs": 0
     },
     {
       "Severity": "LOW",
-      "Category": "Missing Fields",
+      "Category": "Missing Descriptions",
       "Type": "Metrics",
-      "Item Name": "Conversion Rate",
-      "Issue": "Missing description",
-      "Details": "Description field is empty"
+      "Item Name": "1 items",
+      "Issue": "1 items without descriptions",
+      "Details": "Items: Page Views",
+      "Rule ID": "dq.missing_description.v1",
+      "Component IDs": [
+        "metrics/pageviews_app"
+      ],
+      "Occurrences": 1,
+      "Unaddressable IDs": 0
+    },
+    {
+      "Severity": "LOW",
+      "Category": "Missing Descriptions",
+      "Type": "Dimensions",
+      "Item Name": "1 items",
+      "Issue": "1 items without descriptions",
+      "Details": "Items: Page Type",
+      "Rule ID": "dq.missing_description.v1",
+      "Component IDs": [
+        "dimensions/page_type"
+      ],
+      "Occurrences": 1,
+      "Unaddressable IDs": 0
     }
   ],
-  "metrics": [
-    {
-      "id": "metrics/pageviews",
-      "name": "Page Views",
-      "type": "int",
-      "title": "Page Views",
-      "description": "Total number of page views",
-      "dataType": "integer",
-      "precision": 0
+  "derived_fields": {
+    "summary": {
+      "data_view_id": "dv_12345",
+      "data_view_name": "Web Production",
+      "total_derived_fields": 1,
+      "metrics_count": 0,
+      "dimensions_count": 1,
+      "complexity": {
+        "average": 3.6,
+        "max": 3.6,
+        "high_complexity_count": 0,
+        "elevated_complexity_count": 0
+      },
+      "function_usage": {
+        "Case When": 1
+      }
     },
-    {
-      "id": "metrics/visits",
-      "name": "Visits",
-      "type": "int",
-      "title": "Visits",
-      "description": "Total number of visits",
-      "dataType": "integer",
-      "precision": 0
+    "fields": [
+      {
+        "component_id": "dimensions/page_type",
+        "component_name": "Page Type",
+        "component_type": "Dimension",
+        "description": "",
+        "complexity_score": 3.6,
+        "functions_used": [
+          "Case When"
+        ],
+        "functions_used_internal": [
+          "raw-field",
+          "match"
+        ],
+        "branch_count": 2,
+        "nesting_depth": 0,
+        "operator_count": 4,
+        "schema_field_count": 1,
+        "schema_fields": [
+          "web.page"
+        ],
+        "lookup_references": [],
+        "component_references": [],
+        "rule_names": [],
+        "rule_descriptions": [],
+        "logic_summary": "Case When (2): page contains \"home\"→\"Home\"; page starts \"/p/\"→\"Product\", else: \"Other\"",
+        "inferred_output_type": "string",
+        "definition_json": "[{\"func\":\"raw-field\",\"id\":\"web.page\",\"label\":\"page\"},{\"func\":\"match\",\"field\":\"page\",\"branches\":[{\"pred\":{\"func\":\"contains\",\"val\":\"home\"},\"map-to\":\"Home\"},{\"pred\":{\"func\":\"starts-with\",\"val\":\"/p/\"},\"map-to\":\"Product\"}],\"default\":\"Other\"}]"
+      }
+    ]
+  },
+  "calculated_metrics": {
+    "summary": {
+      "data_view_id": "dv_12345",
+      "data_view_name": "Web Production",
+      "total_calculated_metrics": 1,
+      "governance": {
+        "approved_count": 1,
+        "unapproved_count": 0,
+        "shared_count": 0,
+        "tagged_count": 1
+      },
+      "complexity": {
+        "average": 10.0,
+        "max": 10.0,
+        "high_complexity_count": 0,
+        "elevated_complexity_count": 0
+      },
+      "function_usage": {
+        "Division": 1,
+        "Metric Reference": 1
+      },
+      "tag_usage": {
+        "tag one": 1
+      }
     },
-    {
-      "id": "metrics/revenue",
-      "name": "Revenue",
-      "type": "currency",
-      "title": "Revenue",
-      "description": "Total revenue in USD",
-      "dataType": "decimal",
-      "precision": 2
-    }
+    "metrics": [
+      {
+        "metric_id": "cm_1",
+        "metric_name": "Revenue per View",
+        "description": "Description of cm_1",
+        "owner": "Owner One",
+        "owner_id": "1",
+        "approved": true,
+        "favorite": false,
+        "tags": [
+          "tag one"
+        ],
+        "created": "2026-01-02T10:00:00Z",
+        "modified": "2026-03-02T10:00:00Z",
+        "shares": [],
+        "shared_to_count": 0,
+        "data_view_id": "dv_12345",
+        "site_title": "",
+        "complexity_score": 10.0,
+        "functions_used": [
+          "Division",
+          "Metric Reference"
+        ],
+        "functions_used_internal": [
+          "divide",
+          "metric"
+        ],
+        "nesting_depth": 1,
+        "operator_count": 1,
+        "metric_references": [
+          "pageviews",
+          "revenue"
+        ],
+        "segment_references": [],
+        "dimension_references": [],
+        "conditional_count": 0,
+        "formula_summary": "revenue / pageviews",
+        "polarity": "positive",
+        "metric_type": "decimal",
+        "precision": 2,
+        "definition_json": "{\"func\":\"calc-metric\",\"version\":[1,0,0],\"formula\":{\"func\":\"divide\",\"col1\":{\"func\":\"metric\",\"name\":\"metrics/revenue\"},\"col2\":{\"func\":\"metric\",\"name\":\"metrics/pageviews\"}}}"
+      }
+    ]
+  },
+  "segments": {
+    "summary": {
+      "data_view_id": "dv_12345",
+      "data_view_name": "Web Production",
+      "total_segments": 1,
+      "governance": {
+        "approved_count": 1,
+        "unapproved_count": 0,
+        "shared_count": 0,
+        "tagged_count": 0
+      },
+      "complexity": {
+        "average": 6.3,
+        "max": 6.3,
+        "high_complexity_count": 0,
+        "elevated_complexity_count": 0
+      },
+      "container_types": {
+        "visits": 1
+      },
+      "function_usage": {
+        "Container": 1,
+        "Contains": 1,
+        "Segment Reference": 1
+      },
+      "tag_usage": {}
+    },
+    "segments": [
+      {
+        "segment_id": "s_1",
+        "segment_name": "Home Page Visits",
+        "description": "Description of s_1",
+        "owner": "Owner One",
+        "owner_id": "1",
+        "approved": true,
+        "favorite": false,
+        "tags": [],
+        "created": "2026-01-02T10:00:00Z",
+        "modified": "2026-03-02T10:00:00Z",
+        "shares": [],
+        "shared_to_count": 0,
+        "data_view_id": "dv_12345",
+        "site_title": "",
+        "complexity_score": 6.3,
+        "container_type": "visits",
+        "functions_used": [
+          "Container",
+          "Contains",
+          "Segment Reference"
+        ],
+        "functions_used_internal": [
+          "container",
+          "contains",
+          "segment"
+        ],
+        "predicate_count": 1,
+        "logic_operator_count": 0,
+        "nesting_depth": 2,
+        "container_count": 1,
+        "dimension_references": [
+          "page"
+        ],
+        "metric_references": [],
+        "other_segment_references": [],
+        "definition_summary": "Visit where page contains 'home'",
+        "definition_json": "{\"func\":\"segment\",\"version\":[1,0,0],\"container\":{\"func\":\"container\",\"context\":\"visits\",\"pred\":{\"func\":\"contains\",\"val\":{\"func\":\"attr\",\"name\":\"dimensions/page\"},\"str\":\"home\"}}}"
+      }
+    ]
+  },
+  "collected_components": [
+    "metrics",
+    "dimensions",
+    "derived_fields",
+    "calculated_metrics",
+    "segments"
   ],
-  "dimensions": [
-    {
-      "id": "variables/evar1",
-      "name": "Campaign",
-      "type": "string",
-      "title": "Marketing Campaign",
-      "description": "Marketing campaign tracking code",
-      "dataType": "string"
-    },
-    {
-      "id": "variables/evar2",
-      "name": "Product Category",
-      "type": "string",
-      "title": "Product Category",
-      "description": "Product category classification",
-      "dataType": "string"
+  "coverage": {
+    "families": [
+      {
+        "family": "metrics",
+        "state": "collected",
+        "count": 3,
+        "detail": "Collected"
+      },
+      {
+        "family": "dimensions",
+        "state": "collected",
+        "count": 2,
+        "detail": "Collected"
+      },
+      {
+        "family": "derived_fields",
+        "state": "collected",
+        "count": 1,
+        "detail": "Collected"
+      },
+      {
+        "family": "calculated_metrics",
+        "state": "collected",
+        "count": 1,
+        "detail": "Collected"
+      },
+      {
+        "family": "segments",
+        "state": "collected",
+        "count": 1,
+        "detail": "Collected"
+      }
+    ],
+    "quality": {
+      "state": "ran",
+      "detail": "Quality audit ran: 4 issues (HIGH: 1, MEDIUM: 1, LOW: 2).",
+      "issue_count": 4,
+      "severity_counts": {
+        "HIGH": 1,
+        "MEDIUM": 1,
+        "LOW": 2
+      },
+      "gate": null
     }
-  ]
+  }
 }

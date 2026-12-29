@@ -34,6 +34,21 @@ uv sync --all-extras
 
 You do not need Adobe credentials to run the test suite. The tests mock the API.
 
+Run the tool from the checkout with `uv run cja_auto_sdr`.
+
+These are the main folders:
+
+| Folder | Content |
+|--------|---------|
+| `src/cja_auto_sdr/` | The tool. `generator.py` holds the main flow |
+| `src/cja_auto_sdr/api/` | Requests to Adobe, retries and quality checks |
+| `src/cja_auto_sdr/cli/` | Command line options and commands |
+| `src/cja_auto_sdr/core/` | Credentials, profiles, logging and shared helpers |
+| `src/cja_auto_sdr/diff/`, `inventory/`, `org/` | Comparison, inventories and the org report |
+| `src/cja_auto_sdr/output/`, `pipeline/` | Output formats, and runs of one or more data views |
+| `tests/`, `scripts/` | Tests, and tools for the project |
+| `docs/`, `examples/`, `sample_outputs/`, `tools/` | Guides, example scripts, example files, and tool manifests for agents |
+
 ## Code rules
 
 - Code in `src/`, `tests/`, and `scripts/` must run on Python 3.11. Do not use
@@ -57,8 +72,8 @@ uv run pytest tests/ -x -q
 
 The first command runs every static check of CI at the same time, with the same
 commands and tool versions. It takes a few seconds. With `--fix` it also repairs
-what a tool can repair: the format, the lockfile and the test counts in the README
-files.
+what a tool can repair: the format, the lockfile and the test counts in
+`tests/README.md`.
 
 `mypy` checks the types in `src/` and must report no errors. There is no list of
 accepted errors. When it reports one, correct the type or handle the `None`. Use
@@ -106,13 +121,15 @@ e.g., a test must not use the network or write outside its temporary folder.
 
 ## Documentation
 
-If you add or change a CLI flag, update the docs that describe it. The usual
-places are:
+If you add or change a CLI flag, update the docs that describe it. A new option
+always needs a row in `docs/CLI_REFERENCE.md`, and a test checks this. The other
+usual places are:
 
-- `docs/CLI_REFERENCE.md`
-- `docs/QUICK_REFERENCE.md`
-- `README.md`
 - The guide for that feature, e.g., `docs/DIFF_COMPARISON.md`
+- `docs/QUICK_REFERENCE.md`, if many users need the option
+- The manifests in `tools/`, if agents need it
+
+Explain each topic in one page only, and link to it from the others.
 
 Add a short entry for user facing changes under the `[Unreleased]` heading in
 [CHANGELOG.md](CHANGELOG.md).

@@ -73,8 +73,8 @@ def test_the_changelog_check_finds_a_typing_error():
     assert _unknown_versions("## [3.2.4]\n- Backport of v2.3.4, as in aa_auto_sdr v1.0.0 to v1.1.0\n") == {"2.3.4"}
 
 
-# The past stays as it was, and docs/performance/ holds records of single measurements. scripts/update_test_counts.py writes and checks the numbers in the other two files.
-MAY_COUNT = {"CHANGELOG.md", "README.md", "tests/README.md"}
+# The past stays as it was. scripts/update_test_counts.py writes and checks the numbers in tests/README.md.
+MAY_COUNT = {"CHANGELOG.md", "tests/README.md"}
 TYPED_COUNT = re.compile(
     r"\b\d[\d,.]*[kK]?\+?\s+(?:(?:comprehensive|detailed|unit|tracked)\s+)?(?:tests|lines\b(?=[,)])|guides|files covering)"
     r"|\bacross \d+ files\b|\ball \d+ files\b"
@@ -85,7 +85,7 @@ def test_no_document_counts_files_tests_or_lines_by_hand():
     found = [
         f"{name}:{number}: {match.group()}"
         for name in _tracked("*.md")
-        if name not in MAY_COUNT and not name.startswith("docs/performance/")
+        if name not in MAY_COUNT
         for number, line in enumerate((ROOT / name).read_text(encoding="utf-8").splitlines(), 1)
         for match in TYPED_COUNT.finditer(line)
     ]
