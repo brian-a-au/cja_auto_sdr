@@ -273,7 +273,7 @@ cja_auto_sdr --list-dataviews
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--dry-run` | Validate config without generating reports | False |
+| `--dry-run` | Validate config without generating reports. With `--prune-snapshots`, list the files that would be deleted and delete nothing. A diff that would delete old snapshots (`--auto-snapshot` with `--auto-prune`, `--keep-last` or `--keep-since`) rejects it | False |
 | `--validate-only` | Alias for --dry-run | False |
 | `--validate-config` | Validate config and API connectivity (no data view required). Runs 5 steps: environment check, dependency check, credentials check, API connectivity test, and output permissions check | False |
 | `--list-dataviews` | List accessible data views and exit. Supports `--format json/csv` and `--output -` for machine-readable output | False |

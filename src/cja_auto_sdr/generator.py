@@ -2178,6 +2178,17 @@ def _validate_semantic_flag_relationships(
         and not getattr(args, "prune_snapshots", False)
     ):
         _exit_error("--auto-prune requires --auto-snapshot or --prune-snapshots")
+    if (
+        getattr(args, "dry_run", False)
+        and inferred_mode in (RunMode.DIFF, RunMode.DIFF_SNAPSHOT)
+        and getattr(args, "auto_snapshot", False)
+        and (getattr(args, "auto_prune", False) or getattr(args, "keep_last", 0) or getattr(args, "keep_since", None))
+    ):
+        _exit_error(
+            "--dry-run cannot be combined with a diff that deletes old snapshots "
+            "(--auto-snapshot with --auto-prune, --keep-last or --keep-since). "
+            "Use --prune-snapshots --dry-run to list the files that would be deleted"
+        )
     if getattr(args, "fail_on_quality", None) and args.skip_validation:
         _exit_error("--fail-on-quality cannot be used with --skip-validation")
     if (
