@@ -20,6 +20,7 @@ from tests.contract_harness import (
     healthy_org,
     mode_ids,
     run_cli,
+    with_slashes,
 )
 from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_oracles import printed_text, table_problems, word_problems
@@ -122,7 +123,7 @@ def test_a_printed_table_keeps_its_columns_and_its_values(mode, tmp_path):
             result = run_cli(argv, workspace, org=org, env={**NOTION_ENV, **env}, patches=[FakeNotion().patcher])
         assert result.exit_code in (0, 2), result.describe()
         text = printed_text(result.stdout)
-        texts.append(_stable(text.replace(str(tmp_path / name), "")))
+        texts.append(_stable(with_slashes(text).replace((tmp_path / name).as_posix(), "")))
         found = word_problems(text, words.known, int(env.get("COLUMNS", 120)))
         found += table_problems(text) if sizes == SHORT else []
         problems += [f"{name}: {problem}" for problem in found]

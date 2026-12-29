@@ -6,6 +6,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.lazy import LazyModule
+from cja_auto_sdr.core.output_streams import escape_missing_characters
 from cja_auto_sdr.core.pools import interruptible_task
 from cja_auto_sdr.pipeline.models import ProcessingConfig, ProcessingResult, WorkerArgs
 
@@ -27,6 +28,7 @@ else:
 
 def process_single_dataview_worker(args: WorkerArgs) -> ProcessingResult:
     """Process a single data view from a multiprocessing worker."""
+    escape_missing_characters()
     with interruptible_task():
         return generator.process_single_dataview(
             args.data_view_id,

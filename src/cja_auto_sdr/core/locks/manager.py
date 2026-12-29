@@ -48,13 +48,14 @@ def _emit_lock_backend_fallback(
     from_backend: str,
     to_backend: str,
     reason: str,
+    level: int = logging.WARNING,
 ) -> None:
-    """Emit fallback diagnostics at warning level so default CLI runs still surface them."""
+    """Emit fallback diagnostics, by default at warning level so default CLI runs still surface them."""
     emit_diagnostic(
         logger or logging.getLogger(__name__),
         "lock_backend_fallback",
         "lifecycle",
-        level=logging.WARNING,
+        level=level,
         from_backend=from_backend,
         to_backend=to_backend,
         reason=reason,
@@ -73,11 +74,13 @@ def create_lock_backend(
     if requested == "auto":
         if FcntlFileLockBackend.is_supported():
             return FcntlFileLockBackend()
+        # Windows never has fcntl. The lease lock is the normal one there, so this is no warning.
         _emit_lock_backend_fallback(
             log,
             from_backend="fcntl",
             to_backend="lease",
             reason="fcntl_unavailable",
+            level=logging.DEBUG,
         )
         return LeaseFileLockBackend()
 

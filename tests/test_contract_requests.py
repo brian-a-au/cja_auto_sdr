@@ -24,6 +24,7 @@ from tests.contract_harness import (
     component,
     healthy_org,
     run_cli,
+    with_slashes,
 )
 from tests.contract_run_oracles import report_files
 
@@ -39,7 +40,10 @@ def _seen(result: CliResult, root: Path) -> dict[str, str]:
     for name in report_files(result):
         if result.written[name].suffix != ".xlsx":  # The JSON form of the same command has the same data.
             texts[name] = result.written[name].read_text(encoding="utf-8")
-    return {VOLATILE.sub("#", name): VOLATILE.sub("#", text.replace(str(root), "")) for name, text in texts.items()}
+    return {
+        VOLATILE.sub("#", name): VOLATILE.sub("#", with_slashes(text).replace(root.as_posix(), ""))
+        for name, text in texts.items()
+    }
 
 
 def _differences(mode: Mode, one: FakeOrg, other: FakeOrg, tmp_path: Path) -> list[str]:

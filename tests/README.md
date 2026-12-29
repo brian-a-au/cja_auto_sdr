@@ -262,7 +262,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,654 comprehensive tests**
+**Total: 13,671 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,19 +271,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,597 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,610 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
-| `e2e` | 52 | 4 | End-to-end suites with a mocked external boundary |
+| `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,706 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,654** | **234** | **unit + integration + e2e + smoke** |
+| `contract` | 2,716 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,671** | **234** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,597 | 222 | `-m "unit and not slow"` |
-| `test-integration` | 1,057 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,722 | 49 | `-m "smoke or contract"` |
+| `test-unit` | 12,610 | 222 | `-m "unit and not slow"` |
+| `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
+| `smoke-test` | 2,732 | 49 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -347,7 +347,7 @@ tests/
 | `test_inventory_operation_status.py` | 19 | Optional inventory completed/failed status, unavailable placeholders, run summary parity |
 | `test_output_extraction_contracts.py` | 347 | Extraction contracts for output.diff and output.inventory |
 | `test_malformed_api_responses.py` | 21 | Negative tests for malformed/unexpected API responses |
-| `test_main_entry_points.py` | 51 | main() and _main_impl() entry points, dispatch, run_state, run summary |
+| `test_main_entry_points.py` | 58 | main() and _main_impl() entry points, dispatch, run_state, run summary |
 | `test_quality_policy_and_run_summary.py` | 188 | Quality policy functions and run summary/status inference |
 | `test_e2e_integration.py` | 16 | End-to-end integration tests with real pipeline, mocked API boundary |
 | `test_api_client.py` | 44 | API client exception paths and error handling |
@@ -410,16 +410,16 @@ tests/
 | `test_contract_test_suite.py` | 23 | The rules for the tests themselves, static and at run time |
 | `test_contract_text_parsers.py` | 12 | Every function that reads a value from text stands any text |
 | `test_contract_workflows.py` | 34 | CI workflows: local checks match CI, gates, time limits, versions |
-| `test_contract_harness.py` | 52 | Checks of the contract harness itself |
-| `test_contract_faults.py` | 230 | Every mode with API, file system and input file faults, and its streams |
-| `test_contract_pipeline_faults.py` | 51 | Each stage of the pipeline raises once, and Notion fails |
+| `test_contract_harness.py` | 55 | Checks of the contract harness itself |
+| `test_contract_faults.py` | 232 | Every mode with API, file system and input file faults, and its streams |
+| `test_contract_pipeline_faults.py` | 52 | Each stage of the pipeline raises once, and Notion fails |
 | `test_contract_inputs_and_gates.py` | 77 | Names, credentials, questions and thresholds in every mode |
 | `test_contract_cli_docs.py` | 183 | Every command, option, default and variable in the docs, the examples and the messages is right |
 | `test_contract_option_effects_integration.py` | 615 | Every option has an effect in every command, or a message names it |
 | `test_contract_option_names.py` | 6 | The code reads only options that the parser has |
 | `test_contract_option_scope.py` | 212 | The table of commands and options is complete, and two commands never run as one |
 | `test_contract_option_values.py` | 76 | No value of an option or a variable makes a traceback or is ignored in silence |
-| `test_contract_faults_e2e.py` | 23 | Faults that need real processes: workers, pipes, signals |
+| `test_contract_faults_e2e.py` | 27 | Faults that need real processes: workers, pipes, signals |
 | `test_contract_locks.py` | 66 | Org lock promises for every backend, leftover file and failing OS call |
 | `test_contract_persisted_files.py` | 84 | Every stored JSON file when it is damaged, cut, or written by two runs |
 | `test_contract_cache_keys.py` | 35 | Every cache gives the same result as a run with no cache |
@@ -525,7 +525,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,654** | **Collected via pytest --collect-only** |
+| **Total** | **13,671** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

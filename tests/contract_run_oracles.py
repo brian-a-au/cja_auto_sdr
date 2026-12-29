@@ -18,7 +18,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from tests.contract_harness import CliResult
+from tests.contract_harness import CliResult, with_slashes
 
 STDOUT_NAMES = ("-", "stdout")
 TEXT_LOG_RECORD = re.compile(r"^(?:\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d\S* - )?(?:DEBUG|INFO|WARNING|ERROR|CRITICAL) - ")
@@ -145,7 +145,7 @@ def lost_result_problems(result: CliResult) -> list[str]:
     if output_format == "csv" and result.stdout.strip() and _csv_problem(result.stdout) is None:
         return []
     files = report_files(result)
-    said = "\n".join((*result.argv, result.stdout, result.stderr))
+    said = with_slashes("\n".join((*result.argv, result.stdout, result.stderr)))
     if any(name in said or name.split("/")[0] in said for name in files):
         return []
     if files:

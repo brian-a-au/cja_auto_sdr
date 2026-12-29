@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A definition with an unexpected type no longer stops a whole inventory.** The item is skipped with a warning, as for other invalid definitions.
 - **`--watch` reports a failed sign-in like every other command:** the message now has the color of an error, and no secret from an exception text can appear in it.
 - **A JSON file with thousands of open brackets now gives the error for a damaged file.** Before, it could end in a traceback.
+- **A character that the output cannot show no longer stops a run:** on Windows, a pipe or a file that takes the output often has an encoding with no check mark and no arrow. A batch run then ended in a traceback and exit 1 after all files were written, `--profile-add` ended in a traceback, and each such log line printed one. The tool now writes the character as an escape, such as `\u2713`. A JSON document on stdout stays valid and keeps every name.
+- **`--org-report --quiet` on Windows no longer prints the line `lock_backend_fallback`.** Windows has no `fcntl`, so the other lock is the normal one there. The line is now a log record of the level DEBUG.
 
 ## [3.18.0] - 2026-12-24
 

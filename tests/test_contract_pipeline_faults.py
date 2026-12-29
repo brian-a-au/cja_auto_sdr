@@ -23,7 +23,7 @@ import httpx
 import pytest
 
 import cja_auto_sdr
-from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, run_cli
+from tests.contract_harness import DV_ID, DV_ID_2, MODES, MODES_BY_NAME, CliResult, Workspace, run_cli, with_slashes
 from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_run_oracles import (
     Accepted,
@@ -47,6 +47,7 @@ class Run(NamedTuple):
     name: str
     argv: tuple[str, ...]
     known: str = ""
+    env: tuple[tuple[str, str], ...] = ()
 
 
 INVENTORIES = ("--include-segments", "--include-calculated")
@@ -71,6 +72,8 @@ RUNS = {
         ),
         Run("sdr in all formats", (*SDR, "--format", "all", *INVENTORIES, *WITH_SUMMARY), "sdr"),
         Run("sdr in git", (*SDR, "--format", "json", "--git-commit", "--git-dir", "history", *WITH_SUMMARY), "sdr"),
+        # Windows has only this lock, and its stages must fail in a test on every system.
+        Run("org_stats with a lease", MODES_BY_NAME["org_stats"].argv, "org_stats", (("CJA_LOCK_BACKEND", "lease"),)),
     )
 }
 
@@ -90,7 +93,7 @@ class Stage(NamedTuple):
 
     @property
     def writes(self) -> bool:
-        return self.code.co_filename.startswith(PACKAGE + "/output/")
+        return Path(self.code.co_filename).is_relative_to(Path(PACKAGE, "output"))
 
 
 @functools.cache
@@ -211,7 +214,8 @@ def second_error_problems(result: CliResult, cause: str) -> list[str]:
 
 def wrong_file_problems(result: CliResult) -> list[str]:
     """After the file DENIED could not be written, no message about a denied file names another report."""
-    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if "denied writing" in line]
+    text = with_slashes(result.stdout + "\n" + result.stderr)
+    lines = [line for line in text.splitlines() if "denied writing" in line]
     named = {name for line in lines for name in REPORT_FILE.findall(line)}
     return [f"the message names {name}, but another file could not be written" for name in sorted(named)]
 
@@ -254,6 +258,12 @@ ACCEPTED_STAGES = (
         "no message has the text",
         "The live test says that Adobe answered and that the answer could not be read. The standard fixes that text.",
     ),
+    Accepted(
+        "library",
+        r"LockInfo\._(parse_best_effort -> LockInfo\._from_modern_dict|from_modern_dict -> LockInfo\._coerce_pid) .*",
+        "nothing says that a part is missing",
+        "The lock could not read its own metadata one time. It writes them again, and the report is complete.",
+    ),
     Accepted("sdr", "main -> write_run_summary_output .*", "claims success", _REPORT_IS_THERE),
     Accepted("sdr in git", "_refetch_git_snapshot_for_commit -> .*", "claims success", _REPORT_IS_THERE),
     Accepted(
@@ -267,20 +277,23 @@ ACCEPTED_STAGES = (
 
 def _stages(run: Run, folder: Path) -> tuple[CliResult, dict[str, Stage]]:
     """The healthy run of a command line, and the stages that it enters."""
-    before = run_cli(run.argv, Workspace.create(folder / "warm"))  # Imports and caches of the first run are no stages.
+    env = dict(run.env)
+    before = run_cli(
+        run.argv, Workspace.create(folder / "warm"), env=env
+    )  # Imports and caches of the first run are no stages.
     found: dict[str, Stage] = {}
 
     def remember(stage: Stage) -> None:
         found[stage.name] = stage
 
-    healthy = run_cli(run.argv, Workspace.create(folder / "healthy"), patches=[lambda: Tracer(remember)])
+    healthy = run_cli(run.argv, Workspace.create(folder / "healthy"), env=env, patches=[lambda: Tracer(remember)])
     assert healthy.exit_code == before.exit_code
     if run.name in RICH:
         assert healthy.exit_code != 1, healthy.describe()
     return healthy, found
 
 
-def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace) -> CliResult:
+def _fail(run: Run, stage: Stage, fault: str, workspace: Workspace) -> CliResult:
     left = [1]
 
     def on_stage(entered: Stage) -> None:
@@ -289,21 +302,19 @@ def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace)
             error = FAULTS["StageMistakeError" if fault == "StageError" and stage.mistakes_only else fault]()
             raise error
 
-    return run_cli(argv, workspace, patches=[lambda: Tracer(on_stage, stage.code)])
+    return run_cli(run.argv, workspace, env=dict(run.env), patches=[lambda: Tracer(on_stage, stage.code)])
 
 
-def _stage_problems(
-    argv: tuple[str, ...], healthy: CliResult, stage: Stage, folder: Path
-) -> Iterator[tuple[str, list[str]]]:
+def _stage_problems(run: Run, healthy: CliResult, stage: Stage, folder: Path) -> Iterator[tuple[str, list[str]]]:
     for fault in ("StageError", "PermissionError") if stage.writes else ("StageError",):
-        result = _fail(argv, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
+        result = _fail(run, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
         found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
         found += [*hidden_failure_problems(result, healthy), *ignored_error_problems(result)]
         if not unlisted_file_problems(healthy):
             found += unlisted_file_problems(result)
         if fault == "StageError":
             found += second_error_problems(result, STAGE_TEXT)
-        if fault == "PermissionError" and DENIED not in result.stdout + result.stderr:
+        if fault == "PermissionError" and DENIED not in with_slashes(result.stdout + result.stderr):
             found.append("no message names the file that could not be written")
         if fault == "PermissionError":
             found += wrong_file_problems(result)
@@ -320,7 +331,7 @@ def test_stage_that_raises_is_reported(name, tmp_path):
     problems: dict[str, list[str]] = {}
     for stage in stages.values():
         if stage.home not in LIBRARIES:
-            problems.update(_stage_problems(run.argv, healthy, stage, tmp_path))
+            problems.update(_stage_problems(run, healthy, stage, tmp_path))
     settle(name, problems, ACCEPTED_STAGES, STAGE_RULE)
 
 
@@ -336,7 +347,7 @@ def test_library_stage_that_raises_is_reported(tmp_path):
     assert chosen, "The trace of the healthy runs found no stage. Look at Tracer."
     problems: dict[str, list[str]] = {}
     for stage, name in chosen.items():
-        problems.update(_stage_problems(RUNS[name].argv, runs[name][0], stage, tmp_path / name))
+        problems.update(_stage_problems(RUNS[name], runs[name][0], stage, tmp_path / name))
     settle("library", problems, ACCEPTED_STAGES, STAGE_RULE)
 
 

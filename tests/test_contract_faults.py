@@ -20,11 +20,13 @@ from unittest.mock import patch
 
 import pytest
 
+from cja_auto_sdr.core.locks.backends import FcntlFileLockBackend
 from tests.contract_harness import (
     CREDENTIALS,
     DV_ID,
     DV_ID_2,
     MODES,
+    MODES_BY_NAME,
     CliResult,
     FakeOrg,
     Mode,
@@ -135,6 +137,16 @@ def test_streams_hold_only_what_the_caller_asked_for(mode, tmp_path):
         problems[name] = [*traceback_problems(result), *stream_problems(result)]
         problems[name] += error_report_problems(result, json_expected=False)
     settle(mode.name, problems, ACCEPTED_STREAMS, STREAM_RULE)
+
+
+@pytest.mark.parametrize("name", ["org_report", "org_stats"])
+def test_a_system_without_fcntl_is_no_reason_for_a_warning(name, tmp_path):
+    """Windows has no fcntl, so the other lock is its normal one. The user can change nothing about it."""
+    without_fcntl = patch.object(FcntlFileLockBackend, "is_supported", return_value=False)
+    argv = (*MODES_BY_NAME[name].argv, "--quiet")
+    result = run_cli(argv, Workspace.create(tmp_path), patches=[lambda: without_fcntl])
+    assert result.exit_code == 0, result.describe()
+    assert not result.stderr, result.describe()
 
 
 def _formats() -> list[str]:

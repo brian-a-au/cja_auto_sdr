@@ -594,7 +594,7 @@ class TestCreateLockBackendDiagnostics:
         args, kwargs = mock_diag.call_args
         assert args[1] == "lock_backend_fallback"
         assert args[2] == "lifecycle"
-        assert kwargs["level"] == logging.WARNING
+        assert kwargs["level"] == logging.DEBUG
         assert kwargs["from_backend"] == "fcntl"
         assert kwargs["to_backend"] == "lease"
         assert kwargs["reason"] == "fcntl_unavailable"
