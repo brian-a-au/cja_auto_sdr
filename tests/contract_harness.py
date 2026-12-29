@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import builtins
 import copy
+import functools
+import inspect
 import io
 import json
 import logging
@@ -73,6 +75,8 @@ class FakeOrg:
     """Regular expression of a URL path -> ``{"status": 500, "body": {...}}``, ``{"raise": "ConnectionError"}`` or ``{"delay": 5}``."""
     not_in_listing: list[str] = field(default_factory=list)
     """Fields that the list of data views leaves out. A request for one data view still returns them."""
+    sends_everything: bool = False
+    """True for an API that also sends the fields that nobody asked for. The real one sends them only on request."""
 
     def clone(self) -> FakeOrg:
         return copy.deepcopy(self)
@@ -365,6 +369,32 @@ class UnroutedRequestError(AssertionError):
     """The CLI asked for a URL that the fake API does not know."""
 
 
+ALWAYS_SENT = {"id", "name"}
+_CJAPY_METHODS = {
+    "metrics": "getMetrics",
+    "dimensions": "getDimensions",
+    "dataviews": "getDataViews",
+    "connections": "getConnections",
+    "calculatedmetrics": "getCalculatedMetrics",
+    "segments": "getSegments",
+    "filters": "getFilters",
+}
+_ALSO_ON_REQUEST = {"connections": {"ownerFullName", "schemaInfo"}}
+"""Fields that Adobe sends only on request, and that the list in cjapy does not have."""
+
+
+@functools.cache
+def fields_on_request(kind: str) -> frozenset[str]:
+    """The fields of an endpoint that Adobe sends only when ``expansion`` names them, as cjapy lists them."""
+    import cjapy
+
+    source = inspect.getsource(getattr(cjapy.CJA, _CJAPY_METHODS[kind]))
+    listed = {name for text in re.findall(r"\"((?:\w+,)+\w+)\"", source) for name in text.split(",")}
+    if len(listed) < 5:
+        raise AssertionError(f"No list of fields for {kind} in cjapy any more. Correct fields_on_request().")
+    return frozenset((listed | _ALSO_ON_REQUEST.get(kind, set())) - ALWAYS_SENT)
+
+
 class FakeAdobe:
     """Answers the requests that the real ``cjapy`` client sends."""
 
@@ -377,8 +407,18 @@ class FakeAdobe:
         """The organization IDs in the headers of the API calls."""
         self._lock = threading.Lock()
 
-    def _page(self, rows: list[dict[str, Any]], params: dict[str, Any]) -> dict[str, Any]:
+    def _requested(self, kind: str, rows: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+        """The rows as Adobe sends them: hidden components and most fields only when the request asks for them."""
+        if kind in ("metrics", "dimensions") and params.get("includeType") != "hidden":
+            rows = [row for row in rows if not row.get("hidden")]
+        if self.org.sends_everything:
+            return rows
+        left_out = fields_on_request(kind) - set(str(params.get("expansion") or "").split(","))
+        return [{key: value for key, value in row.items() if key not in left_out} for row in rows]
+
+    def _page(self, kind: str, rows: list[dict[str, Any]], params: dict[str, Any]) -> dict[str, Any]:
         """One page, as the CJA API sends it: ``lastPage``, and never ``last`` (pitchmuc/cjapy#34)."""
+        rows = self._requested(kind, rows, params)
         limit, page = int(params.get("limit", 1000)), int(params.get("page", 0))
         part = rows[page * limit : (page + 1) * limit]
         return {
@@ -400,17 +440,17 @@ class FakeAdobe:
             dv_id, kind = match.groups()
             table = getattr(org, kind)
             if dv_id in table:
-                return 200, self._page(table[dv_id], params)
+                return 200, self._page(kind, table[dv_id], params)
             return 404, {"statusCode": 404, "errorCode": "not_found", "message": f"Data view {dv_id} not found"}
         if match := re.search(r"/data/dataviews/([^/]+)$", path):
             for row in org.data_views:
                 if row["id"] == match[1]:
-                    return 200, copy.deepcopy(row)
+                    return 200, copy.deepcopy(self._requested("dataviews", [row], params)[0])
             return 404, {"statusCode": 404, "errorCode": "not_found", "message": f"Data view {match[1]} not found"}
         if match := re.search(r"/data/connections/([^/]+)$", path):
             for row in org.connections:
                 if row["id"] == match[1]:
-                    return 200, copy.deepcopy(row)
+                    return 200, copy.deepcopy(self._requested("connections", [row], params)[0])
             return 404, {"statusCode": 404, "errorCode": "not_found", "message": "Connection not found"}
         for suffix, rows in (
             ("/data/dataviews", [{k: v for k, v in r.items() if k not in org.not_in_listing} for r in org.data_views]),
@@ -421,7 +461,8 @@ class FakeAdobe:
         ):
             if path.endswith(suffix):
                 wanted = params.get("dataIds")
-                return 200, self._page([row for row in rows if wanted in (None, row.get("dataId"))], params)
+                chosen = [row for row in rows if wanted in (None, row.get("dataId"))]
+                return 200, self._page(suffix.rpartition("/")[2], chosen, params)
         raise UnroutedRequestError(f"No route for {path} with {params}. Add it to FakeAdobe._route.")
 
     def request(self, method: str, url: str, params: dict[str, Any] | None = None) -> requests.Response:

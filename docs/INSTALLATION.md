@@ -404,6 +404,8 @@ dev = [
     "pytest>=9.0.3",
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.6.0",
+    "coverage>=7.0",
+    "pyyaml>=6.0",
     "ruff>=0.9.0",
     # Type check (`uv run mypy`). The stub packages describe the libraries that ship no types.
     "mypy>=1.18",

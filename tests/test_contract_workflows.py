@@ -6,6 +6,7 @@ PyYAML is not a dependency. The helpers of test_release_workflow.py split a work
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -228,6 +229,80 @@ def test_every_script_option_in_a_workflow_exists():
             options = set(re.findall(r"(?<=\s)--[a-z][a-z-]*", f" {arguments}"))
             wrong += [f"{place}: {call[1]} has no option {name}" for name in options if f'"{name}"' not in source]
     assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the gate is a Bash script")
+@pytest.mark.parametrize(
+    ("macos", "intel", "passes"),
+    [
+        ("success", "skipped", True),
+        ("abandoned", "success", True),  # GitHub had no arm64 runner, and the Intel job ran the same tests.
+        ("abandoned", "failure", False),
+        ("failure", "skipped", False),
+    ],
+)
+def test_ci_gate_accepts_the_intel_runner_when_no_arm64_runner_was_free(macos, intel, passes):
+    """Runs the macOS part of the gate. The part before it needs a newer Bash than macOS has."""
+    (step,) = [step for step in _steps(_jobs("tests.yml")["ci-gate"]) if "MACOS_RESULT" in step.get("run", "")]
+    script = "failed=0\n" + step["run"][step["run"].index('if [[ "$MACOS_RESULT"') :]
+    env = {**os.environ, "MACOS_RESULT": macos, "MACOS_INTEL_RESULT": intel}
+    done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)
+    assert (done.returncode == 0) == passes, done.stdout + done.stderr
+
+
+def _on_main(name: str) -> str | None:
+    """The text of a file on ``origin/main``, or None when there is no such ref or no such file."""
+    shown = subprocess.run(["git", "show", f"origin/main:{name}"], cwd=ROOT, capture_output=True, check=False)
+    return shown.stdout.decode("utf-8") if shown.returncode == 0 else None
+
+
+def test_a_job_that_runs_the_scripts_of_main_uses_only_their_options():
+    """A job that checks out the base gets the scripts of ``main``, and the workflow file of the pull request.
+
+    A new option in both files works after the merge and fails in the pull request itself. Merge the script first,
+    and change the workflow in the next pull request. The unit job in tests.yml fetches ``main`` for this test.
+    """
+    wrong, found = [], 0
+    for workflow in WORKFLOWS:
+        for job, block in _jobs(workflow.name).items():
+            text = "\n".join(block)
+            if not re.search(r"^\s*ref:\s*(main\b|.*\bbase\b)", text, re.MULTILINE):
+                continue
+            for name in set(re.findall(r"scripts/[\w./-]+\.py", text)):
+                found += 1
+                source = _on_main(name)
+                if source is None:
+                    continue
+                options = set(re.findall(r"^\s+(--[a-z][a-z-]*)(?= )", text, re.MULTILINE))
+                wrong += [
+                    f"{workflow.name}, job {job}: {name} on main has no option {option}"
+                    for option in options
+                    if f'"{option}"' not in source
+                ]
+    assert found, "No job checks out the base any more. Remove this test."
+    assert not wrong, "\n".join(wrong)
+
+
+NARROW_SYNC = ("--no-dev", "--no-default-groups", "--only-group", "--no-group", "--no-install-project")
+
+
+def test_a_job_that_installs_less_does_not_install_the_rest_later():
+    """``uv run`` syncs the environment again, with the default groups, unless it is told not to.
+
+    After ``uv sync --no-dev`` a plain ``uv run`` therefore installs the dev group, and a job that checks what
+    happens without it checks nothing. Use ``uv run --no-sync`` or ``--no-project``, or a separate environment.
+    """
+    wrong = []
+    for workflow in WORKFLOWS:
+        for job, block in _jobs(workflow.name).items():
+            narrow = False
+            for step in _steps(block):
+                for line in _script_lines(step.get("run", "")):
+                    narrow = narrow or ("uv sync" in line and any(option in line for option in NARROW_SYNC))
+                    call = re.search(r"\buv run\b(?P<options>(?: --[\w-]+(?: [\w.]+)?)*)", line)
+                    if narrow and call and not re.search(r"--no-(sync|project)", call["options"]):
+                        wrong.append(f"{workflow.name}, job {job}: {line}")
+    assert not wrong, "These calls install the default groups again:\n" + "\n".join(wrong)
 
 
 # ---------------------------------------------------------------------------

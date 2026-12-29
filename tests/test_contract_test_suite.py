@@ -10,11 +10,14 @@ import threading
 import urllib.request
 import warnings
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from tests import hermetic, suite_rules
+from cja_auto_sdr import generator
+from tests import hermetic, injected_errors, product_state, suite_rules
 from tests.cja_mock import make_cja_mock
 
 TESTS = Path(__file__).resolve().parent
@@ -81,6 +84,19 @@ BAD = {
         def test_x(process):
             process.wait(timeout=3)
             assert process.returncode == 0
+        """,
+    "signal-file": """
+        import multiprocessing
+        from pathlib import Path
+        def _tell(path):
+            Path(path).write_text("1", encoding="utf-8")
+        def _worker(path):
+            _tell(path)
+        def test_x(tmp_path):
+            process = multiprocessing.Process(target=_worker, args=(tmp_path / "ready",))
+            process.start()
+            process.join()
+            assert process.exitcode == 0
         """,
     "hollow": """
         def _build():
@@ -229,3 +245,39 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
     code, output = run("--order-seed", "random", "-n", "2")
     assert code == 1, output
     assert "11 passed" in output
+
+
+# ---------------------------------------------------------------------------
+# State, time and injected errors
+# ---------------------------------------------------------------------------
+
+
+def test_the_state_of_the_product_does_not_reach_the_next_test():
+    """A cache at module level answered a test with the data of an earlier one."""
+    before = product_state.take()
+    assert before, "no module-level state was found, so product_state._find() is broken"
+    generator._data_view_cache.set(("left", "over", "", ""), [{"id": "dv_left"}])
+    assert product_state.take() != before
+    product_state.restore(before)
+    assert product_state.take() == before
+
+
+def test_two_runs_never_share_a_second():
+    """A test that compares two outputs with a time in them must fail always, and not once in a while."""
+    first, second = (generator.datetime.now() for _ in range(2))
+    assert (second - first).total_seconds() >= 1
+    assert isinstance(first, generator.datetime)
+    assert type(first) is datetime
+
+
+def test_an_injected_error_that_nothing_raises_is_found():
+    injected_errors.begin()
+    unused, used, forbidden = (Mock(side_effect=error) for error in (OSError("a"), ValueError("b"), AssertionError))
+    with pytest.raises(ValueError, match="b"):
+        used()
+    problems = injected_errors.end()
+    injected_errors.begin()
+    assert not unused.called
+    assert not forbidden.called
+    assert len(problems) == 1
+    assert "OSError('a')" in problems[0]

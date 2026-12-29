@@ -91,6 +91,9 @@ jobs:
           prune-cache: false
       - name: Sync dependencies
         run: uv sync --locked --dev --extra clustering
+      - name: Fetch main
+        # tests/test_contract_workflows.py compares the workflows with the scripts of main.
+        run: git fetch --depth=1 origin main:refs/remotes/origin/main
       - name: Run unit tests (95% coverage gate applies on Python 3.14)
         shell: bash
         env:
@@ -126,6 +129,10 @@ jobs:
             sed -n '/= slowest 25 durations =/,$p' /tmp/test-unit.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Every error handler has a test
+        # Reads the coverage data of the step above. tests/uncovered_handlers.txt holds the known gaps.
+        if: ${{ success() && matrix.python-version == '3.14' }}
+        run: uv run --locked python scripts/check_handler_coverage.py
       - name: Emit coverage + test count to step summary
         # Surface the same metrics the `update-badges` workflow consumes,
         # but on EVERY tests run (PRs and main alike), so reviewers see

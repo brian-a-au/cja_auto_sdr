@@ -223,7 +223,17 @@ def read_excel(path: Path) -> Document:
             rows.append([cell.value for cell in row])
         document.data[sheet.title] = rows
         document.problems.extend(_percent_columns(sheet))
+        document.problems.extend(_cells_without_their_row_format(sheet))
     return document
+
+
+def _cells_without_their_row_format(sheet: Any) -> Iterator[str]:
+    """A row format colors only the empty cells of the row, unless each cell with a value has a format too."""
+    for number, row in sheet.row_dimensions.items():
+        plain = [cell for cell in sheet[number] if cell.value is not None and not cell.has_style]
+        if row.has_style and plain:
+            yield f"{sheet.title}!{plain[0].coordinate} has no format, although its row has one"
+            return
 
 
 def _percent_columns(sheet: Any) -> Iterator[str]:
@@ -284,6 +294,8 @@ def file_name_problems(name: str) -> list[str]:
         problems.append("has a name that Windows reserves for a device")
     if len(name.encode("utf-8")) > 255:
         problems.append("has a name of more than 255 bytes")
+    if doubled := re.search(r"(?:^|_)([A-Za-z]{2,}_)\1", name):
+        problems.append(f"has the part {doubled[1]!r} twice, because the template adds what the value already has")
     return problems
 
 

@@ -649,7 +649,7 @@ class CircuitBreaker:
                 if self._last_failure_time is not None:
                     elapsed = time.monotonic() - self._last_failure_time
                     if elapsed >= self.config.timeout_seconds:
-                        self._transition_to(CircuitState.HALF_OPEN)
+                        self._transition_to_locked(CircuitState.HALF_OPEN)
                         return True
 
                 # Still in timeout period
@@ -674,7 +674,7 @@ class CircuitBreaker:
             elif self._state == CircuitState.HALF_OPEN:
                 self._success_count += 1
                 if self._success_count >= self.config.success_threshold:
-                    self._transition_to(CircuitState.CLOSED)
+                    self._transition_to_locked(CircuitState.CLOSED)
                     self._failure_count = 0
                     self._success_count = 0
 
@@ -697,14 +697,14 @@ class CircuitBreaker:
 
             if self._state == CircuitState.CLOSED:
                 if self._failure_count >= self.config.failure_threshold:
-                    self._transition_to(CircuitState.OPEN)
+                    self._transition_to_locked(CircuitState.OPEN)
                     self._trips += 1
             elif self._state == CircuitState.HALF_OPEN:
                 # Any failure in half-open immediately opens the circuit
-                self._transition_to(CircuitState.OPEN)
+                self._transition_to_locked(CircuitState.OPEN)
                 self._success_count = 0
 
-    def _transition_to(self, new_state: CircuitState) -> None:
+    def _transition_to_locked(self, new_state: CircuitState) -> None:
         """
         Transition to a new state (must be called within lock).
 

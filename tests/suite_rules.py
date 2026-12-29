@@ -27,11 +27,15 @@ RULES = {
     "clock": (
         "an assertion on measured time in the unit slice. The runners are shared and the slice runs in parallel, so a "
         "time limit fails at random. Assert the work that was done (e.g., count the calls), or mark the test with "
-        "pytest.mark.slow so that it runs alone."
+        "pytest.mark.slow and skip it when PYTEST_XDIST_WORKER is set, so that it runs alone."
     ),
     "deadline": (
         f"a wait of less than {MINIMUM_WAIT_SECONDS} seconds for something that must happen. A busy runner needs "
         "longer to start a process or a thread. A long limit costs nothing, because the wait ends at the event."
+    ),
+    "signal-file": (
+        "a file that another process waits for, written in two steps. The file exists before it holds the text, so "
+        "the reader sees an empty file on a busy runner. Write a temporary file and rename it with os.replace()."
     ),
     "hollow": (
         "a test with no assertion, so it passes whatever the code returns. Assert the result, even when the point is "
@@ -203,6 +207,37 @@ def _returns_duration(module: _Module, function: ast.AST, helpers: frozenset[str
     )
 
 
+def _runs_alone(module: _Module, function: ast.AST) -> bool:
+    """The test, or its class, is skipped in a worker of pytest-xdist."""
+    owners = [node for node in (function, *module.ancestors(function)) if hasattr(node, "decorator_list")]
+    return any("PYTEST_XDIST_WORKER" in ast.unparse(mark) for node in owners for mark in node.decorator_list)
+
+
+def _signal_files(module: _Module) -> Iterator[Finding]:
+    """Writes in a function that runs in another process, or in a function that it calls."""
+    by_name = {function.name: function for function in module.functions}
+    todo = [
+        keyword.value.id
+        for call in module.calls
+        if _dotted(call.func).rpartition(".")[2] == "Process"
+        for keyword in call.keywords
+        if keyword.arg == "target" and isinstance(keyword.value, ast.Name)
+    ]
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in by_name:
+            continue
+        seen.add(name)
+        calls = [node for node in module.walk(by_name[name]) if isinstance(node, ast.Call)]
+        names = [_dotted(call.func) for call in calls]
+        todo += names
+        if "os.replace" not in names:
+            for call in calls:
+                if isinstance(call.func, ast.Attribute) and call.func.attr in {"write_text", "write_bytes"}:
+                    yield module.finding("signal-file", call)
+
+
 def _clock_assertions(module: _Module) -> Iterator[Finding]:
     if not module.clock_calls:
         return
@@ -210,7 +245,7 @@ def _clock_assertions(module: _Module) -> Iterator[Finding]:
     while new := {f.name for f in module.functions if _returns_duration(module, f, helpers)} - helpers:
         helpers |= new
     for function in module.functions:
-        if not function.name.startswith("test") or module.is_slow(function):
+        if not function.name.startswith("test") or (module.is_slow(function) and _runs_alone(module, function)):
             continue
         durations = _durations(module, function, helpers)
         for node in module.walk(function):
@@ -350,7 +385,7 @@ def check(root: Path) -> list[Finding]:
     modules = [_Module(path, root) for path in sorted(root.rglob("*.py"))]
     findings = list(_hollow_tests(modules))
     for module in modules:
-        for rule in (_sleeps, _clock_assertions, _short_deadlines, _unspecified_clients, _os_patches):
+        for rule in (_sleeps, _clock_assertions, _signal_files, _short_deadlines, _unspecified_clients, _os_patches):
             findings.extend(rule(module))
     return sorted(findings, key=lambda finding: (finding.rule, finding.file, finding.line))
 

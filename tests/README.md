@@ -384,6 +384,15 @@ tests/
 | `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
 | `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
 | `test_contract_metamorphic.py` | 19 | Hash seed, row order, caches, filters and reversed diffs |
+| `test_contract_requests.py` | 0 | Fields and hidden components that the tool asks Adobe for, and requests that it repeats |
+| `test_contract_facts.py` | 0 | Text and JSON errors, log file and console, and other pairs that must say the same |
+| `test_contract_scripts.py` | 0 | The orchestrator script finds the reason of every failure of the real CLI |
+| `test_contract_scripts_e2e.py` | 0 | The example shell scripts run with the real CLI and write what they say |
+| `test_contract_texts.py` | 0 | Names in docstrings, hints, the newest changelog sections, workflow examples and images |
+| `test_contract_snippets.py` | 0 | Snippets in the docs agree with the TOML, YAML and JSON files that they repeat |
+| `test_contract_naming.py` | 0 | The naming audit on generated names |
+| `test_contract_code.py` | 0 | Attributes that a lock protects, and errors printed by hand |
+| `test_contract_error_handlers.py` | 0 | The check that a test runs every except clause |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |
