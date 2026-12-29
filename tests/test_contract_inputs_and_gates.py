@@ -236,11 +236,11 @@ def test_snapshot_of_another_data_view_fails_the_same_way_in_every_mode(tmp_path
                 result = run_cli(argv, workspace)
                 problems = _problems(result, as_json=bool(output))
                 assert not problems, f"{problems}\n{result.describe()}"
-                kind = json_errors(result)[0]["error_type"] if output else ""
+                kind = str([error["error_type"] for error in json_errors(result)]) if output else ""
                 said = "same data view" in result.stderr and "dv_foreign" in result.stderr
                 outcomes[f"{mode.name} {option} {' '.join(output)}"] = (result.exit_code, kind, str(said))
     assert len(SNAPSHOT_MODES) > 1
-    assert set(outcomes.values()) == {(1, "", "True"), (1, "comparison_error", "True")}, (
+    assert set(outcomes.values()) == {(1, "", "True"), (1, "['comparison_error']", "True")}, (
         f"{outcomes}\nWhy: each entry is exit code, error_type, and whether stderr names the other data view. A script "
         "must be able to handle this error in the same way in every mode.\n"
         "Fix: call _print_cross_data_view_inventory_error() in each handler that compares inventories."

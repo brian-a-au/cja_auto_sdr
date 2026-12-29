@@ -103,6 +103,7 @@ def guarded_lines(path: str) -> frozenset[int]:
             types = ast.walk(handler.type) if handler.type else [ast.Name("BaseException")]
             names = {getattr(part, "id", getattr(part, "attr", "")) for part in types}
             broad = any(name in ("Exception", "BaseException") or name.endswith("_EXCEPTIONS") for name in names)
+            broad |= {"KeyError", "TypeError", "ValueError"} <= names  # The errors of a mistake in the code.
             if broad and not isinstance(handler.body[-1], ast.Raise):
                 lines.update(range(node.body[0].lineno, (node.body[-1].end_lineno or 0) + 1))
     return frozenset(lines)
@@ -148,9 +149,13 @@ class Tracer:
         threading.settrace(self.before[1])
 
 
+class StageError(RuntimeError, TypeError, ValueError):
+    """Every ``except`` that ``guarded_lines`` finds catches this error."""
+
+
 DENIED = "/contract/denied.file"
 FAULTS: dict[str, Callable[[], Exception]] = {
-    "RuntimeError": lambda: RuntimeError("the stage failed"),
+    "StageError": lambda: StageError("the stage failed"),
     "PermissionError": lambda: PermissionError(13, "Permission denied", DENIED),
 }
 
@@ -189,6 +194,12 @@ STAGE_RULE = (
 )
 _REPORT_IS_THERE = "The report itself was written, and an error line follows."
 ACCEPTED_STAGES = (
+    Accepted(
+        "sdr",
+        r"process_single_dataview -> (_build_sdr_metadata_dataframe|QualityStatus\.metadata_rows) .*",
+        "reports an error and still exits 0: .* creating metadata",
+        "The metadata part of the report then says that it could not be made. The components are complete.",
+    ),
     Accepted(
         "sdr",
         r"process_single_dataview\.<locals>\._build_(derived|calculated|segments)_inventory -> .*",
@@ -248,7 +259,7 @@ def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace)
 def _stage_problems(
     argv: tuple[str, ...], healthy: CliResult, stage: Stage, folder: Path
 ) -> Iterator[tuple[str, list[str]]]:
-    for fault in FAULTS if stage.writes else ("RuntimeError",):
+    for fault in FAULTS if stage.writes else ("StageError",):
         result = _fail(argv, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
         found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
         found += [*hidden_failure_problems(result, healthy), *ignored_error_problems(result)]
