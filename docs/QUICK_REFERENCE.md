@@ -1,6 +1,6 @@
 # Quick Reference
 
-This page is a cheat sheet for CJA SDR Generator v3.19.0, with the most useful commands for each task.
+This page is a cheat sheet for CJA SDR Generator v3.19.1, with the most useful commands for each task.
 
 [CLI Reference](CLI_REFERENCE.md) has every option with its default, and also the exit codes and the environment variables.
 
