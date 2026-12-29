@@ -72,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Values that pandas marks as missing (`NA` and `NaT`) are written as `null` in JSON,** and they are shown as empty dates and owners. Before, they stopped the JSON output or showed as text.
 - **A definition with an unexpected type no longer stops a whole inventory.** The item is skipped with a warning, as for other invalid definitions.
 - **`--watch` reports a failed sign-in like every other command:** the message now has the color of an error, and no secret from an exception text can appear in it.
+- **A JSON file with thousands of open brackets now gives the error for a damaged file.** Before, it could end in a traceback.
 
 ## [3.18.0] - 2026-12-24
 

@@ -47,6 +47,7 @@ HOSTILE_TEXTS = (
     "((",
     "a=b=c",
     "[" * 5000,
+    "[" * 200_000,  # json.loads() of each Python version gives up here.
 )
 MOST_MEMORY = 5_000_000
 """Bytes. No text above needs a tenth of it."""

@@ -9,6 +9,7 @@ has an entry in an exception table, with the reason. An entry that no gap needs 
 from __future__ import annotations
 
 import inspect
+import os
 import logging
 from dataclasses import fields, replace
 from pathlib import Path
@@ -59,7 +60,7 @@ SHORT = "grouped_by_field|pr_comment|step_summary"
 def _written_text(output: Any) -> str:
     """What a renderer returned: the text itself, or the path of a file or a folder."""
     path = Path(str(output))
-    if len(str(output)) > 1000 or not path.exists():
+    if not os.path.exists(path):  # Before Python 3.14, Path.exists() raises for a text that is too long for a name.
         return str(output)
     files = [file for file in sorted(path.rglob("*")) if file.is_file()] if path.is_dir() else [path]
     texts = []

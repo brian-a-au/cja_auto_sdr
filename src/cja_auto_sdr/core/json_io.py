@@ -53,13 +53,19 @@ def load_json(file: IO[str] | IO[bytes]) -> JsonValue:
     or edited, so its root can be a list or a number, and a field can have any type. With
     ``JsonValue``, mypy reports each ``.get()`` or index that has no ``isinstance`` check before it.
     """
-    value: JsonValue = json.load(file)  # noqa: TID251 - this is the helper
-    return value
+    return parse_json(file.read())
 
 
 def parse_json(text: str | bytes) -> JsonValue:
-    """Parse JSON from text. Use this in place of ``json.loads``, for the reason in ``load_json``."""
-    value: JsonValue = json.loads(text)  # noqa: TID251 - this is the helper
+    """Parse JSON from text. Use this in place of ``json.loads``, for the reason in ``load_json``.
+
+    Each fault of the text is a ``ValueError``. ``json.loads`` raises ``RecursionError`` for thousands of open
+    brackets, and how many depends on the Python version.
+    """
+    try:
+        value: JsonValue = json.loads(text)  # noqa: TID251 - this is the helper
+    except RecursionError:
+        raise json.JSONDecodeError("Too many levels of brackets", "", 0) from None
     return value
 
 
