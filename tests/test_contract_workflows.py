@@ -14,7 +14,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from scripts import check_all, lint_tools
+from scripts import check_all, dependabot_review, lint_tools
 
 from tests.test_release_workflow import _blocks, _scalar, _steps
 
@@ -229,6 +229,36 @@ def test_every_script_option_in_a_workflow_exists():
             options = set(re.findall(r"(?<=\s)--[a-z][a-z-]*", f" {arguments}"))
             wrong += [f"{place}: {call[1]} has no option {name}" for name in options if f'"{name}"' not in source]
     assert not wrong, "\n".join(wrong)
+
+
+def test_the_job_that_merges_dependabot_updates_may_read_what_its_script_reads():
+    """A permission that a job does not name is "none", and gh then fails. ``gh pr checks`` reads the check runs and
+    the names of their workflows."""
+    needed = {
+        "gh pr checks": ("checks: read", "actions: read"),
+        "gh pr merge": ("contents: write", "pull-requests: write"),
+    }
+    source = re.sub(r'",\s*"', " ", Path(dependabot_review.__file__).read_text(encoding="utf-8"))
+    (job,) = _jobs("dependabot-auto-merge.yml").values()
+    given = {line.strip() for line in _blocks(job, 4)["permissions"]}
+    for command, permissions in needed.items():
+        assert command in source, f"the script does not use {command} any more, so change this test"
+        assert not set(permissions) - given, f"{command} needs {permissions}, and the job has {sorted(given)}"
+
+
+@pytest.mark.parametrize("tool", ["ruff", "pytest"])
+def test_a_plain_update_of_a_trusted_tool_in_our_lockfile_may_merge(tool):
+    """Our lockfile has two versions of some packages. The review once refused every update because of them."""
+    text = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    before, after = tomllib.loads(text), tomllib.loads(text)
+    (package,) = [item for item in after["package"] if item["name"] == tool]
+    major, minor, patch = package["version"].split(".")
+    new = f"{major}.{minor}.{int(patch) + 1}"
+    for artifact in (package["sdist"], *package["wheels"]):
+        artifact["url"] = artifact["url"].replace(package["version"], new)
+    package["version"] = new
+    policy = dependabot_review.Policy("cja-auto-sdr", frozenset({tool}), frozenset())
+    assert dependabot_review.review_locks(before, after, policy)[0], "a valid update needs a person"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the gate is a Bash script")
