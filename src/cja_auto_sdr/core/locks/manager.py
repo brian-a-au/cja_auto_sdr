@@ -23,6 +23,7 @@ from cja_auto_sdr.core.locks.backends import (
     LockBackendUnavailableError,
     LockHandle,
     LockInfo,
+    LockTakenOverError,
 )
 from cja_auto_sdr.core.logging import emit_diagnostic
 
@@ -124,6 +125,8 @@ class LockManager:
         self._state_lock = threading.RLock()
         self._lock_lost = threading.Event()
         self._lock_lost_reason: str | None = None
+        self.acquire_error: OSError | None = None
+        """Why the last ``acquire()`` gave False, when that was a failed file call and not another run."""
 
     @property
     def acquired(self) -> bool:
@@ -144,6 +147,7 @@ class LockManager:
             if self._handle is not None:
                 return True
 
+        self.acquire_error = None
         result = self._acquire_with_result(self.backend, self.lock_path, self.stale_threshold_seconds)
         if result.status == AcquireStatus.BACKEND_UNAVAILABLE and isinstance(self.backend, FcntlFileLockBackend):
             fallback = LeaseFileLockBackend()
@@ -198,9 +202,11 @@ class LockManager:
 
         try:
             self.backend.write_info(handle, lock_info)
-        except OSError:
+        except OSError as error:
             # Metadata persistence is sidecar-based. Release primitive lock and fail,
             # but never mutate lock-path ownership in manager cleanup.
+            if not isinstance(error, LockTakenOverError):
+                self.acquire_error = error
             self._write_failure_tombstone_best_effort(handle, lock_info)
             self.backend.release(handle)
             return False
@@ -255,21 +261,23 @@ class LockManager:
             if self._heartbeat_thread is not None and self._heartbeat_thread.is_alive():
                 return
 
-        interval_seconds = min(30.0, max(1.0, self.stale_threshold_seconds / 3))
-        self._heartbeat_stop.clear()
-        self._heartbeat_thread = threading.Thread(
-            target=self._heartbeat_loop,
-            args=(interval_seconds,),
-            daemon=True,
-            name=f"lock-heartbeat-{self.lock_path.name}",
-        )
-        self._heartbeat_thread.start()
+            interval_seconds = min(30.0, max(1.0, self.stale_threshold_seconds / 3))
+            self._heartbeat_stop.clear()
+            self._heartbeat_thread = threading.Thread(
+                target=self._heartbeat_loop,
+                args=(interval_seconds,),
+                daemon=True,
+                name=f"lock-heartbeat-{self.lock_path.name}",
+            )
+            self._heartbeat_thread.start()
 
     def _stop_heartbeat(self) -> None:
         self._heartbeat_stop.set()
-        if self._heartbeat_thread is not None and self._heartbeat_thread.is_alive():
-            self._heartbeat_thread.join(timeout=1.0)
-        self._heartbeat_thread = None
+        thread = self._heartbeat_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=1.0)  # Without the state lock, because the loop needs it to end.
+        with self._state_lock:
+            self._heartbeat_thread = None
 
     def _heartbeat_loop(self, interval_seconds: float) -> None:
         while not self._heartbeat_stop.wait(interval_seconds):

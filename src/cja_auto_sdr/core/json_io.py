@@ -69,7 +69,7 @@ def parse_json(text: str | bytes) -> JsonValue:
 
 
 def replace_non_finite(value: object) -> object:
-    """Return a copy of *value* with every float NaN/inf/-inf replaced by ``None``.
+    """Return a copy of *value* with every float NaN/inf/-inf, pandas NA and NaT replaced by ``None``.
 
     Recurses into dicts, lists, and tuples. numpy floating scalars are handled too;
     every other value (including numpy ints and bools) is returned as the same object.
@@ -86,6 +86,8 @@ def replace_non_finite(value: object) -> object:
         return value if math.isfinite(value) else None
     if _is_numpy_floating(value):
         return value if math.isfinite(float(value)) else None
+    if type(value).__name__ in ("NAType", "NaTType"):  # pandas is not imported here
+        return None
     return value
 
 

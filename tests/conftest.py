@@ -20,13 +20,15 @@ from cja_auto_sdr.org.models import (
     OrgReportResult,
     SimilarityPair,
 )
-from tests import hermetic
+from tests import hermetic, injected_errors, product_state, ticking_clock
 from tests.category_rules import auto_test_markers_for_file
 from tests.cja_mock import make_cja_mock
 from tests.logging_isolation import restore_logging_state, snapshot_logging_state
 
 _SNAPSHOT = pytest.StashKey[hermetic.Snapshot]()
+_PRODUCT_STATE = pytest.StashKey[list]()
 _ROOT_ENTRIES = pytest.StashKey[set[str]]()
+_CALL_FAILED = pytest.StashKey[bool]()
 _LEFT_IN_ROOT = pytest.StashKey[set[str]]()
 
 
@@ -45,6 +47,9 @@ def pytest_configure(config):
     if config.getoption("--order-seed") == "random":
         config.option.order_seed = os.environ.setdefault("PYTEST_ORDER_SEED", str(random.randrange(1_000_000)))
     hermetic.install()
+    ticking_clock.install()
+    product_state.install()
+    injected_errors.install()
     if config.option.basetemp:
         hermetic.allow_folder(config.option.basetemp)
     hermetic.block_network_for_child_processes(os.environ)
@@ -59,6 +64,9 @@ def pytest_report_header(config):
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_setup(item):
     """Remember the state of the process before any fixture of the test runs."""
+    ticking_clock.reset()
+    injected_errors.begin()
+    item.stash[_PRODUCT_STATE] = product_state.take()
     item.stash[_SNAPSHOT] = hermetic.begin(item.nodeid)
     return (yield)
 
@@ -70,9 +78,21 @@ def pytest_runtest_teardown(item):
         result = yield
     finally:
         problems = hermetic.end(item.stash[_SNAPSHOT])
+        product_state.restore(item.stash[_PRODUCT_STATE])
+        unused = injected_errors.end()
+    problems += [] if item.stash.get(_CALL_FAILED, True) else unused
     if problems:
         pytest.fail("\n\n".join(problems), pytrace=False)
     return result
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Remember a failed or skipped test: it did not get to the error that it injects."""
+    report = yield
+    if report.when == "call":
+        item.stash[_CALL_FAILED] = not report.passed
+    return report
 
 
 def pytest_sessionfinish(session, exitstatus):

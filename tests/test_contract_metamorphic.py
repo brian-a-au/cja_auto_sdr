@@ -7,20 +7,26 @@ diff can change places. A value that a snapshot stores is a value that a diff ca
 
 from __future__ import annotations
 
+import concurrent.futures
 import copy
+import importlib
 import json
 import logging
 import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+from unittest.mock import patch
 
 import pytest
 
+import cja_auto_sdr
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.models import ChangeType, DataViewSnapshot, DiffResult
+from cja_auto_sdr.org import analyzer
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
@@ -71,10 +77,12 @@ def _clean(text: str) -> list[str]:
     return re.sub(r"_\d{8}_\d{6}|#,\d{3} -", "#", _without_times(text)).split("\n")
 
 
-def _report(name: str, folder: str, workspace: Workspace, org: FakeOrg, *extra: str) -> dict[str, list[str]]:
+def _report(
+    name: str, folder: str, workspace: Workspace, org: FakeOrg, *extra: str, patches: Any = ()
+) -> dict[str, list[str]]:
     """Run a report in all its formats. Return the lines of each output without times."""
     argv = [argument.replace("{folder}", folder) for argument in REPORTS[name]]
-    result = run_cli([*argv, "--format", "all", *extra], workspace, org=org)
+    result = run_cli([*argv, "--format", "all", *extra], workspace, org=org, patches=patches)
     assert result.exit_code in (0, 2), result.describe()
     documents = {
         path.name if path.suffix != ".csv" else f"{path.stem}.csv": read_document(path)
@@ -157,6 +165,79 @@ def test_the_order_of_the_api_rows_changes_no_value(name, tmp_path):
 MISSING = {"null": None, "absent": ..., "empty": "", "spaces": "  "}
 
 
+class _Ordered(concurrent.futures.ThreadPoolExecutor):
+    """Runs the tasks one by one when someone waits for them, from the first or from the last."""
+
+    turn: ClassVar[int] = 0
+
+    waiting: ClassVar[list[tuple[concurrent.futures.Future, Callable[[], Any]]]] = []
+
+    def submit(self, function: Callable[..., Any], /, *args: Any, **options: Any) -> concurrent.futures.Future:
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        self.waiting.append((future, lambda: function(*args, **options)))
+        return future
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        self.run()
+
+    @classmethod
+    def run(cls) -> None:
+        while cls.waiting:
+            future, task = cls.waiting.pop(cls.turn)
+            if future.set_running_or_notify_cancel():
+                try:
+                    future.set_result(task())
+                except Exception as error:
+                    future.set_exception(error)
+
+    @classmethod
+    def as_completed(cls, futures: Iterable[concurrent.futures.Future], timeout: float | None = None) -> list[Any]:
+        cls.run()
+        return list(futures)[:: 1 if cls.turn == 0 else -1]
+
+    @classmethod
+    def wait(cls, futures: Iterable[concurrent.futures.Future], *_args: Any, **_options: Any) -> Any:
+        cls.run()
+        return concurrent.futures._base.DoneAndNotDoneFutures(set(futures), set())
+
+
+def _ordered_threads(turn: int) -> list[Any]:
+    """Patches that put _Ordered into each module that uses threads. *turn* 0 starts with the first task, -1 with the last."""
+    source = Path(cja_auto_sdr.__file__).parent
+    uses_threads = re.compile(r"^from concurrent.futures import ", re.MULTILINE)
+    names = [
+        path.relative_to(source).with_suffix("").as_posix().replace("/", ".")
+        for path in source.rglob("*.py")
+        if uses_threads.search(path.read_text(encoding="utf-8"))
+    ]
+    modules = [concurrent.futures, *(importlib.import_module(f"cja_auto_sdr.{name}") for name in names)]
+    new = {"ThreadPoolExecutor": _Ordered, "as_completed": _Ordered.as_completed, "wait": _Ordered.wait}
+    old = {name: getattr(concurrent.futures, name) for name in new}
+    places = [(module, name) for module in modules for name in new if vars(module).get(name) is old[name]]
+    assert len(places) > len(new), "No module uses threads, so this test changes nothing."
+    order = [lambda: patch.object(_Ordered, "turn", turn)]
+    return order + [lambda place=place: patch.object(*place, new[place[1]]) for place in places]
+
+
+@pytest.mark.parametrize("name", REPORTS)
+def test_the_order_in_which_threads_end_changes_nothing(name, tmp_path):
+    workspace = Workspace.create(tmp_path)
+    org = _wide_org()
+    for rows in (org.metrics[DV_ID], org.dimensions[DV_ID]):  # The same issues for both types give ties in the sort.
+        rows[:] = [row | {"description": None} for row in rows]
+    normal = _report(name, "out/first", workspace, org, patches=_ordered_threads(0))
+    other = _report(name, "out/last", workspace, org, patches=_ordered_threads(-1))
+    problems = [
+        f"{output}: {_first_difference(lines, other[output])}"
+        for output, lines in normal.items()
+        if lines != other[output]
+    ]
+    assert not problems, (
+        "The report depends on the thread that ends first. Sort the results by a key that is never equal for two "
+        "rows.\n" + "\n".join(problems)
+    )
+
+
 @pytest.mark.parametrize("name", REPORTS)
 def test_equal_ways_to_miss_a_description_give_equal_reports(name, tmp_path):
     """An absent key says the same as a null, and spaces say the same as an empty text."""
@@ -203,6 +284,54 @@ def _org_switches() -> list[str]:
         for action in group._group_actions
         if action.nargs == 0 and not modes & {*action.option_strings} and "snapshots" not in action.option_strings[-1]
     ]
+
+
+NAME_PATTERNS = {name: value for name, value in vars(analyzer).items() if isinstance(value, re.Pattern)}
+
+
+@pytest.mark.parametrize("name", NAME_PATTERNS)
+def test_a_name_pattern_reads_an_id_like_its_short_name(name):
+    """The API writes an ID as "metrics/test_orders". A pattern that knows only "test_orders" finds nothing."""
+    words = ("test", "old_orders", "orders_v2", "20240101", "orders_2024_01_01", "copy-orders", "tmp orders", "orders")
+    texts = [text for word in words for text in (word, word.upper(), f"my_{word}", f"{word}_x")]
+    found = {text for text in texts if NAME_PATTERNS[name].search(text)}
+    wrong = [
+        text
+        for text in texts
+        for kind in ("metrics", "variables")
+        if (text in found) != bool(NAME_PATTERNS[name].search(f"{kind}/{text}"))
+    ]
+    assert found, f"No sample matches {name}. Add a name that does."
+    assert not wrong, f"{name} gives another answer for the same name with a prefix, for example metrics/{wrong[0]}."
+
+
+def test_a_view_that_fails_changes_no_share_of_the_others(tmp_path):
+    """A share is a part of the views that were read. A view that failed says nothing about descriptions or owners."""
+
+    def findings(broken: int) -> set[str]:
+        org = healthy_org()
+        template = org.data_views[0]
+        org.data_views[:] = []
+        for number in range(6):
+            dv_id = f"dv_share_{number}"
+            org.data_views.append({**template, "id": dv_id, "name": dv_id, "description": "" if number < 2 else "Text"})
+            org.metrics[dv_id] = [component("metrics", f"{number}_{index}", "One") for index in range(3)]
+            org.dimensions[dv_id] = [component("variables", f"{number}_{index}", "One") for index in range(3)]
+        for number in range(broken):
+            dv_id = f"dv_broken_{number}"
+            org.data_views.append({**template, "id": dv_id, "name": dv_id})
+        org = org.fail(r"/dv_broken_\d+/(metrics|dimensions)", status=404, body={"message": "no"}) if broken else org
+        argv = ("--org-report", "--include-metadata", "--format", "json", "--output", "-", "--skip-similarity")
+        result = run_cli(argv, Workspace.create(tmp_path / str(broken)), org=org)
+        report = json.loads(result.stdout)
+        assert len(report["recommendations"]) >= 1, result.describe()
+        return {item["type"] for item in report["recommendations"]}
+
+    missing = findings(0) - findings(8)
+    assert not missing, (
+        f"These findings go away when other data views fail: {missing}. Divide by the number of the data views that "
+        "were read, and not by all of them."
+    )
 
 
 def test_an_org_report_from_the_cache_equals_a_fresh_one(tmp_path):
@@ -331,7 +460,10 @@ def test_a_filter_leaves_nothing_of_the_other_family(name, option, hidden, tmp_p
         assert same, (
             f"{option} hides the {hidden}, but their state ({case}) changes the exit code.\n{result.describe()}"
         )
-        texts = {key: read_document(path).text for key, path in result.written.items()}
+        documents = {key: read_document(path) for key, path in result.written.items()}
+        damaged = [f"{key} {problem}" for key, document in documents.items() for problem in document.problems]
+        assert not damaged, f"{result.command}: {damaged}"
+        texts = {key: document.text for key, document in documents.items()}
         texts |= {"standard output": result.stdout, "standard error": result.stderr}
         leaks = [key for key, text in texts.items() if set(MARKER.findall(text)) & set(markers.places)]
         assert not leaks, f"{result.command}: the hidden {hidden} show in {leaks}. Filter the rows before any check."
@@ -422,6 +554,36 @@ def test_a_diff_sees_every_value_that_a_snapshot_stores(tmp_path):
     )
     unused = [rule for rule in UNSEEN_KEYS if not any(re.fullmatch(rule, key) for key in hidden)]
     assert not unused, f"The diff sees these now, or no snapshot has them. Remove them from UNSEEN_KEYS: {unused}"
+
+
+ORDERED_LISTS = {"fieldDefinition": "The functions of a derived field run in this order."}
+"""A list of a stored item whose order has a meaning -> the reason."""
+
+
+def test_a_diff_ignores_the_order_of_a_list(tmp_path):
+    """The API and the parsers give references and tags in any order. Another order is not a change."""
+    stored = json.loads(Workspace.create(tmp_path).make_snapshot().read_text(encoding="utf-8"))
+    turned = copy.deepcopy(stored)
+    seen = set()
+    for name in SNAPSHOT_LISTS:
+        for one, other in zip(stored[name], turned[name], strict=True):
+            for key, value in one.items():
+                if isinstance(value, list):
+                    seen.add(f"{name}.{key}")
+                    one[key], other[key] = [*value, "one", "two"], ["two", "one", *value[::-1]]
+    result = _compare(stored, turned)
+    changes = {
+        field
+        for name, diffs in vars(result).items()
+        if name.endswith("_diffs")
+        for diff in diffs or ()
+        for field in diff.changed_fields
+    }
+    assert seen, "The sample snapshot has no list."
+    assert changes == set(ORDERED_LISTS), (
+        "Add a list to ORDER_INSENSITIVE_LIST_FIELDS of the comparator, or to ORDERED_LISTS with the reason. "
+        f"The diff sees another order in {sorted(changes)}."
+    )
 
 
 # ---------------------------------------------------------------------------

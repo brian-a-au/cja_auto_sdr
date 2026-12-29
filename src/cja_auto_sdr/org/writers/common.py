@@ -9,11 +9,7 @@ from typing import Any
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.constants import FORMAT_ALIASES
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
-
-
-def threshold_percent(fraction: float) -> str:
-    """Render a 0-1 threshold as a whole percent without the % sign (0.57 -> "57"); fractions floor so the label is a lower bound."""
-    return f"{math.floor(round(fraction * 100, 9))}"
+from cja_auto_sdr.core.text import threshold_percent as threshold_percent  # the org writers import it from here
 
 
 def common_band_label(core_threshold: float, core_min_count: int | None, *, prefix: str = "") -> str:

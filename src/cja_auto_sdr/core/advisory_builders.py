@@ -17,6 +17,7 @@ from cja_auto_sdr.core.advisories import (
     AdvisorySummary,
 )
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
+from cja_auto_sdr.core.text import threshold_percent
 
 if TYPE_CHECKING:
     from cja_auto_sdr.diff.models import DiffResult
@@ -108,7 +109,7 @@ def build_org_report_advisories(
                     message=(
                         f"{len(high_pairs)} data view pair(s) exceed the "
                         f"{'effective ' if configured_threshold > threshold else ''}"
-                        f"overlap threshold of {threshold:.0%}."
+                        f"overlap threshold of {threshold_percent(threshold)}%."
                     ),
                     details={
                         "pairs": pair_details,

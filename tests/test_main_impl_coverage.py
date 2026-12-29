@@ -990,19 +990,7 @@ class TestProcessSingleDataviewMetadataWithInventory:
             {"id": "dv_test_12345", "name": "Test DV"},
         )
 
-        # Make value_counts() raise inside the metadata try block by
-        # providing a metrics DataFrame whose 'type' column blows up
-        bad_metrics = sample_metrics_df.copy()
-        bad_type_series = Mock()
-        bad_type_series.value_counts.side_effect = TypeError("boom")
-        with patch.object(bad_metrics, "__getitem__", side_effect=TypeError("boom")):
-            # Reconfigure fetcher to return the bad metrics
-            mock_fetcher = mock_fetcher_class.return_value
-            mock_fetcher.fetch_all_data.return_value = (
-                bad_metrics,
-                sample_dimensions_df,
-                {"id": "dv_test_12345", "name": "Test DV"},
-            )
+        with patch("cja_auto_sdr.generator._build_sdr_metadata_dataframe", side_effect=TypeError("boom")):
             result = process_single_dataview(
                 data_view_id="dv_test_12345",
                 config_file=mock_config_file,
@@ -1010,6 +998,8 @@ class TestProcessSingleDataviewMetadataWithInventory:
                 skip_validation=True,
             )
         assert result.success is True
+        errors = str(mock_setup_logging.return_value.error.call_args_list)
+        assert "creating metadata" in errors
 
 
 # ============================================================================
@@ -1047,14 +1037,14 @@ class TestProcessSingleDataviewLookupDataException:
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
+
         # Return lookup_data that passes post-fetch validation (non-empty real dict)
         # but has a value that causes errors during metadata DataFrame creation.
-        # The metadata processing iterates over lookup_data items and tries to
-        # build a DataFrame; a value that errors on str() will trigger the fallback.
-        bad_value = MagicMock()
-        bad_value.__str__ = Mock(side_effect=TypeError("bad str"))
-        bad_value.__repr__ = Mock(side_effect=TypeError("bad repr"))
-        bad_lookup = {"id": "dv_test_12345", "name": "Unknown", "bad_key": bad_value}
+        class BadList(list):
+            def __iter__(self):
+                raise TypeError("bad value")
+
+        bad_lookup = {"id": "dv_test_12345", "name": "Unknown", "bad_key": BadList()}
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, bad_lookup)
         mock_fetcher.get_tuner_statistics.return_value = None
         mock_fetcher_class.return_value = mock_fetcher
@@ -1078,6 +1068,7 @@ class TestProcessSingleDataviewLookupDataException:
         )
         # Even if lookup processing fails, SDR still succeeds
         assert result.success is True
+        assert "processing lookup data" in str(mock_logger.error.call_args_list)
 
 
 # ============================================================================

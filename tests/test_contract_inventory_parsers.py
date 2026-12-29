@@ -11,6 +11,7 @@ list of names dropped such parts, and the inventory then looked complete. Three 
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import logging
@@ -19,11 +20,15 @@ import re
 import traceback
 from collections import Counter
 from collections.abc import Callable, Iterator
-from typing import Any
+from pathlib import Path
+from typing import Any, get_type_hints
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from cja_auto_sdr.core.api_types import ComponentPayload, OwnerPayload
+from cja_auto_sdr.inventory import vocabulary
 from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventoryBuilder
 from cja_auto_sdr.inventory.derived_fields import FUNCTION_DISPLAY_NAMES, DerivedFieldInventoryBuilder
 from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
@@ -392,3 +397,264 @@ def test_a_damaged_definition_does_not_stop_the_inventory(kind):
         + "\n".join(f"{count} times {where}, for example {examples[where]}" for where, count in crashes.most_common(15))
     )
     assert not lost, f"One damaged item removes the good item beside it: {lost[:10]}"
+
+
+# ---------------------------------------------------------------------------
+# Spellings of one key
+# ---------------------------------------------------------------------------
+
+SPELLINGS = {
+    "created": [key for key in get_type_hints(ComponentPayload) if key.startswith("creat")],
+    "modified": [key for key in get_type_hints(ComponentPayload) if key.startswith("modif")],
+    "owner_id": [key for key in get_type_hints(OwnerPayload) if key.lower().endswith(("id", "login"))],
+}
+"""A field of an inventory item -> the keys in which the API sends it, from core/api_types.py."""
+
+
+@pytest.mark.parametrize(("field", "key"), [(field, key) for field, keys in SPELLINGS.items() for key in keys])
+@pytest.mark.parametrize("kind", ["calculated", "segment"])
+def test_an_inventory_reads_every_spelling_of_a_key(kind, field, key):
+    """The endpoints of the API spell a date and an owner in different ways. A missed spelling leaves the cell empty."""
+    condition = {"func": "container", "context": "hits", "pred": {"func": "exists", "val": "variables/a"}}
+    definition = {"formula": _metric("a")} if kind == "calculated" else {"container": condition}
+    row = {"id": "i1", "name": "Item", "definition": {"func": "x", **definition}, "owner": {"name": "Owner"}}
+    value = "2026-01-02T10:00:00Z" if field != "owner_id" else "owner-1"
+    (row["owner"] if field == "owner_id" else row)[key] = value
+    item = _items(_build(kind, [row]))[0]
+    assert getattr(item, field) == value, f"The {kind} inventory does not read {key!r}. Add it to the keys for {field}."
+
+
+# ---------------------------------------------------------------------------
+# One list of function names
+# ---------------------------------------------------------------------------
+
+
+def _vocabulary() -> set[str]:
+    groups = [value for value in vars(vocabulary).values() if isinstance(value, (frozenset, dict))]
+    return {name for group in groups for name in group if isinstance(name, str) and not name.startswith("__")}
+
+
+def _literal_names(node: ast.AST) -> list[Any]:
+    items = node.keys if isinstance(node, ast.Dict) else getattr(node, "elts", [])
+    return [item.value if isinstance(item, ast.Constant) else None for item in items]
+
+
+def test_no_parser_has_its_own_list_of_function_names():
+    """A second list misses the name that somebody adds to the first one."""
+    known = _vocabulary()
+    folder = Path(vocabulary.__file__).parent
+    own = [
+        f"{path.name}:{node.lineno} {names}"
+        for path in sorted(folder.glob("*.py"))
+        if path.name != "vocabulary.py"
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set, ast.Dict))
+        for names in [_literal_names(node)]
+        if len(names) > 1 and known.issuperset(names)
+    ]
+    assert not own, "Use a group of inventory/vocabulary.py, or add one there:\n" + "\n".join(own)
+
+
+ONE_VALUE = {"val": "zq-value", "str": "zq-value", "value": "zq-value"}
+SHOWN_AS_CRITERIA = {
+    "not-matches",
+    "strne-in",
+    "within",
+    "after",
+    "before",
+    "datetime-within",
+    "starts_with",
+    "ends_with",
+}
+"""Conditions for which the summary of a segment only says "meets criteria". It hides no condition with that."""
+COMPARISONS = sorted(
+    vocabulary.SEGMENT_PREDICATES
+    | vocabulary.STARTS_WITH
+    | vocabulary.ENDS_WITH
+    | vocabulary.EQUAL
+    | vocabulary.NOT_EQUAL
+)
+
+
+def test_a_summary_shows_every_condition():
+    """Each name in the vocabulary has a text in the summary, or its own name is there, and it counts as a condition."""
+    problems = []
+    vague = set()
+    for name in COMPARISONS:
+        condition = {"func": name, "field": "web/zq_field", **ONE_VALUE}
+        branches = [
+            {"pred": condition, "map-to": "Out"},
+            {"pred": {"func": "not", "pred": condition}, "map-to": "Other"},
+        ]
+        item = _derived([{"func": "match", "branches": branches}])
+        if "zq_field" not in item.logic_summary and name not in item.logic_summary:
+            problems.append(f"derived {name}: {item.logic_summary}")
+        if item.operator_count != 5:  # Two branches, one negation and two conditions
+            problems.append(f"derived {name}: counts {item.operator_count} operators and not 5")
+        item = _segment({"func": name, "val": {"func": "attr", "name": "variables/zq_field"}, "str": "zq-value"})
+        if "zq_field" not in item.definition_summary or (not item.predicate_count and name not in SHOWN_AS_CRITERIA):
+            problems.append(f"segment {name}: {item.definition_summary}, {item.predicate_count} conditions")
+        if "meets criteria" in item.definition_summary:
+            vague.add(name)
+    assert not problems, "\n".join(problems)
+    assert vague == SHOWN_AS_CRITERIA, f"Give these a text, or update SHOWN_AS_CRITERIA: {vague ^ SHOWN_AS_CRITERIA}"
+
+
+# ---------------------------------------------------------------------------
+# Summaries of definitions as the API sends them
+# ---------------------------------------------------------------------------
+
+_INPUTS = [
+    {"func": "raw-field", "id": "web.zqone", "label": "in-1"},
+    {"func": "raw-field", "id": "web.zqtwo", "label": "in-2"},
+]
+
+REAL_DEFINITIONS: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
+    "regex-replace": (
+        {
+            "func": "regex-replace",
+            "field": "in-1",
+            "regex": "zqregex",
+            "output-format": "zqout",
+            "case-sensitive": True,
+        },
+        ("zqregex", "zqout"),
+    ),
+    "next": (
+        {
+            "func": "shift-field-values",
+            "bead-field": "in-1",
+            "shift-offset": 1,
+            "strand-container": {"func": "container", "context": "zqstrand"},
+        },
+        ("Next", "zqone", "zqstrand"),
+    ),
+    "previous": (
+        {
+            "func": "shift-field-values",
+            "bead-field": "in-2",
+            "shift-offset": -3,
+            "strand-container": {"func": "container", "context": "zqstrand"},
+        },
+        ("Previous", "zqtwo", "zqstrand", "3"),
+    ),
+    "deduplicate": (
+        {
+            "func": "deduplicate",
+            "field": "in-1",
+            "container": {"func": "container", "context": "zqcontainer"},
+            "selection-criteria": "zqfirst",
+        },
+        ("zqone", "zqcontainer", "zqfirst"),
+    ),
+    "depth": (
+        {
+            "func": "depth",
+            "bead-container": {"func": "container", "context": "zqbead"},
+            "strand-container": {"func": "container", "context": "zqstrand"},
+            "pred": {"func": "contains", "field": "in-1", "val": "zqvalue"},
+        },
+        ("zqbead", "zqstrand", "zqone", "zqvalue"),
+    ),
+    **{
+        name: ({"func": name, "fields": ["in-2", "in-1"]}, (f"zqtwo {symbol} zqone",))
+        for name, symbol in vocabulary.MATH_SYMBOLS.items()
+    },
+    "classify": (
+        {"func": "classify", "mapping": {"key-field": "web.zqkey", "value-field": "zqvalue", "dataset": "a/zqdata"}},
+        ("zqkey", "zqvalue", "zqdata"),
+    ),
+    "match": (
+        {
+            "func": "match",
+            "field": "in-1",
+            "branches": [
+                {"pred": {"func": "contains", "val": "zqword"}, "map-to": "zqout"},
+                {"pred": {"func": "true"}, "map-to": {"type": "field", "value": "in-2"}},
+            ],
+        },
+        ("zqone", "zqword", "zqout", "zqtwo"),
+    ),
+}
+"""Name -> (a function with the keys that CJA sends, the parts that the summary must name)."""
+
+_CONCATENATE = [
+    {"func": "match", "field": "in-1", "branches": [{"pred": {"func": "true"}, "map-to": "zqhelper"}], "label": "r-0"},
+    {"func": "join", "fields": ["r-0", "in-1"], "separator": ": ", "label": "r"},
+]
+"""A concatenate rule. CJA writes it as a match with one branch that is always true, and a join."""
+
+
+@pytest.mark.parametrize("name", REAL_DEFINITIONS)
+def test_a_summary_reads_the_keys_that_cja_sends(name):
+    function, parts = REAL_DEFINITIONS[name]
+    summary = _derived([*_INPUTS, function]).logic_summary
+    missing = [part for part in parts if part not in summary]
+    assert not missing, f"{summary!r} does not name {missing}. Read the keys of this definition: {sorted(function)}."
+
+
+@pytest.mark.parametrize("name", REAL_DEFINITIONS)
+def test_a_summary_does_not_depend_on_other_fields(name):
+    """The inputs of a function are the fields that it names, and not the first fields of the definition."""
+    function, _ = REAL_DEFINITIONS[name]
+    alone = _derived([*_INPUTS, function]).logic_summary
+    others = [{"func": "raw-field", "id": f"web.other{number}", "label": f"other-{number}"} for number in range(3)]
+    cases = {"unused fields": [*others, *_INPUTS, function], "another order": [*_INPUTS[::-1], function]}
+    if name == "match":
+        cases["a concatenate rule"] = [*_INPUTS, *_CONCATENATE, function]
+    changed = {case: text for case, rows in cases.items() if (text := _derived(rows).logic_summary) != alone}
+    assert not changed, f"The summary is {alone!r}, and with the same function it is {changed}."
+
+
+FILTERED_FORMULAS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "beside the formula": lambda node: {"formula": _metric("one"), "filters": [node]},
+    "inside the formula": lambda node: {
+        "formula": {
+            "func": "divide",
+            "col1": {"func": "calc-metric", "formula": _metric("one"), "filters": [node]},
+            "col2": _metric("two"),
+        }
+    },
+    "around a metric": lambda node: {"formula": {**node, "metric": _metric("one")}},
+}
+"""The places where the definition of a calculated metric can name a segment."""
+
+
+@pytest.mark.parametrize("place", FILTERED_FORMULAS)
+@pytest.mark.parametrize("func", sorted(vocabulary.SEGMENT_REFERENCES))
+def test_a_calculated_metric_names_its_segment(func, place):
+    """A metric with a filter counts something else than the metric, so the segment must show."""
+    definition = {"func": "calc-metric", **FILTERED_FORMULAS[place]({"func": func, "id": "s_inside"})}
+    item = _items(_build("calculated", [{"id": "c1", "name": "Metric", "definition": definition}]))[0]
+    assert item.segment_references == ["s_inside"], f"The parser does not read {func!r} {place}."
+    assert re.search(r"filter|\[|segment", item.formula_summary, re.IGNORECASE), (
+        f"{item.formula_summary!r} reads like the metric with no filter. Name the segment in the summary."
+    )
+
+
+CELLS = {
+    "list": ["a", "b"],
+    "nested list": [["a"], ["b", "c"]],
+    "tuple": ({"func": "raw-field", "id": "a"}, {"func": "raw-field", "id": "b"}),
+    "array": np.array(["a", "b"]),
+    "empty array": np.array([]),
+    "dictionary": {"a": 1, "b": 2},
+    "NaN": float("nan"),
+    "NA": pd.NA,
+}
+"""What pandas can hold in the cell of a definition."""
+
+
+@pytest.mark.parametrize("cell", CELLS)
+@pytest.mark.parametrize("kind", ["calculated", "segment", "derived"])
+def test_a_definition_in_any_container_does_not_stop_the_inventory(kind, cell):
+    """pd.isna() of a list gives a list, and an "if" on it raises. The next item must still be there."""
+    good = {
+        "calculated": {"definition": {"func": "calc-metric", "formula": _metric("a")}},
+        "segment": {"definition": {"func": "segment", "container": {"func": "container", "pred": _BESIDE}}},
+        "derived": {"sourceFieldType": "derived", "fieldDefinition": json.dumps(_INPUTS)},
+    }[kind]
+    key = "fieldDefinition" if kind == "derived" else "definition"
+    rows = [{"id": "bad", "name": "Bad", **good, key: CELLS[cell]}, {"id": "good", "name": "Good", **good}]
+    names = [value for item in _items(_build(kind, rows)) for value in vars(item).values()]
+    assert "Good" in names, f"The {kind} inventory loses the items after a definition that is a {cell}."

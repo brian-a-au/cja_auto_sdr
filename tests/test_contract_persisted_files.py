@@ -371,6 +371,53 @@ def test_a_damaged_file_is_an_error_message_and_not_a_traceback(store, stores, t
     )
 
 
+SILENT_READERS = {
+    "Notion registry": "a run that looks an ID up also stores one, and the store moves the file aside with a warning",
+}
+"""Stores whose reader leaves a damaged file out without a word, with the reason."""
+
+
+def _is_json(content: bytes) -> bool:
+    try:
+        json.loads(content.decode("utf-8"))
+    except ValueError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("store", STORES, ids=IDS)
+def test_a_damaged_file_is_named(store, stores, tmp_path, capsys, caplog):
+    """A file that the tool cannot read and leaves out without a word looks as if it was never there."""
+    path, read = stores(store, tmp_path / "store")
+    raw = path.read_bytes()
+    healthy = None
+    with suppress(store.raises):
+        healthy = read(path)
+    silent = []
+    # Content that is JSON of another shape can be a file of another program.
+    damaged = {name: content for name, content in damaged_files(raw.decode("utf-8")) if not _is_json(content)}
+    for name, content in damaged.items():
+        path.write_bytes(content)
+        json_io.load_json_cached.cache_clear()
+        capsys.readouterr()
+        caplog.clear()
+        try:
+            result = read(path)
+        except store.raises:
+            continue
+        printed = capsys.readouterr()
+        warned = [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING]
+        if result != healthy and not any(path.name in text for text in (printed.out, printed.err, *warned)):
+            silent.append(name)
+    if store.name in SILENT_READERS:
+        assert silent, f"The reader of {store.name} names a damaged file now. Remove it from SILENT_READERS."
+        return
+    assert not silent, (
+        f"The reader of the {store.name} file gives no error and no warning that names it: {silent}. "
+        "Log a warning with the path before you leave the file out."
+    )
+
+
 @pytest.mark.parametrize("store", STORES, ids=IDS)
 def test_reading_is_pure(store, stores, tmp_path, capsys):
     """A field that is missing in the file must not be filled with the time of the reading."""

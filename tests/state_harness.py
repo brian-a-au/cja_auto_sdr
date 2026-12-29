@@ -154,6 +154,19 @@ class OsCalls:
         self.open_fds.clear()
 
 
+class ContextPatch:
+    """Give a context manager the ``start`` and ``stop`` that ``run_cli(patches=...)`` calls."""
+
+    def __init__(self, context: Any):
+        self.context = context
+
+    def start(self) -> None:
+        self.context.__enter__()
+
+    def stop(self) -> None:
+        self.context.__exit__(None, None, None)
+
+
 def fail_at(position: int, *, keep_failing: bool = False, error: int = errno.EIO) -> Callable[[str], None]:
     """Make the file call number *position* fail, and with *keep_failing* each later call of the same function."""
     state = {"count": -1, "name": None}

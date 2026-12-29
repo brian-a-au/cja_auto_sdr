@@ -15,7 +15,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     PayloadKind,
     assess_dataview_lookup_payload,
 )
-from cja_auto_sdr.core.exceptions import attach_api_connection_hint_context
+from cja_auto_sdr.core.exceptions import attach_api_connection_hint_context, error_text
 from cja_auto_sdr.core.json_io import load_json, load_json_cached, replace_non_finite, write_json_atomic
 from cja_auto_sdr.diff.models import DataViewSnapshot
 
@@ -44,6 +44,7 @@ class SnapshotManager:
 
     def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
+        self._damaged: set[str] = set()
 
     @staticmethod
     def _default_snapshot_timezone() -> tzinfo:
@@ -310,8 +311,17 @@ class SnapshotManager:
 
         return snapshot
 
+    def _warn_damaged(self, filepath: str, error: Exception) -> None:
+        """Say once for each file that it is left out of the list."""
+        if filepath not in self._damaged:
+            self._damaged.add(filepath)
+            self.logger.warning("Skipped a snapshot file that cannot be read: %s (%s)", filepath, error_text(error))
+
     def list_snapshots(self, directory: str) -> list[dict[str, Any]]:
-        """List available snapshots in a directory."""
+        """List available snapshots in a directory, and warn once about each damaged file.
+
+        Other JSON files in the folder are no snapshots. They are left out with no warning.
+        """
         snapshots: list[dict[str, Any]] = []
         directory = os.path.abspath(directory)
 
@@ -323,12 +333,15 @@ class SnapshotManager:
                 filepath = os.path.join(directory, filename)
                 try:
                     payload = load_json_cached(filepath)
-                except (OSError, ValueError):  # noqa: S112 - other JSON files in the folder are not snapshots
+                except (OSError, ValueError) as error:
+                    self._warn_damaged(filepath, error)
                     continue
                 try:
                     data = DataViewSnapshot.validate_payload(payload)
                     self._parse_snapshot_created_at(data.get("created_at"))
-                except ValueError:  # noqa: S112 - other JSON files in the folder are not snapshots
+                except ValueError as error:
+                    if isinstance(payload, dict) and "snapshot_version" in payload:
+                        self._warn_damaged(filepath, error)
                     continue
                 if not isinstance(data.get("data_view_id"), (str, type(None))):
                     continue  # Callers sort and compare the IDs.

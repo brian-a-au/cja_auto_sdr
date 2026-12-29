@@ -683,11 +683,11 @@ class TestListDataviews:
     @patch("builtins.print")
     def test_handles_config_not_found(self, mock_print, mock_cjapy):
         """Test handling of missing config file"""
-        mock_cjapy.importConfigFile.side_effect = FileNotFoundError("Not found")
-
         result = list_dataviews("nonexistent.json")
 
         assert result is False
+        mock_cjapy.importConfigFile.assert_not_called()
+        mock_cjapy.CJA.assert_not_called()
         mock_print.assert_called()
 
     @patch("cja_auto_sdr.generator.cjapy")

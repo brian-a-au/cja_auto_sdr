@@ -114,7 +114,7 @@ RETRY_JITTER_RANGE: tuple[float, float] = (0.5, 1.5)
 
 # HTTP status codes that should trigger a retry at the project layer.
 #
-# cjapy's (0.3.1 and later) AdobeRequest._build_session installs a urllib3.Retry adapter that
+# The AdobeRequest class of cjapy (0.3.1 and later) installs a urllib3.Retry adapter that
 # handles 429/500/502/503/504 with exponential backoff (status_forcelist). By the
 # time responses for those statuses reach us, cjapy has already retried. Keeping
 # them in this set would stack project retries on top of the adapter's retries

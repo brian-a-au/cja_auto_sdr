@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dotenv
 import pytest
 
 from cja_auto_sdr.generator import RunMode
@@ -58,3 +59,21 @@ def test_run_cli_subprocess_uses_the_fake_api(tmp_path):
     result = run_cli_subprocess(("--list-dataviews", "--format", "json", "--output", "-"), workspace)
     assert result.exit_code == 0, result.describe()
     assert DV_ID in result.stdout
+
+
+def test_run_cli_looks_like_a_process_of_its_own(tmp_path):
+    """``find_dotenv()`` starts at the source file for a user. In pytest-xdist and with a tracer it would not."""
+    workspace = Workspace.create(tmp_path)
+    (workspace.root / ".env").write_text("ORG_ID=x\n", encoding="utf-8")
+    found = []
+
+    class Look:
+        def start(self) -> None:
+            found.append(dotenv.find_dotenv())
+
+        def stop(self) -> None:
+            pass
+
+    run_cli(["--exit-codes"], workspace, patches=[Look])
+    assert len(found) == 1
+    assert found != [str(workspace.root / ".env")], "A guard for the lookup of .env proves nothing when this happens."

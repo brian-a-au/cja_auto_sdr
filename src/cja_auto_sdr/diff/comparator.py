@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, TypeVar
 import pandas as pd
 
 from cja_auto_sdr.core.api_types import ApiText, api_text
+from cja_auto_sdr.core.discovery_normalization import is_missing_value
 from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.diff.models import (
@@ -385,7 +386,9 @@ class DataViewComparator:
     ) -> list[InventoryItemDiff]:
         def name_extractor(item: dict[str, Any]) -> ApiText:
             name = self._inventory_field_value(item, inventory_type, "name", "Unknown")
-            return name if name is None or isinstance(name, (str, float)) else str(name)
+            if is_missing_value(name):
+                return None
+            return name if isinstance(name, (str, float)) else str(name)
 
         def diff_factory(
             item_id: str,

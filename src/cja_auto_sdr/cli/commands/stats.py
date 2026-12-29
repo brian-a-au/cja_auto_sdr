@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Literal, TypedDict, overload
 
 import cjapy
 
-from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record
+from cja_auto_sdr.cli.commands.discovery import _extract_owner_name_from_record, _fetch_component_payload
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.discovery_exceptions import payload_error_text
+from cja_auto_sdr.core.discovery_payloads import count_component_items_or_na
 from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.lazy import LazyModule
@@ -375,10 +376,15 @@ def _require_numeric_component_count_for_stats(
     component_label: str,
 ) -> int:
     """Return a strict numeric component count for stats rows or raise for invalid payloads."""
-    count = generator._count_component_items_for_fetch_spec(cja, data_view_id, fetch_spec)
+    failure = f"Failed to retrieve {component_label} for data view '{data_view_id}'"
+    try:
+        payload = _fetch_component_payload(cja, data_view_id, fetch_spec)
+        count = count_component_items_or_na(payload)
+    except generator.RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS as e:
+        raise ValueError(f"{failure}: {error_text(e)}") from e
     if isinstance(count, int):
         return count
-    raise ValueError(f"Failed to retrieve {component_label} for data view '{data_view_id}'")
+    raise ValueError(f"{failure}: {payload_error_text(payload)}")
 
 
 def _collect_stats_row(cja: cjapy.CJA, data_view_id: str) -> StatsRow:

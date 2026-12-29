@@ -1330,7 +1330,10 @@ def write_markdown_output(
                 md_parts.append("")
 
             # Add counts
-            md_parts.append(f"*Total {sheet_name}: {len(df)} items*\n")
+            # A row that says why there are no items is not an item, and a part that failed has no known count.
+            says_why = {"Status", "Note"} <= set(df.columns)
+            if not says_why and "unavailable" not in section_labels.get(sheet_name, "").lower():
+                md_parts.append(f"*Total {sheet_name}: {len(df)} items*\n")
             md_parts.append("---\n")
 
         # Footer

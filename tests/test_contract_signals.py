@@ -49,9 +49,10 @@ class SignalAtLine:
         self.lines: list[int] = []
         self.now = 1000.0
         self.sent_at: float | None = None
+        self.real_trace = sys.gettrace()  # Read before the run, because run_cli() hides the tracer of coverage.
 
     def start(self) -> None:
-        self.real_time, self.real_trace = watch.time, sys.gettrace()
+        self.real_time = watch.time
         self.after: set[str] = set()
         self.real_request = request = requests.Session.request
 

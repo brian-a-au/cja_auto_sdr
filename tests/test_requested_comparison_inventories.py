@@ -187,7 +187,8 @@ def test_cli_requested_collection_failure_exit_and_summary(
         "content": KeyError("content"),
     }[error_kind]
     text = "Adobe sent an answer without the expected data" if error_kind == "content" else str(failure)
-    api_method.side_effect = failure
+    # A source without the inventory stops the run before it asks for the inventory of the target.
+    api_method.side_effect = AssertionError("not needed") if missing_source else failure
     with (
         patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "test", None)),
         patch("cja_auto_sdr.generator.cjapy.CJA", return_value=cja),

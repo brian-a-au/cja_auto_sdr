@@ -131,6 +131,8 @@ class Tracer:
 
     def __init__(self, on_stage: Callable[[Stage], None], only: CodeType | None = None) -> None:
         self.on_stage, self.only = on_stage, only
+        # run_cli() hides the tracer of coverage during the run, so it is read here, before the run.
+        self.before = sys.gettrace(), threading.gettrace()
 
     def _trace(self, frame: FrameType, _event: str, _argument: object) -> None:
         if self.only is not None and frame.f_code is not self.only:
@@ -140,7 +142,6 @@ class Tracer:
             self.on_stage(stage)
 
     def start(self) -> None:
-        self.before = sys.gettrace(), threading.gettrace()
         threading.settrace(self._trace)
         sys.settrace(self._trace)
 
@@ -154,8 +155,9 @@ class StageError(RuntimeError, TypeError, ValueError):
 
 
 DENIED = "/contract/denied.file"
+STAGE_TEXT = "the stage failed"
 FAULTS: dict[str, Callable[[], Exception]] = {
-    "StageError": lambda: StageError("the stage failed"),
+    "StageError": lambda: StageError(STAGE_TEXT),
     "PermissionError": lambda: PermissionError(13, "Permission denied", DENIED),
 }
 
@@ -177,6 +179,14 @@ def ignored_error_problems(result: CliResult) -> list[str]:
     """An error is a failure of the run. A part that may be missing gets a warning."""
     record = ERROR_RECORD.search(result.stdout + "\n" + result.stderr) if result.exit_code != 1 else None
     return [f"the run reports an error and still exits {result.exit_code}: {record[0].strip()!r}"] if record else []
+
+
+def second_error_problems(result: CliResult, cause: str) -> list[str]:
+    """A run that fails names the first cause, not an error that its own ``except`` block made later."""
+    if result.exit_code != 1 or cause in result.stdout + result.stderr:
+        return []
+    lines = [line for line in result.stderr.splitlines() if line.strip()]
+    return [f"the run fails, but no message has the text {cause!r} of the failure. It ends with: {lines[-1:]}"]
 
 
 def wrong_file_problems(result: CliResult) -> list[str]:
@@ -211,6 +221,12 @@ ACCEPTED_STAGES = (
         "make_api_call_with_retry -> .*",
         "reports an error and still exits 0: .* non-retryable",
         "The next way to read the same data works, so nothing is missing.",
+    ),
+    Accepted(
+        "library",
+        "test_profile -> _watch_product_answers StageError",
+        "no message has the text",
+        "The live test says that Adobe answered and that the answer could not be read. The standard fixes that text.",
     ),
     Accepted("sdr", "main -> write_run_summary_output .*", "claims success", _REPORT_IS_THERE),
     Accepted("sdr in git", "_refetch_git_snapshot_for_commit -> .*", "claims success", _REPORT_IS_THERE),
@@ -265,6 +281,8 @@ def _stage_problems(
         found += [*hidden_failure_problems(result, healthy), *ignored_error_problems(result)]
         if not unlisted_file_problems(healthy):
             found += unlisted_file_problems(result)
+        if fault == "StageError":
+            found += second_error_problems(result, STAGE_TEXT)
         if fault == "PermissionError" and DENIED not in result.stdout + result.stderr:
             found.append("no message names the file that could not be written")
         if fault == "PermissionError":
@@ -343,13 +361,13 @@ class FailingNotion(FakeNotion):
     def __init__(self, position: int | None = None, fault: str = "") -> None:
         super().__init__()
         self.position, self.fault = position, fault
-        self.requests: list[tuple[str, str, bytes]] = []
+        self.seen: list[tuple[str, str, bytes]] = []
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         key = (request.method, request.url.path, request.content)
-        if key not in self.requests:
-            self.requests.append(key)
-        if self.requests.index(key) == self.position:
+        if key not in self.seen:
+            self.seen.append(key)
+        if self.seen.index(key) == self.position:
             return NOTION_FAULTS[self.fault](request)
         return super().answer(request)
 
@@ -392,7 +410,7 @@ def test_notion_failure_is_reported(command, no_waiting, tmp_path):
     assert result.exit_code == 0, result.describe()
     problems: dict[str, list[str]] = {}
     for number, fault in enumerate(NOTION_FAULTS):
-        notion = FailingNotion(number % len(healthy.requests), fault)
+        notion = FailingNotion(number % len(healthy.seen), fault)
         workspace = Workspace.create(tmp_path / fault)
         result = run_cli(argv, workspace, env=NOTION_ENV, patches=[notion.patcher])
         found = _notion_problems(result)

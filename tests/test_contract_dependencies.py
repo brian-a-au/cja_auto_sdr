@@ -15,6 +15,7 @@ from importlib.metadata import packages_distributions
 from pathlib import Path
 
 import pytest
+from scripts import check_yanked_packages
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -71,3 +72,29 @@ def test_every_import_is_a_declared_dependency(folder, declared):
             if not packages & declared:
                 undeclared.append(f"{path.relative_to(ROOT)}:{line}: import {module} (package {sorted(packages)})")
     assert not undeclared, "Add the package to pyproject.toml, or do not import it:\n" + "\n".join(undeclared)
+
+
+# ---------------------------------------------------------------------------
+# Withdrawn releases
+# ---------------------------------------------------------------------------
+
+
+def test_a_yanked_release_in_the_lockfile_is_reported(monkeypatch, capsys):
+    """The weekly check of yanked-packages.yml, with made-up answers of PyPI. Every locked package is asked for."""
+    asked = []
+
+    def fetch(name, version):
+        asked.append(name)
+        return {"yanked": name == "numpy", "yanked_reason": "Backward compatibility bug"}
+
+    releases = check_yanked_packages.locked_releases(ROOT / "uv.lock")
+    lines = check_yanked_packages.yanked_releases(releases, fetch)
+    assert set(asked) == {name for name, _version in releases} > RUNTIME
+    assert lines
+    assert all("numpy" in line and "Backward compatibility bug" in line for line in lines)
+
+    monkeypatch.setattr(check_yanked_packages, "yanked_releases", lambda _releases: lines)
+    assert check_yanked_packages.main([]) == 1
+    monkeypatch.setattr(check_yanked_packages, "yanked_releases", lambda _releases: [])
+    assert check_yanked_packages.main([]) == 0
+    assert "yanked" in capsys.readouterr().out
