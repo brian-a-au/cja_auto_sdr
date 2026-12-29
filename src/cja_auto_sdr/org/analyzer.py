@@ -38,6 +38,7 @@ from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload,
 )
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
+from cja_auto_sdr.core.logging import release_abandoned_log_locks
 from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.inventory.utils import extract_owner
 from cja_auto_sdr.org.models import (
@@ -891,6 +892,7 @@ class OrgComponentAnalyzer:
         except BaseException as exc:  # Intentional: any exit (incl. KeyboardInterrupt) must cancel queued fetches.
             interrupted = True
             lock_lost = isinstance(exc, LockOwnershipLostError)
+            release_abandoned_log_locks()
             self._cancel_futures_best_effort(futures)
             raise
         finally:

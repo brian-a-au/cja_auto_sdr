@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import io
 import json
+import logging
 import os
 import threading
 import warnings
@@ -96,6 +97,23 @@ def test_cancel_on_error_drops_queued_work():
     with pytest.raises(KeyboardInterrupt):
         fail()
     assert done == []
+
+
+def test_ctrl_c_inside_a_log_handler_does_not_stop_the_other_threads(monkeypatch):
+    """Before Python 3.13, a signal can end ``Handler.handle`` between ``acquire()`` and its ``try`` block."""
+    handler = logging.StreamHandler(io.StringIO())
+    monkeypatch.setattr(logging.root, "handlers", [handler])
+
+    def fail() -> None:
+        with cancel_on_error(ThreadPoolExecutor(max_workers=1)):
+            handler.acquire()
+            handler.acquire()  # flush() takes it a second time
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        fail()
+    with ThreadPoolExecutor(max_workers=1) as other:
+        assert other.submit(handler.lock.acquire, timeout=5).result(), "A worker thread that logs now waits for ever."
 
 
 def test_read_secret_reads_nothing_when_the_text_would_show(monkeypatch):

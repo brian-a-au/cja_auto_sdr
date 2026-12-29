@@ -534,6 +534,18 @@ def with_log_context(logger: AnyLogger, **context: object) -> AnyLogger:
     return ContextLoggerAdapter(base_logger, existing_context)
 
 
+def release_abandoned_log_locks() -> None:
+    """Give back the locks of the log handlers that this thread still holds. Call it before a wait for other threads.
+
+    Before Python 3.13, a Ctrl+C that arrives right after a handler took its lock leaves the lock taken. The
+    next log record of each worker thread then waits for ever, and so does the wait for these threads.
+    """
+    for handler in logging.root.handlers:
+        with contextlib.suppress(RuntimeError):  # This thread does not hold the lock, or not any more.
+            while handler.lock is not None:
+                handler.release()
+
+
 def flush_logging_handlers(logger: logging.Logger | logging.LoggerAdapter[Any] | None = None) -> None:
     """Flush logger handlers, including propagated root handlers."""
     handlers: list[logging.Handler] = []

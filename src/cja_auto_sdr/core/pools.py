@@ -11,6 +11,8 @@ from concurrent.futures import Executor
 from contextlib import contextmanager
 from types import FrameType
 
+from cja_auto_sdr.core.logging import release_abandoned_log_locks
+
 
 @contextmanager
 def cancel_on_error(executor: Executor) -> Iterator[Executor]:
@@ -23,6 +25,7 @@ def cancel_on_error(executor: Executor) -> Iterator[Executor]:
         try:
             yield pool
         except BaseException:
+            release_abandoned_log_locks()
             pool.shutdown(wait=False, cancel_futures=True)
             raise
 
