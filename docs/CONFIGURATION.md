@@ -42,7 +42,7 @@ To find the scopes, open your project in the [Adobe Developer Console](https://d
 
 ### Check the Form of a Value
 
-The commands that read data views check the form of three values first, e.g. `--list-dataviews`. A value with a wrong form gives a warning. The run then goes on, and Adobe decides. `--show-config` and `--validate-config` do not do this check, so compare your values with this table:
+The tool checks the form of the organization ID, the client ID and the secret. A value with a wrong form gives a warning in `--show-config`, in `--validate-config` and in the commands that read data views. The run then goes on, and Adobe decides. The JSON report of `--show-config` does not have this warning. Your values must look like this:
 
 | Field | Right | Wrong |
 |-------|-------|-------|

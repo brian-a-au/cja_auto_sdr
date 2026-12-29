@@ -195,7 +195,7 @@ Open `config.json` in a text editor, e.g., with `open -e config.json` on macOS o
 }
 ```
 
-Keep the double quotes, and put no comma after the last value. On macOS and Linux, then run `chmod 600 config.json`. After this, only you can read the file, and the tool does not warn you about it.
+Keep the double quotes, and put no comma after the last value. On macOS and Linux, only you can read this copy of the template. If you create the file in another way, run `chmod 600 config.json`, or the tool warns you that others can read it.
 
 The tool finds the file when you run it in the same folder. For a file in another place, add `--config-file /path/to/config.json`.
 

@@ -81,6 +81,7 @@ tests/
 ├── test_api_client.py               # API client exception path tests
 ├── test_config_validation.py        # Configuration validation tests
 ├── test_credentials.py              # Credential resolution tests
+├── test_credential_form.py          # Form check of the credential values, access to the sample file
 ├── test_credential_lookup_pinned.py # Pins the lookup result for the main source combinations
 ├── test_credentials_standard.py     # Mask, notices, file modes, sign-in, --show-config, --profile-test
 ├── test_standard_cases.py           # Adapter for the shared cases of the Adobe credentials standard
@@ -265,7 +266,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,752 comprehensive tests**
+**Total: 13,761 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -274,19 +275,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,691 | 225 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,700 | 226 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,764 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,752** | **237** | **unit + integration + e2e + smoke** |
+| `contract` | 2,765 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,761** | **238** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,691 | 225 | `-m "unit and not slow"` |
+| `test-unit` | 12,700 | 226 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,780 | 50 | `-m "smoke or contract"` |
+| `smoke-test` | 2,781 | 50 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -356,6 +357,7 @@ tests/
 | `test_api_client.py` | 45 | API client exception paths and error handling |
 | `test_config_validation.py` | 64 | Configuration validation logic |
 | `test_credentials.py` | 81 | Credential resolution and source selection |
+| `test_credential_form.py` | 8 | Form check of the credential values, and the access to the sample file |
 | `test_credential_lookup_pinned.py` | 32 | Pins which credential the lookup returns for the main source combinations |
 | `test_credentials_standard.py` | 317 | Client ID mask, notices, file modes, sign-in codes, `--show-config`, `--profile-test` |
 | `test_standard_cases.py` | 96 | Shared cases of the Adobe credentials standard v1, checked against `known-differences.json` |
@@ -430,7 +432,7 @@ tests/
 | `test_contract_cache_keys.py` | 35 | Every cache gives the same result as a run with no cache |
 | `test_contract_credentials.py` | 29 | Every command finds the same credential in every source |
 | `test_contract_secrets.py` | 11 | No output, log or temporary file holds the secret or the token |
-| `test_contract_signals.py` | 4 | --watch stops at every line, and signal handlers share no lock |
+| `test_contract_signals.py` | 5 | --watch stops at every line, and signal handlers share no lock |
 | `test_contract_batch.py` | 7 | Every data view of a batch has a result, and no process is left |
 | `test_contract_git.py` | 3 | Each Git command and API request of --git-commit fails in turn |
 | `test_contract_notion.py` | 2 | A Notion publish that stops half way is repaired by the next one |
@@ -531,7 +533,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,752** | **Collected via pytest --collect-only** |
+| **Total** | **13,761** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

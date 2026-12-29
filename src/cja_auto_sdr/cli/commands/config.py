@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.config_validation import ConfigValidator
 from cja_auto_sdr.core.constants import HIDDEN_VALUE_DISPLAY, MIN_PYTHON_VERSION
 from cja_auto_sdr.core.credential_notices import (
     mask_client_id,
@@ -93,7 +94,8 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
     print()
 
     try:
-        write_json_atomic_compatible(output_path, sample_config, indent=2, trailing_newline=False)
+        # The user copies this file and puts the secret into the copy, and `cp` keeps the mode.
+        write_json_atomic_compatible(output_path, sample_config, indent=2, trailing_newline=False, file_mode=0o600)
 
         print(f"✓ Sample configuration file created: {output_path}")
         print()
@@ -446,6 +448,8 @@ def validate_config_only(
             print(generator.ConsoleColors.error(f"  \u2717 {problem['message']}"))
         if complete and found.ok and not found.wrong_types:
             active_credentials = dict(found.credential)
+            for issue in ConfigValidator.form_issues(active_credentials):
+                print(generator.ConsoleColors.warning(f"  ! {issue}"))
         else:
             all_passed = False
     print()

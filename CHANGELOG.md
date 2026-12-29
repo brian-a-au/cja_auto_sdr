@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--sample-config` wrote a file that other users of the computer could read,** and `config.json` got the same access when you copied it. Only you can read the file now.
+- **`--show-config` and `--validate-config` said nothing about a value with a wrong form,** such as an organization ID without `@AdobeOrg`. Both now show a warning. The exit code and the JSON report are the same as before.
 - **A request to Adobe could wait for ever** when a connection stayed open without an answer. The tool now waits up to 30 seconds for a connection and up to 120 seconds for data.
 - **`--org-report --format notion` removed counts from existing rows** in the Notion database, such as the number of segments that an SDR run had written. It now leaves the columns that it does not measure as they are. The Data Quality column still changes to `unknown`.
 - **`--audit-naming`, `--flag-stale` and `--owner-summary` gave no result and no message** in the Excel, CSV, HTML, Markdown and Notion org reports. A warning now says that only the console and JSON reports show them.
