@@ -30,8 +30,13 @@ def product_modules() -> Iterator[Any]:
             yield importlib.import_module(info.name)
 
 
+_parts: list[tuple[Any, str, Any]] = []
+"""The containers inside product objects. A test can put another container in the place of one."""
+
+
 def _find() -> list[Any]:
     found: dict[int, Any] = {}
+    _parts.clear()
     for module in product_modules():
         for name, value in list(vars(module).items()):
             if name.startswith("__") or isinstance(value, type):
@@ -41,10 +46,14 @@ def _find() -> list[Any]:
                     found[id(value)] = value
             elif isinstance(value, threading.Event):
                 found[id(value)] = value
-            elif type(value).__module__.startswith("cja_auto_sdr.") and hasattr(value, "__dict__"):
-                for part in vars(value).values():
+            elif type(value).__module__.startswith("cja_auto_sdr.") and "__name__" not in getattr(
+                value, "__dict__", {}
+            ):
+                # An object with a __name__ is a LazyModule. Its __dict__ is that of the module, with the builtins.
+                for attribute, part in getattr(value, "__dict__", {}).items():
                     if isinstance(part, _Container):
                         found[id(part)] = part
+                        _parts.append((value, attribute, part))
     return list(found.values())
 
 
@@ -64,6 +73,9 @@ def take() -> list[Any]:
 
 def restore(saved: list[Any]) -> None:
     """Put the content of *saved* back into the same objects."""
+    for owner, attribute, part in _parts:
+        if vars(owner).get(attribute) is not part:
+            object.__setattr__(owner, attribute, part)
     for value, before in zip(_state, saved, strict=True):
         if isinstance(value, threading.Event):
             if value.is_set() != before:

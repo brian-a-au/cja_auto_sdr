@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import os
 import re
 import socket
@@ -266,10 +267,15 @@ def test_the_state_of_the_product_does_not_reach_the_next_test():
     """A cache at module level answered a test with the data of an earlier one."""
     before = product_state.take()
     assert before, "no module-level state was found, so product_state._find() is broken"
-    generator._data_view_cache.set(("left", "over", "", ""), [{"id": "dv_left"}])
+    generator._data_view_cache.set("left", [{"id": "dv_left"}])
     assert product_state.take() != before
+    generator._data_view_cache._cache = {}  # A test can also replace the container.
     product_state.restore(before)
     assert product_state.take() == before
+    assert generator._data_view_cache.get("left") is None
+    generator._data_view_cache.set("left", [])
+    assert product_state.take() != before, "the state of an earlier container is watched, and not the present one"
+    assert not [value for value in product_state._state if value is vars(builtins)]
 
 
 def test_two_runs_never_share_a_second():
