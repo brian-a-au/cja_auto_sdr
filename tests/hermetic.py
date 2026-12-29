@@ -221,7 +221,8 @@ class Snapshot:
                 signal.signal(number, handler)  # type: ignore[arg-type]
         deadline = time.monotonic() + patience
         for thread in threading.enumerate():
-            if id(thread) in self.threads or thread.daemon or thread is threading.current_thread():
+            waits_for_nobody = thread.daemon and "heartbeat" not in thread.name  # A heartbeat goes on for ever.
+            if id(thread) in self.threads or waits_for_nobody or thread is threading.current_thread():
                 continue
             thread.join(max(0.0, deadline - time.monotonic()))
             if thread.is_alive():

@@ -626,6 +626,7 @@ def test_the_cleanup_after_a_failed_write_leaves_the_lock_of_another_run_alone(n
                 with calls.installed(), suppress(OSError):
                     first.acquire()
                 if state["second"] is None:
+                    first.release()
                     break
                 if state["second"]:
                     taken += 1
@@ -740,6 +741,7 @@ def test_an_old_holder_does_not_touch_the_new_lock(old, new, action, tmp_path):
 
 def beat_once(held: LockManager) -> None:
     """Run one turn of the heartbeat loop in this thread, also for a backend that needs no heartbeat."""
+    held._stop_heartbeat()  # The thread of the lock itself would never see the stand-in below.
     waits = iter([False, True])
     stop = SimpleNamespace(wait=lambda _seconds: next(waits), is_set=lambda: False, set=lambda: None)
     with patch.object(held, "_heartbeat_stop", stop):

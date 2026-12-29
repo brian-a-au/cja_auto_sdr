@@ -182,6 +182,7 @@ class TestLockManagerAcquire:
             patch.object(LeaseFileLockBackend, "write_info"),
         ):
             result = mgr.acquire()
+        mgr._stop_heartbeat()
         assert result is True
         assert isinstance(mgr.backend, LeaseFileLockBackend)
 
@@ -740,6 +741,7 @@ class TestLockManagerDiagnostics:
             patch("cja_auto_sdr.core.locks.manager.emit_diagnostic") as mock_diag,
         ):
             assert mgr.acquire() is True
+        mgr._stop_heartbeat()
 
         fallback_calls = [call for call in mock_diag.call_args_list if call[0][1] == "lock_backend_fallback"]
         assert len(fallback_calls) == 1
