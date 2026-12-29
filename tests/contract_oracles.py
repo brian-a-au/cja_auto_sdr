@@ -249,13 +249,16 @@ def read_excel(path: Path) -> Document:
 
 
 def _cells_without_their_row_format(sheet: Any) -> Iterator[str]:
-    """A row has one color. A cell with a value and no format is a white hole in it, or the format came too late."""
-    for row in sheet.iter_rows():
-        filled = [cell for cell in row if cell.has_style and cell.fill.fill_type]
-        plain = [cell for cell in row if cell.value is not None and not cell.has_style]
-        if plain and (filled or sheet.row_dimensions[row[0].row].has_style):
-            yield f"{sheet.title}!{plain[0].coordinate} has no format, although its row has one"
+    """A table has colored rows or white ones below its header. A white cell or row in between has lost its format."""
+    colored = False
+    for row in reversed(list(sheet.iter_rows())):
+        values = [cell for cell in row if cell.value is not None]
+        plain = [cell for cell in values if not cell.has_style]
+        filled = len(plain) < len(values) and any(cell.fill.fill_type for cell in values)
+        if plain and (filled or colored) and row[0].row > 1:
+            yield f"{sheet.title}!{plain[0].coordinate} has no format, although its row or the next one has a color"
             return
+        colored = filled
 
 
 def _percent_columns(sheet: Any) -> Iterator[str]:
