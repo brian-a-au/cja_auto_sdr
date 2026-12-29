@@ -9,8 +9,8 @@ has an entry in an exception table, with the reason. An entry that no gap needs 
 from __future__ import annotations
 
 import inspect
-import os
 import logging
+import os
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
