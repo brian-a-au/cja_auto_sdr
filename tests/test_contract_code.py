@@ -19,13 +19,37 @@ def errors_printed_by_hand(module: Module) -> Iterator[tuple[int, str]]:
 
 
 def writes_without_the_lock(module: Module) -> Iterator[tuple[int, str]]:
-    """An attribute that is written under a lock in one place is written under it everywhere.
+    """An attribute that is read or written under a lock in one place is written under it everywhere.
 
     One write without it is enough for another thread to see a half-changed object. ``__init__`` is free, because no
-    other thread has the object yet. A method that runs with the lock held has a name that ends in ``_locked``.
+    other thread has the object yet. A private method that is only called with the lock held is free too.
     """
+
+    def locks_around(node: ast.AST) -> frozenset[str]:
+        withs = [outer for outer in module.ancestors(node) if isinstance(outer, ast.With)]
+        names = {name_of(item.context_expr) for outer in withs for item in outer.items}
+        return frozenset(name for name in names if re.fullmatch(r"self\.\w*lock", name))
+
+    def function_of(node: ast.AST) -> str:
+        return next((outer.name for outer in module.ancestors(node) if isinstance(outer, ast.FunctionDef)), "")
+
     for owner in module.nodes(ast.ClassDef):
-        writes: list[tuple[str, int, set[str]]] = []
+        calls = tuple(node for node in ast.walk(owner) if isinstance(node, ast.Call))
+
+        def locks_of_callers(
+            method: str, seen: frozenset[str] = frozenset(), calls: tuple[ast.Call, ...] = calls
+        ) -> frozenset[str]:
+            """The locks that each call of a private method holds, followed through private methods that call it."""
+            seen |= {method}
+            callers = {call: function_of(call) for call in calls if name_of(call.func) == f"self.{method}"}
+            callers = {call: name for call, name in callers.items() if name not in seen}
+            if not callers or not method.startswith("_"):
+                return frozenset()
+            return frozenset.intersection(
+                *(locks_around(call) | locks_of_callers(name, seen) for call, name in callers.items())
+            )
+
+        writes: list[tuple[str, int, frozenset[str]]] = []
         for node in ast.walk(owner):
             if isinstance(node, ast.Assign):
                 targets = [part for target in node.targets for part in getattr(target, "elts", [target])]
@@ -33,16 +57,16 @@ def writes_without_the_lock(module: Module) -> Iterator[tuple[int, str]]:
                 targets = [node.target]
             else:
                 continue
-            around = list(module.ancestors(node))
-            function = next((item for item in around if isinstance(item, ast.FunctionDef)), None)
-            if function is None or function.name == "__init__" or function.name.endswith("_locked"):
+            function = function_of(node)
+            if function in ("", "__init__"):
                 continue
-            names = {
-                name_of(item.context_expr) for outer in around if isinstance(outer, ast.With) for item in outer.items
-            }
-            held = {name for name in names if re.fullmatch(r"self\.\w*lock", name)}
+            held = locks_around(node) | locks_of_callers(function)
             writes += [(name, node.lineno, held) for name in map(name_of, targets) if re.fullmatch(r"self\.\w+", name)]
         locks = {name: held for name, _line, held in writes if held}
+        for block in (node for node in ast.walk(owner) if isinstance(node, ast.With)):
+            held = locks_around(block.body[0])
+            read = {name_of(node) for node in ast.walk(block) if isinstance(node, ast.Attribute)}
+            locks |= {name: locks.get(name, held) | held for name in read if held and re.fullmatch(r"self\.\w+", name)}
         for name, line, held in writes:
             if name in locks and not held & locks[name]:
                 yield line, f"{name} is written without {min(locks[name])}, which protects it elsewhere"
@@ -67,7 +91,8 @@ CHECKS = {
                 self.tries = 1
                 with self._state_lock:
                     self.backend = Lease()
-            def _reset_locked(self):
+                    self._reset()
+            def _reset(self):
                 self.backend = None
         """,
     ),

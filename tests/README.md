@@ -170,6 +170,19 @@ tests/
 ├── test_contract_parity.py          # All formats of a report show the same values, whole
 ├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
 ├── test_contract_metamorphic.py     # Hash seed, row order, caches, filters and reversed diffs
+├── test_contract_requests.py      # Fields and hidden components that the tool asks Adobe for, and repeated requests
+├── test_contract_facts.py         # Text and JSON errors, log file and console, and other pairs that must say the same
+├── test_contract_scripts.py       # The orchestrator script finds the reason of every failure of the real CLI
+├── test_contract_scripts_e2e.py   # The example shell scripts run with the real CLI and write what they say
+├── test_contract_texts.py         # Names in docstrings, hints, the newest changelog sections, images
+├── test_contract_snippets.py      # Snippets in the docs agree with the files that they repeat
+├── test_contract_naming.py        # The naming audit on generated names
+├── test_contract_code.py          # Attributes that a lock protects, and errors printed by hand
+├── test_contract_error_handlers.py # The check that a test runs every except clause
+├── uncovered_handlers.txt         # The except clauses that no unit test runs yet
+├── injected_errors.py             # Finds an injected error that nothing raises
+├── product_state.py               # Puts the module-level state of the product back after each test
+├── ticking_clock.py               # A clock that is one second later at each look
 ├── contract_run_oracles.py          # Rules about streams, exit codes and failures (used by test_contract_*.py)
 ├── test_contract_faults.py          # Every mode with API, file system and input file faults, and its streams
 ├── test_contract_faults_e2e.py      # Faults that need real processes: workers, pipes, signals

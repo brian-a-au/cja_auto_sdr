@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -209,12 +210,20 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
     suite.mkdir()
     (suite / "conftest.py").write_text("from tests.conftest import *  # noqa: F403\n", encoding="utf-8")
     (suite / "test_small.py").write_text(
-        "import os, signal, socket\n"
+        "import os, signal, socket\nfrom unittest.mock import Mock\nfrom cja_auto_sdr import generator\n"
         "def test_leaves_a_variable():\n    os.environ['LEFT'] = '1'\n    assert True\n"
         "def test_leaves_a_handler():\n    signal.signal(signal.SIGTERM, lambda *_: None)\n    assert True\n"
         "def test_swallows_the_refusal():\n"
         "    try:\n        socket.create_connection(('192.0.2.1', 80))\n    except Exception:\n        pass\n"
         "    assert True\n"
+        "def test_injects_an_error_in_vain():\n    Mock(side_effect=OSError('never raised'))\n    assert True\n"
+        "def test_two_looks_at_the_clock():\n"
+        "    assert (generator.datetime.now() - generator.datetime.now()).total_seconds() <= -1\n"
+        + "".join(
+            f"def test_cache_{number}():\n    assert generator._data_view_cache.get('key') is None\n"
+            "    generator._data_view_cache.set('key', [{'id': 'dv_old'}])\n"
+            for number in range(2)
+        )
         + "".join(f"def test_{number}():\n    assert 'LEFT' not in os.environ\n" for number in range(8)),
         encoding="utf-8",
     )
@@ -232,11 +241,12 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
 
     code, output = run("--order-seed", "7")
     assert code == 1, output
-    assert "11 passed" in output
-    assert "2 errors" in output
+    assert "15 passed" in output
+    assert "3 errors" in output
     assert "a SIGINT or SIGTERM handler was replaced" in output
+    assert "OSError('never raised')" in output
     assert "tried to look up the host '192.0.2.1'" in output
-    in_file = [f"test_{name}" for name in ("leaves_a_variable", "leaves_a_handler", "swallows_the_refusal", *range(8))]
+    in_file = re.findall(r"^def (test_\w+)", (suite / "test_small.py").read_text(encoding="utf-8"), re.MULTILINE)
     assert order(output) != in_file
     assert sorted(order(output)) == sorted(in_file)
     assert order(run("--order-seed", "7")[1]) == order(output)
@@ -244,7 +254,7 @@ def test_a_leftover_fails_the_run_and_the_order_can_be_repeated(tmp_path):
     # The workers of pytest-xdist stop with an error when their orders differ.
     code, output = run("--order-seed", "random", "-n", "2")
     assert code == 1, output
-    assert "11 passed" in output
+    assert "15 passed" in output
 
 
 # ---------------------------------------------------------------------------

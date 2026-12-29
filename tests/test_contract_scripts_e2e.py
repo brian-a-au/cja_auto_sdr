@@ -67,7 +67,11 @@ def test_an_example_script_writes_what_it_says(script, tmp_path):
         own_lines = [line for line in done.stdout.splitlines() if re.match(r"\[\d{4}-\d\d-\d\d ", line)]
         named = {name for line in own_lines for name in re.findall(r"[\w.-]+\.(?:json|xlsx|md|csv|html)\b", line)}
         missing = named - _files(workspace.root)
+        for folder in re.findall(r"(?:written|saved|exported) to:? (/\S+)$", "\n".join(own_lines), re.MULTILINE):
+            # A folder is a claim too: something is in it that no other line of the output names.
+            if os.path.isdir(folder) and not {path.name for path in Path(folder).rglob("*.*")} - named:
+                missing.add(folder)
         assert not missing, (
-            f"The script names files that it did not write: {sorted(missing)}. With --agent-mode or --output - the "
+            f"The script names files or folders that it did not write to: {sorted(missing)}. With --agent-mode or --output - the "
             f"document goes to stdout, so the script must save it.\n{said}"
         )

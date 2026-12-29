@@ -5189,7 +5189,8 @@ class DataViewCache:
 
     def set_ttl(self, seconds: int) -> None:
         """Set the cache TTL in seconds."""
-        self._ttl_seconds = seconds
+        with self._lock:
+            self._ttl_seconds = seconds
 
 
 # Global cache instance

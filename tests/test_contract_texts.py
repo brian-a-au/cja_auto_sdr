@@ -101,6 +101,15 @@ def _members() -> dict[str, set[str]]:
     return found
 
 
+@cache
+def _used_names(path: Path) -> frozenset[str]:
+    """Every name in the code of a file, without its texts and comments."""
+    nodes = list(ast.walk(_tree(path)))
+    names = {node.id for node in nodes if isinstance(node, ast.Name)}
+    names |= {node.attr for node in nodes if isinstance(node, ast.Attribute)}
+    return frozenset(names | {node.name.rpartition(".")[2] for node in nodes if isinstance(node, ast.alias)})
+
+
 def test_the_names_in_docstrings_and_comments_exist():
     """``Class.method`` and ``module.py`` in a docstring or a comment must exist."""
     members = _members()
@@ -119,7 +128,7 @@ def test_the_names_in_docstrings_and_comments_exist():
                 known = members.get(owner)
                 if member == "py":
                     continue
-                if known is None and re.search(rf"\b{owner}\b", text):
+                if known is None and owner in _used_names(path):
                     continue  # Imported from another package, e.g. Path.exists.
                 if known is None or not known & {member, "*"}:
                     wrong.append(f"{place}: there is no {owner}.{member}")

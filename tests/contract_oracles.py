@@ -228,10 +228,11 @@ def read_excel(path: Path) -> Document:
 
 
 def _cells_without_their_row_format(sheet: Any) -> Iterator[str]:
-    """A row format colors only the empty cells of the row, unless each cell with a value has a format too."""
-    for number, row in sheet.row_dimensions.items():
-        plain = [cell for cell in sheet[number] if cell.value is not None and not cell.has_style]
-        if row.has_style and plain:
+    """A row has one color. A cell with a value and no format is a white hole in it, or the format came too late."""
+    for row in sheet.iter_rows():
+        filled = [cell for cell in row if cell.has_style and cell.fill.fill_type]
+        plain = [cell for cell in row if cell.value is not None and not cell.has_style]
+        if plain and (filled or sheet.row_dimensions[row[0].row].has_style):
             yield f"{sheet.title}!{plain[0].coordinate} has no format, although its row has one"
             return
 
