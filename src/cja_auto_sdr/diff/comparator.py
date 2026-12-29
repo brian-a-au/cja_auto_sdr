@@ -487,6 +487,10 @@ class DataViewComparator:
                     definitions.append(dumps_json(definition, sort_keys=True, separators=(",", ":")))
                 if definitions[0] != definitions[1]:
                     changed["definition_json"] = (source_definition, target_definition)
+                elif not self._masks_references:
+                    # The summary is made from the definition. When only the summary differs, two versions
+                    # of this tool wrote the snapshots, and nobody changed the metric.
+                    changed.pop("formula_summary", None)
 
         return changed
 

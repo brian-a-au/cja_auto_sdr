@@ -130,14 +130,14 @@ class TestPrepareSdrExecutionContext:
         assert context["circuit_breaker_enabled"] is False
         assert context["shared_cache_active"] is False
 
-    def test_shared_cache_active_for_batch_with_validation_and_cache_enabled(self):
+    def test_shared_cache_is_never_active(self):
         args = _make_args(batch=True, shared_cache=True, enable_cache=True, skip_validation=False)
         generator = _make_generator()
 
         with patch("cja_auto_sdr.cli.execution._generator_module", return_value=generator):
             context = prepare_sdr_execution_context(args, data_views=["dv_123", "dv_456"], run_state={})
 
-        assert context["shared_cache_active"] is True
+        assert context["shared_cache_active"] is False
 
     def test_shared_cache_inactive_for_single_view_even_when_flag_enabled(self):
         args = _make_args(shared_cache=True)
@@ -859,7 +859,7 @@ class TestExecuteSdrProcessingModesExecutionSettings:
             "batch_workers_effective": 3,
             "api_auto_tune_requested": True,
             "circuit_breaker_enabled": True,
-            "shared_cache_active": True,
+            "shared_cache_active": False,
         }
 
 

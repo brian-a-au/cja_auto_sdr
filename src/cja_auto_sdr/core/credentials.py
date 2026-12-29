@@ -180,7 +180,7 @@ class JsonFileCredentialLoader(CredentialLoader):
             return None
 
         warn_if_readable_by_others(self.file_path)
-        with open(self.file_path, encoding="utf-8") as f:
+        with open(self.file_path, encoding="utf-8-sig") as f:
             config = load_json(f)
 
         if isinstance(config, dict):
@@ -204,7 +204,7 @@ class DotenvCredentialLoader(CredentialLoader):
             return None
 
         credentials = {}
-        with open(self.file_path, encoding="utf-8") as f:
+        with open(self.file_path, encoding="utf-8-sig") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#"):
@@ -262,7 +262,7 @@ def credential_file_problem(path: str | Path) -> str | None:
     The standard reports such a file with the code ``file_unreadable``.
     """
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             payload = load_json(f)
     except FileNotFoundError:
         return "does not exist"
@@ -286,7 +286,7 @@ def file_unreadable_message(path: str | Path, problem: str) -> str:
 def read_config_credentials_quietly(config_path: Path) -> dict[str, str]:
     """Read the credential fields of a config file, with no log line and no warning."""
     try:
-        with open(config_path, encoding="utf-8") as f:
+        with open(config_path, encoding="utf-8-sig") as f:
             payload = load_json(f)
     # cja-rule: allow CJA033 the caller asks for a quiet read, and another reader reports the file
     except (OSError, ValueError):
@@ -536,7 +536,7 @@ class _LookupRun:
     def _read_json_file(self, path: Path) -> dict[str, str]:
         """Read the credential fields of a JSON file that ``credential_file_problem`` found usable."""
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:
                 payload = load_json(f)
         except (OSError, ValueError) as e:
             self.logger.debug("Cannot read %s: %s", path, e)

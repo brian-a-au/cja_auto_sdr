@@ -1376,8 +1376,16 @@ class TestBuildFormulaExpression:
     def test_non_dict_returns_empty(self):
         """Non-dict input returns empty string."""
         assert self.builder._build_formula_expression("not a dict") == ""
-        assert self.builder._build_formula_expression(42) == ""
+        assert self.builder._build_formula_expression(True) == ""
         assert self.builder._build_formula_expression(None) == ""
+
+    @pytest.mark.parametrize(("value", "text"), [(100, "100"), (0, "0"), (1.5, "1.5"), (-1, "-1")])
+    def test_a_plain_number_is_shown(self, value, text):
+        """The API stores the 100 of ``x * 100`` as a number and not as a node."""
+        assert self.builder._build_formula_expression(value) == text
+        assert self.builder._get_reference_name(value) == text
+        node = {"func": "multiply", "col1": {"func": "metric", "name": "metrics/orders"}, "col2": value}
+        assert text in self.builder._build_formula_expression(node)
 
     def test_max_depth_zero_returns_empty(self):
         """Depth exhaustion returns empty string."""
@@ -1696,6 +1704,11 @@ class TestGenerateFormulaSummary:
         parsed = self._make_parsed(formula)
         result = self.builder._generate_formula_summary(formula, parsed)
         assert "median" in result.lower() or "revenue" in result.lower()
+
+    def test_percentile_summary_with_the_key_of_the_api(self):
+        """The API names the number "n"."""
+        node = {"func": "percentile", "col": {"func": "metric", "name": "metrics/latency"}, "n": 95}
+        assert "95" in self.builder._generate_formula_summary(node, self._make_parsed(node))
 
     def test_percentile_summary_with_val(self):
         """Percentile function with percentile value."""
@@ -2228,7 +2241,7 @@ class TestGetReferenceName:
     def test_non_dict_input(self):
         """Non-dict input returns empty string."""
         assert self.builder._get_reference_name("not a dict") == ""
-        assert self.builder._get_reference_name(42) == ""
+        assert self.builder._get_reference_name(True) == ""
         assert self.builder._get_reference_name(None) == ""
 
     def test_unknown_func(self):

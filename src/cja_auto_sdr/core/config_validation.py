@@ -268,7 +268,7 @@ def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
 
         # Validate JSON structure
         try:
-            with open(config_path, encoding="utf-8") as f:
+            with open(config_path, encoding="utf-8-sig") as f:
                 config_data = load_json(f)
         except ValueError as e:  # Bad JSON, a file that is not UTF-8, or a number with too many digits.
             error_msg = ErrorMessageHelper.get_config_error_message(

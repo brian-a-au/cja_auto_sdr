@@ -209,7 +209,7 @@ def load_profile_config_json(profile_path: Path) -> dict[str, str] | None:
 
     warn_if_readable_by_others(config_file)
     try:
-        with open(config_file, encoding="utf-8") as f:
+        with open(config_file, encoding="utf-8-sig") as f:
             config = load_json(f)
         if isinstance(config, dict):
             note_file_keys(config, config_file, logging.getLogger(__name__))
@@ -484,7 +484,7 @@ def _read_profile_org_id(profile_path: Path) -> str | None:
     if not os.path.exists(config_file):
         return None
     try:
-        with open(config_file, encoding="utf-8") as f:
+        with open(config_file, encoding="utf-8-sig") as f:
             data = load_json(f)
     except (OSError, ValueError):
         # json.JSONDecodeError is a ValueError. A config.json that cannot be read gives no org_id.
@@ -1007,11 +1007,12 @@ def _answer_holds_a_token(response: requests.Response) -> bool:
 class _RequestsWithRecordedPost:
     """The ``requests`` module as cjapy's connector sees it, with a ``post`` that records the answer."""
 
-    def __init__(self, post: object) -> None:
+    def __init__(self, post: object, original: object) -> None:
         self.post = post
+        self._original = original
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
-        return getattr(requests, name)
+        return getattr(self._original, name)
 
 
 @contextmanager
@@ -1042,7 +1043,7 @@ def _record_sign_in_again_status(answer: _ProductAnswer) -> Iterator[None]:
             answer.token_received = _answer_holds_a_token(response) if answer.status == 200 else None
         return response
 
-    cjapy_connector.requests = _RequestsWithRecordedPost(_post)
+    cjapy_connector.requests = _RequestsWithRecordedPost(_post, original)
     try:
         yield
     finally:
@@ -1263,7 +1264,7 @@ def test_profile(profile_name: str, output_format: str = "table") -> bool:  # no
             cja = generator.cjapy.CJA()
         signing_in_again = False
         answer = _watch_product_answers(cja)
-        dataviews = list_data_views(cja, logger)
+        dataviews = list_data_views(cja)
         normalized_dataviews = (
             []
             if dataviews is None

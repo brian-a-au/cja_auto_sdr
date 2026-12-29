@@ -313,7 +313,6 @@ Dry run complete. Remove --dry-run to generate the SDR.
 
 Name resolution requires an additional API call to fetch all data views. This adds minimal overhead:
 - ~1-2 seconds for the initial lookup
-- Results can be cached with `--enable-cache` for repeated runs
 
 ## Backward Compatibility
 

@@ -295,7 +295,7 @@ readme-check = [
 requires-dist = [
     { name = "argcomplete", marker = "extra == 'completion'", specifier = ">=3.0.0" },
     { name = "argcomplete", marker = "extra == 'full'", specifier = ">=3.0.0" },
-    { name = "cjapy", specifier = ">=0.3.2" },
+    { name = "cjapy", specifier = ">=0.3.2.post1" },
     { name = "idna", specifier = ">=3.15" },
     { name = "notion-client", marker = "extra == 'full'", specifier = ">=3.0.0" },
     { name = "notion-client", marker = "extra == 'notion'", specifier = ">=3.0.0" },

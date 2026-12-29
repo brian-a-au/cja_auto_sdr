@@ -207,7 +207,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 
 # Install core dependencies
-pip install cjapy>=0.3.2 pandas>=2.3.3 xlsxwriter>=3.2.9 tqdm>=4.66.0 numpy>=2.2.0 python-dotenv>=1.2.0 requests>=2.31.0
+pip install cjapy>=0.3.2.post1 pandas>=2.3.3 xlsxwriter>=3.2.9 tqdm>=4.66.0 numpy>=2.2.0 python-dotenv>=1.2.0 requests>=2.31.0
 
 # Optional: Install scipy for clustering support (--cluster flag)
 pip install scipy>=1.14.0
@@ -381,7 +381,7 @@ name = "cja-auto-sdr"
 dynamic = ["version"]  # Version read from src/cja_auto_sdr/core/version.py
 requires-python = ">=3.11"
 dependencies = [
-    "cjapy>=0.3.2",
+    "cjapy>=0.3.2.post1",
     "numpy>=2.2.0,!=2.4.0",
     "pandas>=2.3.3,<4",
     "xlsxwriter>=3.2.9",

@@ -211,6 +211,27 @@ def test_build_catalog_row_properties_shape() -> None:
     assert props_no_page["SDR Page"]["rich_text"][0]["text"]["content"] == ""
 
 
+def test_an_update_of_a_catalog_row_keeps_what_the_report_does_not_measure() -> None:
+    """An empty value in an update deletes the count that an SDR run wrote before."""
+    from cja_auto_sdr.output.notion_database import build_catalog_row_properties
+
+    values = {"data_view_name": "DV", "data_view_id": "dv_1", "metrics_count": 8, "dimensions_count": 4}
+    created = build_catalog_row_properties(**values, tool_version="1")
+    updated = build_catalog_row_properties(**values, tool_version="1", for_update=True)
+
+    assert set(created) - set(updated) == {
+        "Currency",
+        "Timezone",
+        "Segments Count",
+        "Calculated Metrics Count",
+        "Derived Fields Count",
+        "SDR Page",
+    }
+    assert {name: created[name] for name in updated if name != "Last Updated"} == {
+        name: value for name, value in updated.items() if name != "Last Updated"
+    }
+
+
 # ---------------------------------------------------------------------------
 # upsert_database_row — data_source_id parent
 # ---------------------------------------------------------------------------

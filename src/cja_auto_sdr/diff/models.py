@@ -403,8 +403,10 @@ class DataViewSnapshot:
                 "metrics_count": len(self.metrics) if self.metrics else 0,
                 "dimensions_count": len(self.dimensions) if self.dimensions else 0,
             }
-        # Auto-upgrade version when inventory fields are explicitly included,
-        # even when those arrays are empty.
+        self.set_version_for_inventories()
+
+    def set_version_for_inventories(self) -> None:
+        """Set version 2.0 when the snapshot has an inventory, also an empty one. Call it after you add one."""
         if self.calculated_metrics_inventory is not None or self.segments_inventory is not None:
             self.snapshot_version = "2.0"
 

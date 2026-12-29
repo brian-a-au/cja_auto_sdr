@@ -789,9 +789,9 @@ class TestGitPushFailureReporting:
         assert "Git commit failed: Could not save the snapshot" in capsys.readouterr().out
         commit.assert_not_called()
 
-    def test_git_push_failure_prints_warning(self, capsys):
+    def test_git_push_failure_is_an_error(self, capsys):
         handled, out = self._run("abc12345 (push failed: no remote)", capsys)
-        assert handled is True
+        assert handled is False
         assert "Push failed: no remote" in out
         assert "Pushed to remote" not in out
         assert "Committed: abc12345" in out

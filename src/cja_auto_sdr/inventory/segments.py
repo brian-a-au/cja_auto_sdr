@@ -28,6 +28,7 @@ from cja_auto_sdr.api.resilience import make_api_call_with_retry
 from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
+    HIGH_COMPLEXITY_SCORE,
     SEGMENT_CHILD_KEYS,
     SEGMENT_OPERAND_KEYS,
     BatchProcessingStats,
@@ -320,7 +321,7 @@ class SegmentsInventory:
             "complexity": {
                 "average": round(self.avg_complexity, 1),
                 "max": round(self.max_complexity, 1),
-                "high_complexity_count": sum(1 for s in self.segments if s.complexity_score >= 75),
+                "high_complexity_count": sum(1 for s in self.segments if s.complexity_score >= HIGH_COMPLEXITY_SCORE),
                 "elevated_complexity_count": sum(1 for s in self.segments if 50 <= s.complexity_score < 75),
             },
             "container_types": dict(sorted(container_counts.items(), key=lambda x: -x[1])) if container_counts else {},

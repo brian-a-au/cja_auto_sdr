@@ -90,6 +90,13 @@ def publish_org_report_catalog_to_notion(
 
         try:
             page_id = lookup_page_id(registry_path, dv_id)
+            existing_row_id = lookup_database_row_id(registry_path, dv_id, data_source_id=ds_id)
+            if existing_row_id is None:
+                existing_row_id = find_existing_row_id(
+                    client,
+                    data_source_id=ds_id,
+                    data_view_id=dv_id,
+                )
             props = build_catalog_row_properties(
                 data_view_name=summary.data_view_name,
                 data_view_id=dv_id,
@@ -98,14 +105,8 @@ def publish_org_report_catalog_to_notion(
                 page_id=page_id,
                 tool_version=__version__,
                 captured_at=org_report.timestamp,
+                for_update=existing_row_id is not None,
             )
-            existing_row_id = lookup_database_row_id(registry_path, dv_id, data_source_id=ds_id)
-            if existing_row_id is None:
-                existing_row_id = find_existing_row_id(
-                    client,
-                    data_source_id=ds_id,
-                    data_view_id=dv_id,
-                )
             row_id = upsert_database_row(
                 client,
                 data_source_id=ds_id,

@@ -278,6 +278,8 @@ class SnapshotManager:
             except Exception as exc:
                 raise _annotate_snapshot_failure(exc, stage="segments_inventory") from exc
 
+        snapshot.set_version_for_inventories()
+
         self.logger.info(f"Snapshot created: {len(metrics_list)} metrics, {len(dimensions_list)} dimensions")
         return snapshot
 

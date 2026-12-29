@@ -265,10 +265,10 @@ Examples:
   cja_auto_sdr dv_12345 --output-dir ./reports
 
   # Continue on errors
-  cja_auto_sdr --batch dv_* --continue-on-error
+  cja_auto_sdr --batch dv_12345 dv_67890 --continue-on-error
 
   # With custom log level
-  cja_auto_sdr --batch dv_* --log-level WARNING
+  cja_auto_sdr --batch dv_12345 dv_67890 --log-level WARNING
 
   # JSON structured logging (for Splunk, ELK, CloudWatch)
   cja_auto_sdr dv_12345 --log-format json
@@ -507,27 +507,27 @@ Requirements:
     parser.add_argument(
         "--enable-cache",
         action="store_true",
-        help="Enable validation result caching (50-90%% faster on repeated validations)",
+        help="Has no effect, and will be removed in version 4.0. Each run validates each data view once",
     )
 
     parser.add_argument(
         "--clear-cache",
         action="store_true",
-        help="Clear validation cache before processing (use with --enable-cache for fresh validation)",
+        help="Has no effect, and will be removed in version 4.0",
     )
 
     parser.add_argument(
         "--cache-size",
         type=_int_checked_by("generator._main_impl()"),
         default=DEFAULT_CACHE_SIZE,
-        help=f"Maximum number of cached validation results (default: {DEFAULT_CACHE_SIZE})",
+        help=f"Has no effect, and will be removed in version 4.0 (default: {DEFAULT_CACHE_SIZE})",
     )
 
     parser.add_argument(
         "--cache-ttl",
         type=_int_checked_by("generator._main_impl()"),
         default=DEFAULT_CACHE_TTL,
-        help=f"Cache time-to-live in seconds (default: {DEFAULT_CACHE_TTL} = 1 hour)",
+        help=f"Has no effect, and will be removed in version 4.0 (default: {DEFAULT_CACHE_TTL})",
     )
 
     parser.add_argument(
@@ -611,8 +611,7 @@ Requirements:
     reliability_group.add_argument(
         "--shared-cache",
         action="store_true",
-        help="Share validation cache across batch workers (requires --batch and --enable-cache). "
-        "Enables cache reuse across data views for common validation patterns",
+        help="Has no effect, and will be removed in version 4.0",
     )
 
     parser.add_argument(

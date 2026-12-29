@@ -31,6 +31,7 @@ from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
     FORMULA_CHILD_KEYS,
+    HIGH_COMPLEXITY_SCORE,
     BatchProcessingStats,
     child_nodes,
     coerce_display_text,
@@ -94,6 +95,11 @@ COMPLEXITY_MAX_VALUES = {
 
 
 # ==================== DATA CLASSES ====================
+
+
+def _is_plain_number(node: object) -> bool:
+    """Return True for a number that stands in a formula without a node of its own, e.g. the 100 in ``x * 100``."""
+    return isinstance(node, (int, float)) and not isinstance(node, bool)
 
 
 def _is_single_group(expr: str) -> bool:
@@ -350,7 +356,7 @@ class CalculatedMetricsInventory:
             "complexity": {
                 "average": round(self.avg_complexity, 1),
                 "max": round(self.max_complexity, 1),
-                "high_complexity_count": sum(1 for m in self.metrics if m.complexity_score >= 75),
+                "high_complexity_count": sum(1 for m in self.metrics if m.complexity_score >= HIGH_COMPLEXITY_SCORE),
                 "elevated_complexity_count": sum(1 for m in self.metrics if 50 <= m.complexity_score < 75),
             },
             "function_usage": dict(sorted(function_counts.items(), key=lambda x: -x[1])),
@@ -894,7 +900,7 @@ class CalculatedMetricsInventoryBuilder:
             op_name = func.replace("-", " ").title()
             if inner:
                 if func == "percentile":
-                    pct = actual_formula.get("percentile", actual_formula.get("val", ""))
+                    pct = actual_formula.get("n", actual_formula.get("percentile", actual_formula.get("val", "")))
                     if pct:
                         return f"P{pct}({inner})"
                 return f"{op_name}({inner})"
@@ -945,6 +951,8 @@ class CalculatedMetricsInventoryBuilder:
 
     def _build_formula_expression(self, node: object, max_depth: int = 4) -> str:
         """Build a formula expression string like 'A / B' or 'SUM(A, B)'."""
+        if _is_plain_number(node):
+            return str(node)
         if not isinstance(node, dict) or max_depth <= 0:
             return ""
 
@@ -1176,7 +1184,9 @@ class CalculatedMetricsInventoryBuilder:
         return normalized_id
 
     def _get_reference_name(self, node: object) -> str:
-        """Extract a human-readable name from a formula node. Gives "" when *node* is not a dict."""
+        """Extract a human-readable name from a formula node. Gives "" for a node that has none."""
+        if _is_plain_number(node):
+            return str(node)
         if not isinstance(node, dict):
             return ""
 

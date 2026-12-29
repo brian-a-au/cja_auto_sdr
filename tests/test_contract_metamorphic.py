@@ -506,6 +506,7 @@ UNSEEN_KEYS = {
     r".*_inventory\.(owner_id|created|modified|data_view_id|site_title)": "Who and when. The owner name is compared.",
     r".*_inventory\.(shares|shared_to_count)": "Who can see the item does not change what it computes.",
     r".*_inventory\.\w+_(internal|count)": "These follow from the definition, which is compared.",
+    r"calculated_metrics_inventory\.formula_summary": "It follows from the definition, which is compared.",
     r"calculated_metrics_inventory\.dimension_references": "These follow from the definition, which is compared.",
     r"calculated_metrics_inventory\.(polarity|metric_type|precision)": "Not compared yet. This is an open question.",
     r"segments_inventory\.container_type": "It follows from the definition, which is compared.",
@@ -606,3 +607,40 @@ def test_the_inventories_have_the_same_order_in_every_format(flags, tmp_path):
         text = "\n".join(read_document(path).text for key, path in result.written.items() if not is_log(key))
         orders[output_format] = tuple(sorted(flags, key=lambda flag: text.index(names[flag])))
     assert set(orders.values()) == {flags}, f"The sections of the inventories have another order: {orders}"
+
+
+def test_a_newer_summary_of_the_same_definition_is_not_a_change(tmp_path):
+    """The tool writes better summaries from time to time. An old snapshot must not show each metric as changed."""
+    stored = json.loads(Workspace.create(tmp_path).make_snapshot().read_text(encoding="utf-8"))
+    target = copy.deepcopy(stored)
+    for item in target["calculated_metrics_inventory"]:
+        item["formula_summary"] = "another text"
+
+    result = _compare(stored, target)
+
+    assert all(diff.change_type is ChangeType.UNCHANGED for diff in result.calc_metrics_diffs)
+
+
+def test_a_snapshot_names_the_version_with_inventories(tmp_path):
+    workspace = Workspace.create(tmp_path)
+    versions = {}
+    for name, options in (("plain", ()), ("with", ("--include-segments",))):
+        run = run_cli([DV_ID, "--snapshot", f"{name}.json", *options], workspace)
+        assert run.exit_code == 0, run.describe()
+        stored = json.loads((workspace.root / f"{name}.json").read_text(encoding="utf-8"))
+        versions[name] = stored["snapshot_version"]
+
+    assert versions == {"plain": "1.0", "with": "2.0"}
+
+
+@pytest.mark.parametrize(
+    ("output_format", "warns"),
+    [("markdown", True), ("reports", True), ("data", False), ("json", False), ("console", False)],
+)
+def test_an_org_report_names_the_sections_that_its_format_leaves_out(tmp_path, output_format, warns):
+    run = run_cli(
+        ["--org-report", "--audit-naming", "--format", output_format, "--output-dir", "out"], Workspace.create(tmp_path)
+    )
+
+    assert run.exit_code == 0, run.describe()
+    assert ("--audit-naming are not in the" in run.stderr) is warns, run.describe()

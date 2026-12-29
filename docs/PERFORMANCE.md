@@ -19,7 +19,6 @@ The generator includes multiple optimization features:
 | Snapshot comparison | No API calls (instant for large datasets) |
 | API auto-tuning | No speed gain; logs a suggested number of API workers and sets limits for each data view |
 | Circuit breaker | No speed gain; counts failed API requests of one data view |
-| Shared validation cache | Cross-process cache sharing for batch operations |
 | Startup fast-path | ~9x faster `--version` / `--exit-codes` (v3.3.1+) |
 
 ## Startup Performance
@@ -116,73 +115,7 @@ check_all_quality_issues_optimized(metrics, 'Metrics', ...)
 
 ## Validation Caching
 
-### Overview
-
-Validation caching stores results in memory, eliminating redundant validation when processing identical data.
-
-### Enabling Cache
-
-```bash
-# Basic (defaults: 1000 entries, 1 hour TTL)
-cja_auto_sdr dv_12345 --enable-cache
-
-# Custom cache size
-cja_auto_sdr dv_12345 --enable-cache --cache-size 5000
-
-# Custom TTL (2 hours)
-cja_auto_sdr dv_12345 --enable-cache --cache-ttl 7200
-
-# Clear cache before processing
-cja_auto_sdr dv_12345 --enable-cache --clear-cache
-```
-
-### Cache Performance
-
-| Validation Type | Without Cache | With Cache (Hit) | Improvement |
-|-----------------|---------------|------------------|-------------|
-| Small (50) | 0.5s | 0.05s | 90% faster |
-| Medium (150) | 1.0s | 0.10s | 90% faster |
-| Large (225) | 1.2s | 0.12s | 90% faster |
-| Enterprise (500+) | 2.8s | 0.28s | 90% faster |
-
-### When to Use Caching
-
-**Ideal scenarios:**
-- Development iterations with same data
-- Batch processing similar data views
-- CI/CD pipelines on unchanged data
-- Regression testing
-
-**Less effective for:**
-- First-time processing of unique data
-- Constantly changing datasets
-- Single-run operations
-
-### Cache Statistics
-
-When enabled, statistics appear in output:
-
-```
-============================================================
-VALIDATION CACHE STATISTICS
-============================================================
-Cache Hits:        9
-Cache Misses:      3
-Hit Rate:          75.0%
-Cache Size:        3/1000
-Evictions:         0
-Estimated Time Saved: 0.44s
-============================================================
-```
-
-### Interpreting Hit Rates
-
-| Hit Rate | Effectiveness | Recommendation |
-|----------|---------------|----------------|
-| 80-100% | Excellent | Continue using cache |
-| 50-80% | Good | Significant benefit |
-| 20-50% | Moderate | Consider if worth it |
-| 0-20% | Poor | Disable cache |
+The options `--enable-cache`, `--clear-cache`, `--cache-size`, `--cache-ttl` and `--shared-cache` have no effect. The cache started empty in each run, and a run validates each data view once, so it saved no time. The tool prints a warning when you use one of them. They will be removed in version 4.0.
 
 ## Quick Performance Options
 
@@ -303,25 +236,6 @@ OPEN → [30s timeout] → HALF_OPEN (test recovery)
 HALF_OPEN → [2 successes] → CLOSED
 HALF_OPEN → [1 failure] → OPEN
 ```
-
-### Shared Validation Cache
-
-Share validation cache across batch workers for memory efficiency:
-
-```bash
-# Enable shared cache in batch mode
-cja_auto_sdr --batch dv_1 dv_2 dv_3 --shared-cache --enable-cache
-```
-
-**Benefits:**
-- Single cache instance shared across all worker processes
-- Reduced memory footprint for large batches
-- Higher cache hit rates when processing similar data views
-
-**When to use:**
-- Batch processing with many similar data views
-- Memory-constrained environments
-- When validation results are likely to be reusable
 
 ## Diff Comparison Performance
 

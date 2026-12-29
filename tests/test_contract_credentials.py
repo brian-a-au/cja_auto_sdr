@@ -84,7 +84,7 @@ def _json_shapes() -> list[Shape]:
         Shape("scopes as a list", _json(CREDENTIALS | {"scopes": CREDENTIALS["scopes"].split(",")})),
         Shape("an unknown key", _json(CREDENTIALS | {"tech_acct": "x"})),
         Shape("Windows line ends", plain.replace(b"\n", b"\r\n")),
-        Shape("byte order mark", b"\xef\xbb\xbf" + plain, good=False),
+        Shape("byte order mark", b"\xef\xbb\xbf" + plain),
         Shape("not UTF-8", plain.replace(b"{", b'{"note": "\xff",', 1), good=False),
         Shape("not JSON", plain[:-3], good=False),
         Shape("a list", _json([CREDENTIALS]), good=False),
@@ -407,7 +407,6 @@ def test_a_damaged_dotenv_stops_no_command_with_a_traceback(content, tmp_path):
 
 
 IMPORT_DIFFERS = {
-    ("source.json", "byte order mark"): (True, "the import writes a new file, so it can accept the mark"),
     ("source.env", "other variables"): (False, "a line with no equals sign stops the import and names the line"),
 }
 """(file, shape) -> (does the import accept it, why that is not the answer of the lookup)."""

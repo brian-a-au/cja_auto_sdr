@@ -892,9 +892,6 @@ logs/
 ```bash
 # Quick documentation (skip validation)
 cja_auto_sdr dv_12345 --skip-validation
-
-# Cache for repeated runs
-cja_auto_sdr dv_12345 --enable-cache
 ```
 
 ### CI/CD Integration

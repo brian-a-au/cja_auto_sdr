@@ -218,7 +218,6 @@ class ErrorMessageHelper:
                     "Reduce the number of parallel workers (--workers 2)",
                     "Use --max-retries with longer delays (--retry-max-delay 60)",
                     "Process data views in smaller batches",
-                    "Enable caching to reduce API calls (--enable-cache)",
                 ],
             },
             500: {

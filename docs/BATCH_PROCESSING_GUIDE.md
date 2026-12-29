@@ -47,11 +47,6 @@ cja_auto_sdr --batch dv_12345 dv_67890 dv_abcde dv_11111 --workers 8
 | `--config-file PATH` | Path to CJA configuration file (ignored if `--profile` used) | config.json |
 | `--continue-on-error` | Continue processing if one data view fails. The run still exits 1 when any data view failed | Stop on first error |
 | `--log-level LEVEL` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) | INFO |
-| `--enable-cache` | Enable validation result caching | Disabled |
-| `--clear-cache` | Clear cache before processing (use with --enable-cache) | - |
-| `--cache-size N` | Maximum cached entries (>= 1) | 1000 |
-| `--cache-ttl N` | Cache time-to-live in seconds (>= 1) | 3600 |
-| `--shared-cache` | Share validation cache across batch workers | Disabled |
 | `--api-auto-tune` | Log a suggested number of API workers for each data view. It does not change the number of batch workers | Disabled |
 | `--api-min-workers N` | Minimum API workers for each data view, with `--api-auto-tune` | 1 |
 | `--api-max-workers N` | Maximum API workers for each data view, with `--api-auto-tune` | 10 |
