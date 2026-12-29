@@ -62,7 +62,7 @@ def test_the_same_data_view_twice_counts_once(mode, lab):
         assert "exactly" in result.stderr, f"The error does not say how many IDs are allowed.\n{result.describe()}"
         return
     kinds = ("exit", "request", "file", "commit")
-    changed = lab.lasting_changes(mode.argv, _with_the_id_twice(mode), ignore=lambda fact: fact[0] not in kinds)
+    changed = {fact for fact in lab.changes(mode.argv, twice) if fact[0] in kinds}
     assert not changed, (
         f"The second {DV_ID} changes the result: {sorted(changed)[:5]}. Remove repeated IDs with dict.fromkeys(), and "
         f"print a warning.\n{result.describe()}"

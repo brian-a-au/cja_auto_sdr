@@ -24,6 +24,7 @@ import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -501,6 +502,29 @@ class _Folder:
             yield name, None
 
 
+class OneJobAfterTheOther(Executor):
+    """Runs each data view of a batch inside ``submit()``.
+
+    The real workers are processes, and each one has its own log handlers. As threads they replace the handlers of
+    each other, and a log line that comes in between is lost. Two equal runs then differ by chance.
+    """
+
+    def __init__(self, max_workers: int | None = None) -> None:
+        self.max_workers = max_workers
+
+    def submit(self, function: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        job: Future[Any] = Future()
+        try:
+            job.set_result(function(*args, **kwargs))
+        except Exception as error:
+            job.set_exception(error)
+        return job
+
+
+def _one_job_after_the_other() -> Any:
+    return patch.object(generator, "ProcessPoolExecutor", OneJobAfterTheOther)
+
+
 class Lab:
     """Runs command lines, each one in the same fresh workspace."""
 
@@ -564,6 +588,7 @@ class Lab:
                     _open_nothing,
                     _no_chance,
                     _one_watch_cycle,
+                    _one_job_after_the_other,
                     _record_reads,
                     lambda: _notion(notion),
                     lambda: _notion(notion_org_publisher),
