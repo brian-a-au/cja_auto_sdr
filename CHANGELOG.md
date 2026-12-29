@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.19.1] - 2026-12-29
+
 ### Deprecated
 
 - **The validation cache options have no effect now:** `--enable-cache`, `--clear-cache`, `--cache-size`, `--cache-ttl` and `--shared-cache`. The cache started empty in each run, and a run validates each data view once, so it saved no time. The tool prints a warning when you use one of them. Version 4.0 will remove them.

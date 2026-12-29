@@ -117,7 +117,7 @@ Check that it works:
 
 ```text
 $ cja_auto_sdr -V
-cja_auto_sdr 3.19.0
+cja_auto_sdr 3.19.1
 ```
 
 If the terminal does not find `cja_auto_sdr`, run `uv tool update-shell` and open a new terminal.

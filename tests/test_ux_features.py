@@ -563,7 +563,7 @@ class TestVersionUpdated:
         """The version is written here a second time, so that a bump is a decision."""
         from cja_auto_sdr.generator import __version__
 
-        assert __version__ == "3.19.0"
+        assert __version__ == "3.19.1"
 
 
 class TestFormatAutoDetection:

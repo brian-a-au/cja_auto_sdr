@@ -171,7 +171,7 @@ The JSON output has the live test shape of the Adobe credentials standard, versi
 {
   "schema": "adobe-credentials/v1/live-test",
   "tool": "cja_auto_sdr",
-  "tool_version": "3.19.0",
+  "tool_version": "3.19.1",
   "product": "cja",
   "ok": false,
   "source": {"kind": "flag_profile", "name": "profile client-a"},
@@ -308,7 +308,7 @@ With `--format json`, the output has the config check shape of the Adobe credent
 {
   "schema": "adobe-credentials/v1/config-check",
   "tool": "cja_auto_sdr",
-  "tool_version": "3.19.0",
+  "tool_version": "3.19.1",
   "product": "cja",
   "ok": true,
   "profile": null,
@@ -403,7 +403,7 @@ SDR commands write their log to the console and to a file in the folder `logs/` 
 The log starts with lines that help in a support request:
 
 ```text
-CJA SDR Generator version: 3.19.0
+CJA SDR Generator version: 3.19.1
 Python 3.14.0 on darwin
 Dependencies: cjapy=0.3.2.post1, pandas=3.1.2, numpy=2.5.4, xlsxwriter=3.3.7, tqdm=4.70.2
 Log level: INFO
