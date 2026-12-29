@@ -57,6 +57,8 @@ def _start(argv, workspace, org, env=None) -> subprocess.Popen:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
+            # Windows can then send Ctrl+Break to this process alone.
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
         )
     finally:
         signal.signal(signal.SIGINT, previous)
@@ -198,7 +200,7 @@ def test_watch_writes_one_json_event_per_line(tmp_path):
     workspace = Workspace.create(tmp_path)
     process = _start(MODES_BY_NAME["watch"].argv, workspace, healthy_org())
     line = child_text(process.stdout.readline())
-    process.send_signal(signal.SIGTERM if os.name == "posix" else signal.SIGBREAK)
+    process.send_signal(signal.SIGTERM if os.name == "posix" else signal.CTRL_BREAK_EVENT)
     result = _finish(process, MODES_BY_NAME["watch"].argv)
     assert json_document(line) is not None, f"The first line is not a JSON event: {line!r}\n{result.describe()}"
     assert not traceback_problems(result), result.describe()
