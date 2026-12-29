@@ -337,16 +337,16 @@ readme-check = [{ name = "markdown-it-py", specifier = ">=4.0" }]
 
 [[package]]
 name = "cjapy"
-version = "0.3.2"
+version = "0.3.2.post1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "deprecation" },
     { name = "pandas" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/92/74/9759c1d3c7c87e008c260132dd63ba8057402a7c18e5744a2344d0791d29/cjapy-0.3.2.tar.gz", hash = "sha256:a50e1fe439bfc9ad5572ec75a877ae9fc3e4dc5f403062379181fc2bcde69f83", size = 86104, upload-time = "2026-11-23T13:29:40.406Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/c0/ee096cc54558a107d3214cebf01a9f2cc5c40dde41424fa2c89506fcae64/cjapy-0.3.2.post1.tar.gz", hash = "sha256:6603087e906981de94e9147f51d15a43e8f1b053e989b09a6c7128619a7f96c8", size = 96301, upload-time = "2026-12-18T13:13:06.296Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/a1/06b220c3606e09a38be1a604652cc8ef4b5461f6c70fc58b5e26e2d1d0b4/cjapy-0.3.2-py3-none-any.whl", hash = "sha256:3d0618cdbdbd8ceb2b958b0b836be0e9a38af6baa2161573097955977f442e6b", size = 52000, upload-time = "2026-11-23T13:29:39.323Z" },
+    { url = "https://files.pythonhosted.org/packages/33/63/166638393862eaabd1e7dc7beb9d2a4b47898cdc78e9ef7bcf2df23ac974/cjapy-0.3.2.post1-py3-none-any.whl", hash = "sha256:0ff822de624f4c8423f1620ea992aee863b287336836dfc3d98e17a34b89e03c", size = 58357, upload-time = "2026-12-18T13:13:05.126Z" },
 ]
 
 [[package]]
