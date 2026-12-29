@@ -42,6 +42,8 @@ from urllib.parse import unquote, urlparse
 
 import requests
 
+from tests.logging_isolation import restore_logging_state, snapshot_logging_state
+
 CREDENTIALS = {
     "org_id": "0123456789ABCDEF01234567@AdobeOrg",
     "client_id": "0123456789abcdef0123456789abcdef",
@@ -740,8 +742,7 @@ def run_cli(
         response = fake.request("POST", sign_in.IMS_SIGN_IN_URL)
         return response.status_code, response.json()
 
-    loggers = [item for item in logging.root.manager.loggerDict.values() if isinstance(item, logging.Logger)]
-    handlers = {logger: list(logger.handlers) for logger in loggers}
+    logging_before = snapshot_logging_state()
     os.chdir(workspace.root)
     extra = [factory() for factory in patches]
     try:
@@ -775,10 +776,9 @@ def run_cli(
                     item.stop()
     finally:
         os.chdir(old_cwd)
-        # A handler that this run added holds its streams, and the next run must not write there.
-        for logger in logging.root.manager.loggerDict.values():
-            if isinstance(logger, logging.Logger):
-                logger.handlers[:] = handlers.get(logger, [])
+        # A handler that this run added holds its streams, and the next run must not write there. A level that stayed
+        # would hide warnings in later tests: a fixture of a module runs before conftest.py saves the state.
+        restore_logging_state(logging_before)
     after = _snapshot_tree(workspace.root)
     written = {name: workspace.root / name for name, state in after.items() if before.get(name) != state}
     used = fake.credentials()

@@ -51,7 +51,7 @@ from tests.contract_harness import (
     healthy_org,
     run_cli,
 )
-from tests.logging_isolation import LoggerState, LoggingState, restore_logging_state
+from tests.logging_isolation import LoggerState, LoggingState, restore_logging_state, snapshot_logging_state
 
 _DEFAULTS_FROM_ENVIRONMENT = re.compile(r"^(CJA_|LOG_|NOTION_|RETRY_|MAX_RETRIES$|OUTPUT_DIR$)")
 
@@ -547,6 +547,7 @@ class Lab:
         _reads.clear()
         FakeNotion.calls = 0
         # Without a handler, logging prints warnings on stderr. A handler of an earlier run or of pytest hides them.
+        logging_before = snapshot_logging_state()
         restore_logging_state(_FRESH_LOGGING)
         handlers, logging.root.handlers = logging.root.handlers, []
         try:
@@ -566,6 +567,7 @@ class Lab:
             )
         finally:
             logging.root.handlers = handlers
+            restore_logging_state(logging_before)
 
     def _facts(self, result: CliResult) -> frozenset[tuple[str, ...]]:
         facts: set[tuple[str, ...]] = {("exit", str(result.exit_code))}
