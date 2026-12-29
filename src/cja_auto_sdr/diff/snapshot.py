@@ -343,6 +343,8 @@ class SnapshotManager:
                     if isinstance(payload, dict) and "snapshot_version" in payload:
                         self._warn_damaged(filepath, error)
                     continue
+                if not isinstance(data.get("data_view_id"), (str, type(None))):
+                    continue  # Callers sort and compare the IDs.
                 snapshots.append(
                     {
                         "filename": filename,

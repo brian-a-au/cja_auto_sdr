@@ -62,7 +62,6 @@ TEXT_ONLY = {
     ("validate_config", "csv"): "The check prints progress lines for people.",
     ("profile_test", "csv"): "Profile commands know the formats console and JSON only.",
     ("notion_prune_orphans", "json"): "The command logs what it does and has no result data.",
-    ("notion_prune_orphans", "csv"): "The command logs what it does and has no result data.",
 }
 """Pairs of mode and format that print text for people although the format is a machine format."""
 
@@ -195,7 +194,8 @@ def test_output_is_valid_for_every_format_and_organization(mode, tmp_path):
                     unused.discard(mode.name)
                 else:
                     found.append(f"exit 1 with the empty organization: {other.stderr[-500:]}")
-            if other.exit_code == 1 and not other.stderr.strip():
+            # The text form of the org report prints its errors on stdout.
+            if other.exit_code == 1 and not other.stderr.strip() and "ERROR" not in other.stdout:
                 found.append(f"({name} organization) exit 1 without a message")
         problems += [f"[{output_format}] {problem}" for problem in dict.fromkeys(found)]
     assert not unused, (

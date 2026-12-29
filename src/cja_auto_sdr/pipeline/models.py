@@ -62,6 +62,8 @@ class ProcessingResult:
     derived_fields_count: int = 0
     derived_fields_high_complexity: int = 0
     inventory_statuses: dict[str, str] = field(default_factory=dict)
+    unread_components: list[str] = field(default_factory=list)
+    """The component types ("metrics", "dimensions") that could not be read, so their count is not known."""
 
     def __post_init__(self) -> None:
         """Normalize output and partial-run observability fields."""

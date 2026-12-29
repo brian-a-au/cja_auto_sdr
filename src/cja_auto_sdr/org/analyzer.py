@@ -157,6 +157,8 @@ class OrgComponentAnalyzer:
         self.cache = cache
         self._thread_local = threading.local()
         self._active_lock: OrgReportLock | None = None
+        self.listing_error: Exception | None = None
+        """Why the list of data views could not be read. None after a successful listing."""
         self._lock_runtime_state = OrgReportLockRuntimeState(
             stale_threshold_seconds=self.config.lock_stale_threshold_seconds
         )
@@ -427,7 +429,8 @@ class OrgComponentAnalyzer:
         self._assert_lock_healthy()
 
         if not data_views:
-            self.logger.warning("No data views found matching criteria")
+            if self.listing_error is None:
+                self.logger.warning("No data views found matching criteria")
             checks, violations = self._evaluate_governance_thresholds(
                 None,
                 ComponentDistribution(),
@@ -656,8 +659,9 @@ class OrgComponentAnalyzer:
 
         try:
             listing = list_data_views(self.cja, self.logger)
-        except Exception as e:  # noqa: BLE001 - API boundary, return empty result to preserve command resilience.
-            self.logger.error("Failed to list data views: %s", e)
+        except Exception as e:  # API boundary. The caller reads listing_error.
+            self.logger.debug("Failed to list data views: %s", e, exc_info=True)
+            self.listing_error = e
             return [], False, 0
 
         if listing is None:
@@ -831,7 +835,7 @@ class OrgComponentAnalyzer:
                 unit="dv",
                 bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
                 leave=True,
-                disable=self.config.quiet,  # Suppress progress bar in quiet mode
+                disable=self.config.quiet or None,  # None: no bar when the stream is not a terminal
             ) as pbar:
                 remaining = set(futures)
                 while remaining:

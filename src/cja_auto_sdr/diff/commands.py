@@ -15,17 +15,21 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+import requests
+
 from cja_auto_sdr.core.colors import ConsoleColors
+from cja_auto_sdr.core.error_output import errors_as_json, report_error
 from cja_auto_sdr.core.exceptions import OutputError
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
 from cja_auto_sdr.core.lazy import LazyModule
-from cja_auto_sdr.core.logging import redact_text
 from cja_auto_sdr.diff.models import DataViewSnapshot
-from cja_auto_sdr.diff.snapshot import _annotate_snapshot_failure
+from cja_auto_sdr.diff.snapshot import _SNAPSHOT_FAILURE_STAGE_ATTR, _annotate_snapshot_failure
 from cja_auto_sdr.output.diff.common import _display_name
 from cja_auto_sdr.output.excel_staging import prepare_staged_destination
 
 if TYPE_CHECKING:
+    import cjapy
+
     from cja_auto_sdr.core.api_types import ApiText
     from cja_auto_sdr.diff.models import DiffResult
 
@@ -59,7 +63,7 @@ class _DiffOutputDestinationError(OutputError):
 
 
 def _print_diff_output_destination_error(error: OutputError) -> None:
-    print(generator.ConsoleColors.error(f"ERROR: Cannot write --diff-output: {error!s}"), file=sys.stderr)
+    report_error(f"Cannot write --diff-output: {error!s}", error_type="output_error")
 
 
 def _write_diff_report(
@@ -180,11 +184,32 @@ def _populate_diff_advisory_rollup(
 
 def _emit_api_failure_hint(exc: Exception) -> None:
     """Print a diff/snapshot API hint to stderr when one is available."""
-    generator._print_api_hint(exc, file=sys.stderr)
+    if not errors_as_json():  # The JSON line of the error holds the hint.
+        generator._print_api_hint(exc, file=sys.stderr)
 
 
-def _emit_requested_inventory_failure(exc: Exception, *, is_machine_readable: bool = True) -> bool:
-    stage = getattr(exc, "_cja_snapshot_failure_stage", None)
+def _sign_in() -> cjapy.CJA:
+    """Create the CJA client, which signs in, and mark a failure as one of the sign-in."""
+    try:
+        return generator.cjapy.CJA()
+    except Exception as exc:  # noqa: BLE001 - marked and raised again
+        raise _annotate_snapshot_failure(exc, stage="sign_in") from None
+
+
+def _failure_type(exc: Exception) -> str:
+    """Return the ``error_type`` of a snapshot or diff failure."""
+    if getattr(exc, _SNAPSHOT_FAILURE_STAGE_ATTR, None) is not None or _is_transport_error(exc):
+        return "connectivity_error"
+    return "output_error" if isinstance(exc, (OSError, OutputError)) else "comparison_error"
+
+
+def _is_transport_error(exc: Exception) -> bool:
+    """Return True for an error of the HTTP client. ``requests`` errors are ``OSError`` too."""
+    return isinstance(exc, (requests.exceptions.RequestException, ConnectionError, TimeoutError))
+
+
+def _emit_requested_inventory_failure(exc: Exception, *, is_machine_readable: bool) -> bool:
+    stage = getattr(exc, _SNAPSHOT_FAILURE_STAGE_ATTR, None)
     if stage not in {"calculated_metrics_inventory", "segments_inventory", "requested_inventory_validation"}:
         return False
     hint = generator.api_connection_hint(exc)
@@ -257,9 +282,9 @@ def handle_snapshot_command(
 
         success, source, _ = generator.configure_cjapy(profile=profile, config_file=config_file, logger=logger)
         if not success:
-            print(generator.ConsoleColors.error(f"ERROR: Configuration failed: {source}"), file=sys.stderr)
+            report_error(f"Configuration failed: {source}", error_type="configuration_error")
             return False
-        cja = generator.cjapy.CJA()
+        cja = _sign_in()
 
         snapshot_manager = generator.SnapshotManager(logger)
         try:
@@ -271,12 +296,9 @@ def handle_snapshot_command(
                 include_segments=include_segments,
             )
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            if _emit_requested_inventory_failure(e):
+            if _emit_requested_inventory_failure(e, is_machine_readable=errors_as_json()):
                 return False
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to create snapshot: {e!s}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             return False
         saved_path = snapshot_manager.save_snapshot(snapshot, snapshot_file)
@@ -301,9 +323,7 @@ def handle_snapshot_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        print(
-            generator.ConsoleColors.error(f"ERROR: Failed to create snapshot: {redact_text(str(e))}"), file=sys.stderr
-        )
+        report_error(f"Failed to create snapshot: {e!s}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         return False
 
@@ -435,10 +455,10 @@ def handle_diff_command(
 
         success, source, _ = generator.configure_cjapy(profile=profile, config_file=config_file, logger=logger)
         if not success:
-            if not quiet and not quiet_diff:
-                print(generator.ConsoleColors.error(f"ERROR: Configuration failed: {source}"), file=sys.stderr)
+            if errors_as_json() or not (quiet or quiet_diff):
+                report_error(f"Configuration failed: {source}", error_type="configuration_error")
             return False, False, None
-        cja = generator.cjapy.CJA()
+        cja = _sign_in()
 
         snapshot_manager = generator.SnapshotManager(logger)
         try:
@@ -449,10 +469,7 @@ def handle_diff_command(
                 print("Fetching target data view...")
             target_snapshot = snapshot_manager.create_snapshot(cja, target_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to compare data views: {e!s}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             logger.debug("Diff comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -552,10 +569,7 @@ def handle_diff_command(
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        print(
-            generator.ConsoleColors.error(f"ERROR: Failed to compare data views: {redact_text(str(e))}"),
-            file=sys.stderr,
-        )
+        report_error(f"Failed to compare data views: {e!s}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         logger.debug("Diff comparison failed", exc_info=True)
         return False, False, None
@@ -758,20 +772,17 @@ def handle_diff_snapshot_command(
 
         success, source, _ = generator.configure_cjapy(profile=profile, config_file=config_file, logger=logger)
         if not success:
-            if not quiet and not quiet_diff:
-                print(generator.ConsoleColors.error(f"ERROR: Configuration failed: {source}"), file=sys.stderr)
+            if errors_as_json() or not (quiet or quiet_diff):
+                report_error(f"Configuration failed: {source}", error_type="configuration_error")
             return False, False, None
-        cja = generator.cjapy.CJA()
+        cja = _sign_in()
 
         try:
             if not quiet and not quiet_diff:
                 print("Fetching current data view state...")
             target_snapshot = snapshot_manager.create_snapshot(cja, data_view_id, quiet or quiet_diff)
         except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to compare against snapshot: {e!s}", error_type=_failure_type(e), cause=e)
             _emit_api_failure_hint(e)
             logger.debug("Diff-snapshot comparison failed during data view fetch", exc_info=True)
             return False, False, None
@@ -900,24 +911,21 @@ def handle_diff_snapshot_command(
         _populate_diff_advisory_rollup(runtime_details, diff_result, changes_only=changes_only)
         return True, diff_result.summary.has_changes, exit_code_override
     except FileNotFoundError as e:
-        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json" or errors_as_json()):
             return False, False, None
-        print(generator.ConsoleColors.error(f"ERROR: Snapshot file not found: {snapshot_file}"), file=sys.stderr)
+        report_error(f"Snapshot file not found: {snapshot_file}", error_type="input_error")
         return False, False, None
     except ValueError as e:
-        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json" or errors_as_json()):
             return False, False, None
-        print(generator.ConsoleColors.error(f"ERROR: Invalid snapshot file: {e!s}"), file=sys.stderr)
+        report_error(f"Invalid snapshot file: {e!s}", error_type="input_error")
         return False, False, None
     except (KeyboardInterrupt, SystemExit):
         raise
     except generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
-        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json" or errors_as_json()):
             return False, False, None
-        print(
-            generator.ConsoleColors.error(f"ERROR: Failed to compare against snapshot: {redact_text(str(e))}"),
-            file=sys.stderr,
-        )
+        report_error(f"Failed to compare against snapshot: {e!s}", error_type=_failure_type(e), cause=e)
         _emit_api_failure_hint(e)
         logger.debug("Diff-snapshot comparison failed", exc_info=True)
         return False, False, None
@@ -1076,20 +1084,20 @@ def handle_compare_snapshots_command(
     except FileNotFoundError as e:
         detail = str(e)
         message = detail if detail.startswith("Snapshot file not found") else f"Snapshot file not found: {detail}"
-        print(generator.ConsoleColors.error(f"ERROR: {message}"), file=sys.stderr)
+        report_error(message, error_type="input_error")
         return False, False, None
     except ValueError as e:
-        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json"):
+        if _emit_requested_inventory_failure(e, is_machine_readable=output_format == "json" or errors_as_json()):
             return False, False, None
-        print(generator.ConsoleColors.error(f"ERROR: Invalid snapshot file: {e!s}"), file=sys.stderr)
+        report_error(f"Invalid snapshot file: {e!s}", error_type="input_error")
         return False, False, None
     except (KeyboardInterrupt, SystemExit):
         raise
     except (generator.CJASDRError, OSError) as e:
-        print(generator.ConsoleColors.error(f"ERROR: Failed to compare snapshots: {e!s}"), file=sys.stderr)
+        report_error(f"Failed to compare snapshots: {e!s}", error_type=_failure_type(e))
         logger.debug("Snapshot comparison failed", exc_info=True)
         return False, False, None
     except Exception as e:
-        print(generator.ConsoleColors.error(f"ERROR: Failed to compare snapshots (unexpected): {e!s}"), file=sys.stderr)
+        report_error(f"Failed to compare snapshots (unexpected): {e!s}", error_type=_failure_type(e))
         logger.debug("Unexpected snapshot comparison error", exc_info=True)
         return False, False, None

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
 from cja_auto_sdr.core.credential_notices import notion_setting
+from cja_auto_sdr.core.error_output import report_error, report_failed_result
 from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
@@ -201,10 +202,7 @@ def dispatch_inventory_summary_mode(
                 used_file_names=used_file_names,
             )
         except OSError as e:
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to write the inventory summary of {dv_id}: {e}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to write the inventory summary of {dv_id}: {e}", error_type="output_error")
             summary = {"error": str(e)}
         # A requested inventory that could not be read is a failure too: its numbers are missing.
         if isinstance(summary, dict) and (
@@ -387,30 +385,21 @@ def prepare_sdr_execution_context(
     )
     if not output_access_ok:
         if access_reason == "not_directory":
-            print(
-                generator.ConsoleColors.error(f"ERROR: Output directory {resolved_output_dir}: not a directory"),
-                file=sys.stderr,
-            )
+            report_error(f"Output directory {resolved_output_dir}: not a directory", error_type="output_error")
         elif access_reason == "parent_not_directory" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory",
+                error_type="output_error",
             )
         elif access_reason == "parent_not_writable" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable",
+                error_type="output_error",
             )
         else:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: not writable. Check permissions and try again"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: not writable. Check permissions and try again",
+                error_type="output_error",
             )
         sys.exit(1)
 
@@ -546,10 +535,7 @@ def _run_quality_report_mode(
         else:
             overall_failure = True
             processing_failures_detected = True
-            print(
-                generator.ConsoleColors.error(f"FAILED: {result.data_view_id} - {result.error_message}"),
-                file=sys.stderr,
-            )
+            report_failed_result(result, with_id=True)
             if not args.continue_on_error:
                 break
 
@@ -684,6 +670,13 @@ def _run_batch_mode(
 
 def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> int | str:
     return "unavailable" if statuses.get(inv_type) == "failed" else count
+
+
+def _component_counts_text(result: ProcessingResult) -> str:
+    """Return the counts for people, with N/A for a type that could not be read."""
+    metrics = "N/A" if "metrics" in result.unread_components else result.metrics_count
+    dimensions = "N/A" if "dimensions" in result.unread_components else result.dimensions_count
+    return f"Metrics: {metrics}, Dimensions: {dimensions}"
 
 
 def _print_single_mode_inventory_summary(
@@ -948,7 +941,7 @@ def _run_single_mode(
             _summary(
                 generator.ConsoleColors.success(f"SUCCESS: Quality validation completed for {result.data_view_name}")
             )
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {_component_counts_text(result)}")
             _summary(f"  Data Quality Issues: {result.dq_issues_count}")
         else:
             _summary(generator.ConsoleColors.success(f"SUCCESS: SDR generated for {result.data_view_name}"))
@@ -959,7 +952,7 @@ def _run_single_mode(
             else:
                 _summary(f"  Output: {result.output_file}")
             _summary(f"  Size: {result.file_size_formatted}")
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {_component_counts_text(result)}")
             if result.dq_issues_count > 0:
                 _summary(generator.ConsoleColors.warning(f"  Data Quality Issues: {result.dq_issues_count}"))
 
@@ -978,7 +971,7 @@ def _run_single_mode(
                 _handle_single_mode_open(args, result)
     else:
         successful_results = []
-        _note(generator.ConsoleColors.error(f"FAILED: {result.error_message}"))
+        report_failed_result(result, file=report_stream)
 
     _summary(generator.ConsoleColors.bold(f"Total runtime: {total_runtime:.1f}s"))
 

@@ -11,9 +11,11 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pandas as pd
+from xlsxwriter.exceptions import FileCreateError
 from xlsxwriter.worksheet import Worksheet
 
 from cja_auto_sdr.core.exceptions import OutputError
+from cja_auto_sdr.core.json_io import name_the_target
 
 _EXCEL_MAX_CELL_UNITS = 32767
 """The longest text that a cell can hold, in UTF-16 code units."""
@@ -99,5 +101,15 @@ def staged_excel_writer(destination: str | Path) -> Iterator[pd.ExcelWriter]:  #
             # cja-rule: allow CJA002 this is a shared writer, in a staging folder
             staged.chmod(previous_mode)
         os.replace(staged, target)  # noqa: TID251 - this is the Excel helper
+    except FileCreateError as exc:
+        # xlsxwriter wraps the OSError of a failed write. Give the caller the real error.
+        cause = exc.args[0] if exc.args else None
+        if not isinstance(cause, OSError):
+            raise
+        name_the_target(cause, destination)
+        raise cause from None
+    except OSError as exc:
+        name_the_target(exc, destination)
+        raise
     finally:
         shutil.rmtree(staging_dir, ignore_errors=True)
