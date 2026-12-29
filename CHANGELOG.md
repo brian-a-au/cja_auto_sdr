@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Data view arguments that a command ignores are now named in a warning,** e.g. the second ID in `--list-metrics ID ANOTHER_ID` or an ID after `--org-report`.
 - **A failed advisory summary is now a warning** and no longer only a log line at the level DEBUG. The same applies to a profile whose organization ID cannot be read in `--profile-list`.
 - **`--stats` now says why the metrics or dimensions of a data view could not be read,** e.g. the status and the message of the answer from Adobe. Before, it only said that it failed.
+- **`Data view validation failed` now has the reason** in the last message of an SDR run and in the run summary, e.g. the text of the answer from Adobe.
 - **A part that could not be read is no longer counted as 0 in more places:** with `--allow-partial`, the Markdown report said `Total Dimensions: 0 items` for a request that failed. That line is now left out. When metrics or dimensions could not be read and no derived field was found, the derived field inventory now has the status `failed` and not `completed`.
 - **The Markdown report no longer counts a notice as an item:** an inventory with no derived fields said `Total Derived Fields: 1 items`.
 - **The similarity advisory no longer rounds the overlap threshold up:** for a threshold of 56.6% it said 57%.

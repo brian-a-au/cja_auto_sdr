@@ -510,7 +510,8 @@ class TestParallelAPIFetcherErrors:
             metrics, dims, info = fetcher.fetch_all_data("dv_123")
         assert metrics.empty
         assert dims.empty
-        assert info == {}
+        assert info["lookup_failed"] is True
+        assert info["error"] == "dv"
 
     def test_get_tuner_statistics_none(self):
         """get_tuner_statistics returns None when tuner is not set."""

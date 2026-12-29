@@ -172,6 +172,7 @@ def unlisted_file_problems(result: CliResult) -> list[str]:
 
 
 REPORT_FILE = re.compile(r"[^\s/'\"]+\.(?:xlsx|csv|json|html|md)\b")
+LOG_RECORD = re.compile(r"\d{4}-\d\d-\d\d[ T]")
 ERROR_RECORD = re.compile(r"^(?:\W*|.* - )(?:ERROR|CRITICAL)\b.*", re.MULTILINE)
 
 
@@ -182,11 +183,15 @@ def ignored_error_problems(result: CliResult) -> list[str]:
 
 
 def second_error_problems(result: CliResult, cause: str) -> list[str]:
-    """A run that fails names the first cause, not an error that its own ``except`` block made later."""
-    if result.exit_code != 1 or cause in result.stdout + result.stderr:
+    """A run that fails names the first cause, not an error that its own ``except`` block made later.
+
+    The records and the traceback of the log do not count, because a user reads the message at the end.
+    """
+    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.strip()]
+    shown = [line for line in lines if not LOG_RECORD.match(line) and "StageError" not in line]
+    if result.exit_code != 1 or any(cause in line for line in shown):
         return []
-    lines = [line for line in result.stderr.splitlines() if line.strip()]
-    return [f"the run fails, but no message has the text {cause!r} of the failure. It ends with: {lines[-1:]}"]
+    return [f"the run fails, but no message has the text {cause!r} of the failure. The last one is {shown[-1:]}"]
 
 
 def wrong_file_problems(result: CliResult) -> list[str]:
@@ -221,6 +226,12 @@ ACCEPTED_STAGES = (
         "make_api_call_with_retry -> .*",
         "reports an error and still exits 0: .* non-retryable",
         "The next way to read the same data works, so nothing is missing.",
+    ),
+    Accepted(
+        "library",
+        "initialize_cja -> .* StageError",
+        "no message has the text .* Failed to initialize CJA connection",
+        "The function gives its caller only None. It writes the cause to the console before, as an ERROR record.",
     ),
     Accepted(
         "library",

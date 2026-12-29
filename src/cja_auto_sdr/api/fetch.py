@@ -532,7 +532,12 @@ class ParallelAPIFetcher:
             dimensions_result = pd.DataFrame()
 
         if dataview_result is None:
-            dataview_result = {}
+            lookup_error = errors.get("dataview")
+            dataview_result = (
+                self._build_lookup_failure_payload(data_view_id, reason="future_exception", error_message=lookup_error)
+                if lookup_error
+                else {}
+            )
 
         return metrics_result, dimensions_result, dataview_result
 

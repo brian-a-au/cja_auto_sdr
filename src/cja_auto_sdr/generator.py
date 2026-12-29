@@ -3681,7 +3681,7 @@ def process_single_dataview(
             return _finalize_result(
                 data_view_name="Unknown",
                 success=False,
-                error_message="Data view validation failed",
+                error_message=redact_text(f"Data view validation failed: {payload_error_text(raw_lookup_data)}"),
                 failure_code=FAILURE_CODE_DATAVIEW_LOOKUP_INVALID,
                 failure_reason=f"lookup_payload_invalid:{lookup_failure_reason}",
             )
