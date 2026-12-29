@@ -262,7 +262,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,648 comprehensive tests**
+**Total: 13,649 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,19 +271,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,592 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,593 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 51 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,703 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,648** | **234** | **unit + integration + e2e + smoke** |
+| `contract` | 2,704 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,649** | **234** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,592 | 222 | `-m "unit and not slow"` |
+| `test-unit` | 12,593 | 222 | `-m "unit and not slow"` |
 | `test-integration` | 1,056 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,719 | 49 | `-m "smoke or contract"` |
+| `smoke-test` | 2,720 | 49 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -409,7 +409,7 @@ tests/
 | `test_contract_repository.py` | 12 | Ignored files, changelog versions, counts typed by hand, slow test files |
 | `test_contract_test_suite.py` | 23 | The rules for the tests themselves, static and at run time |
 | `test_contract_text_parsers.py` | 12 | Every function that reads a value from text stands any text |
-| `test_contract_workflows.py` | 33 | CI workflows: local checks match CI, gates, time limits, versions |
+| `test_contract_workflows.py` | 34 | CI workflows: local checks match CI, gates, time limits, versions |
 | `test_contract_harness.py` | 52 | Checks of the contract harness itself |
 | `test_contract_faults.py` | 230 | Every mode with API, file system and input file faults, and its streams |
 | `test_contract_pipeline_faults.py` | 51 | Each stage of the pipeline raises once, and Notion fails |
@@ -525,7 +525,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,648** | **Collected via pytest --collect-only** |
+| **Total** | **13,649** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

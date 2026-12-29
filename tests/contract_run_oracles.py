@@ -175,8 +175,16 @@ BLOCK_LINES = 5
 
 
 def repeated_blocks(result: CliResult) -> list[str]:
-    """The first text line of each block that the run prints twice, such as a summary table with its rulers."""
-    lines = [line.strip() for line in (result.stdout + "\n" + result.stderr).splitlines() if line.strip()]
+    """The first text line of each block that the run prints twice, such as a summary table with its rulers.
+
+    Log records do not count: two workers that log the same steps in the same millisecond are no repetition. The
+    further lines of a record do count, because a summary that is logged and printed is one.
+    """
+    lines = [
+        line.strip()
+        for line in (result.stdout + "\n" + result.stderr).splitlines()
+        if line.strip() and not TEXT_LOG_RECORD.match(line) and not line.startswith('{"timestamp"')
+    ]
     seen: set[tuple[str, ...]] = set()
     repeated = []
     for start in range(len(lines) - BLOCK_LINES + 1):

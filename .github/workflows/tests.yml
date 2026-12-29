@@ -220,7 +220,7 @@ jobs:
     # smoke-test-macos below. PRs check the newest Python only; main pushes
     # add the 3.11 floor.
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -244,7 +244,7 @@ jobs:
           uv run --locked python -m cja_auto_sdr --help
       - name: Smoke test - parser and contract tests
         # "contract" is every tests/test_contract_*.py file (tests/category_rules.py).
-        run: uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
+        run: uv run --locked pytest tests/ -q --tb=short -n auto -m "smoke or contract"
 
   smoke-test-macos:
     # GitHub sometimes has no macOS arm64 runner free. After about 15 minutes
@@ -255,7 +255,7 @@ jobs:
     # so it needs one macOS runner, not one per version, and its result is
     # never a mix of a real failure and an abandoned leg.
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       SMOKE_PYTHONS: ${{ github.event_name == 'pull_request' && '3.14' || '3.11 3.14' }}
     steps:
@@ -275,7 +275,7 @@ jobs:
             uv run --locked python -m cja_auto_sdr --version
             uv run --locked python -m cja_auto_sdr --exit-codes
             uv run --locked python -m cja_auto_sdr --help
-            uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
+            uv run --locked pytest tests/ -q --tb=short -n auto -m "smoke or contract"
             echo "::endgroup::"
           done
 
@@ -286,7 +286,7 @@ jobs:
     needs: smoke-test-macos
     if: ${{ always() && needs.smoke-test-macos.result == 'abandoned' }}
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       SMOKE_PYTHONS: ${{ github.event_name == 'pull_request' && '3.14' || '3.11 3.14' }}
     steps:
@@ -308,7 +308,7 @@ jobs:
             uv run --locked python -m cja_auto_sdr --version
             uv run --locked python -m cja_auto_sdr --exit-codes
             uv run --locked python -m cja_auto_sdr --help
-            uv run --locked pytest tests/ -q --tb=short -m "smoke or contract"
+            uv run --locked pytest tests/ -q --tb=short -n auto -m "smoke or contract"
             echo "::endgroup::"
           done
 

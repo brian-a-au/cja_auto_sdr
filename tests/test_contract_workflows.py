@@ -405,3 +405,15 @@ def test_the_unit_job_reports_a_missing_encoding_and_mixes_the_order():
     assert "ORDER_SEED: ${{ github.event.pull_request.number || 'random' }}" in unit
     assert "> config.json" in unit
     assert "> .env" in unit
+
+
+def test_the_contract_tests_run_in_parallel():
+    """One after the other they need about nine minutes on a fast machine, and a job has a time limit."""
+    commands = [
+        line.strip()
+        for workflow in WORKFLOWS
+        for line in workflow.read_text(encoding="utf-8").splitlines()
+        if "pytest" in line and re.search(r"-m .*\bcontract\b", line)
+    ]
+    assert commands
+    assert [command for command in commands if "-n auto" not in command] == []
