@@ -40,7 +40,8 @@ and change tracking.
 - Git-friendly snapshots can be committed with `--git-commit`; choose their
   repository location with `--git-dir` (default: `./sdr-snapshots`).
 - `--prune-snapshots` deletes matching local snapshot files. Back them up or
-  keep them under Git if you may need to restore them.
+  keep them under Git if you may need to restore them. Add `--dry-run` to list
+  the files first. In JSON they are in `would_delete_files`.
 - `--compare-with-prev` requires at least one prior snapshot for the target data view.
 
 ## Primary CLI Flows
