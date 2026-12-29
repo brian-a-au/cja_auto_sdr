@@ -10,7 +10,11 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 import cja_auto_sdr
+from cja_auto_sdr import generator
+from cja_auto_sdr.cli import agent_output
 from tests.cli_lab import ACTIONS, PARSER
 
 SRC = Path(cja_auto_sdr.__file__).parent
@@ -150,6 +154,39 @@ def test_every_name_that_the_code_looks_for_on_the_command_line_is_right():
     assert seen, "The name of the lookup function has changed. Correct this test."
     assert not problems, "\n".join(problems)
     assert set(LONG_NAME_ONLY) <= seen, f"Remove from LONG_NAME_ONLY: {sorted(set(LONG_NAME_ONLY) - seen)}"
+
+
+_LONG_NAMES = [name for name in PARSER._option_string_actions if name.startswith("--")]
+
+
+def _spellings(name: str) -> list[str]:
+    """Return every abbreviation of *name* that argparse takes for this option, and the name itself."""
+    return [
+        name[:end]
+        for end in range(3, len(name) + 1)
+        if name[:end] == name
+        or (
+            name[:end] not in PARSER._option_string_actions
+            and [found[1] for found in PARSER._get_option_tuples(name[:end])] == [name]
+        )
+    ]
+
+
+@pytest.mark.parametrize("module", [generator, agent_output], ids=lambda module: module.__name__)
+def test_the_lookup_on_the_command_line_knows_every_spelling(module):
+    """The code asks "was it typed?" only to tell a typed default, such as ``--keep-last 0``, from no option.
+
+    A run with another value cannot show a wrong answer, so the lookup itself is tested, for all options.
+    """
+    problems = []
+    for name in _LONG_NAMES:
+        for spelling in _spellings(name):
+            for argv in ([spelling, "0"], [f"{spelling}=0"], ["dv_one", "--not-an-option", spelling, "0"]):
+                if not module._cli_option_specified(name, argv=argv):
+                    problems.append(f"{' '.join(argv)}: {name} is not found")
+                if module is generator and generator._cli_option_value(name, argv=argv) != "0":
+                    problems.append(f"{' '.join(argv)}: the value of {name} is not found")
+    assert not problems, f"{len(problems)} spellings that argparse accepts are not found:\n" + "\n".join(problems[:20])
 
 
 def test_every_option_is_read_somewhere():

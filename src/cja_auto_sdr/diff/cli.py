@@ -68,13 +68,13 @@ def _warn_diff_output_ignored(output_path: str | None, *, command: str) -> None:
 
 
 def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, format_pr_comment: bool = False) -> None:
-    """Warn that ``--output -`` only streams JSON; console and PR-comment output write no file, so they are skipped."""
+    """Warn that ``--output -`` streams only JSON and the console report; console and PR-comment output write no file, so they are skipped."""
     if format_pr_comment:
         return
     if output_path in ("-", "stdout") and output_format not in ("json", "console"):
         print(
             generator.ConsoleColors.warning(
-                "Warning: --output - is only supported with --format json for diff commands; "
+                "Warning: --output - is only supported with --format json or --format console for diff commands; "
                 f"writing {output_format} output to a file instead."
             ),
             file=sys.stderr,

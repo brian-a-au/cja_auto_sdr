@@ -179,7 +179,7 @@ def dispatch_inventory_summary_mode(
             print(
                 generator.ConsoleColors.warning(
                     f"Warning: --format {args.format} is not supported with --inventory-summary "
-                    "(supported: all, console, json); using console."
+                    "(supported: all, json); printing the summary instead."
                 ),
                 file=sys.stderr,
             )

@@ -153,9 +153,14 @@ tests/
 ├── suite_rules.py                  # Static rules for the test files, with the list of exceptions
 ├── test_contract_dependencies.py   # Every imported package is declared in pyproject.toml
 ├── test_contract_doc_links.py      # Links, anchors and file names in the docs and in messages exist
+├── test_contract_entry_points.py  # The fast path and the full parser give the same answer, as a script, with python -m and for tab completion
+├── test_contract_examples_integration.py # The example scripts work with the real CLI, and each file that they announce exists
+├── test_contract_option_combinations_integration.py # Rules for two options or two values in one command line
+├── test_contract_org_baseline.py  # Other settings are never reported as drift by --compare-org-report
 ├── test_contract_packaging.py      # Checks of scripts/check_dist.py: package contents and the installed tool
 ├── test_contract_repository.py     # Ignored files, changelog versions, counts typed by hand, slow test files
 ├── test_contract_test_suite.py     # The rules for the tests themselves, static and at run time
+├── test_contract_text_parsers.py  # Every function that reads a value from text stands any text
 ├── test_contract_workflows.py      # CI workflows: local checks match CI, gates, time limits, versions
 ├── test_contract_harness.py         # Checks of the contract harness itself
 ├── test_contract_cli_docs.py       # Every command, option, default and variable in the docs, the examples and the messages is right
@@ -373,9 +378,14 @@ tests/
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_dependencies.py` | 0 | Every imported package is declared in pyproject.toml |
 | `test_contract_doc_links.py` | 0 | Links, anchors and file names in the docs and in messages exist |
+| `test_contract_entry_points.py` | 0 | The fast path and the full parser give the same answer, as a script, with python -m and for tab completion |
+| `test_contract_examples_integration.py` | 0 | The example scripts work with the real CLI, and each file that they announce exists |
+| `test_contract_option_combinations_integration.py` | 0 | Rules for two options or two values in one command line |
+| `test_contract_org_baseline.py` | 0 | Other settings are never reported as drift by --compare-org-report |
 | `test_contract_packaging.py` | 0 | Checks of scripts/check_dist.py: package contents and the installed tool |
 | `test_contract_repository.py` | 0 | Ignored files, changelog versions, counts typed by hand, slow test files |
 | `test_contract_test_suite.py` | 0 | The rules for the tests themselves, static and at run time |
+| `test_contract_text_parsers.py` | 0 | Every function that reads a value from text stands any text |
 | `test_contract_workflows.py` | 0 | CI workflows: local checks match CI, gates, time limits, versions |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
 | `test_contract_cli_docs.py` | 0 | Every command, option, default and variable in the docs, the examples and the messages is right |

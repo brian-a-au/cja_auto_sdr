@@ -18,6 +18,7 @@ import sys
 import textwrap
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
@@ -735,9 +736,17 @@ def _resolve_command_output_format(
     if normalized_format is None:
         return effective_fallback
 
+    # "table" is the internal name of the console output. --format does not accept it.
+    supported_list = ", ".join(
+        sorted(
+            name
+            for name, canonical in supported_formats.items()
+            if (name != "table" or "console" not in supported_formats)
+            and not (output_to_stdout and allowed_stdout_formats and canonical not in allowed_stdout_formats)
+        )
+    )
     resolved_format = supported_formats.get(normalized_format)
     if resolved_format is None:
-        supported_list = ", ".join(sorted(supported_formats.keys()))
         active_logger.warning(
             "--format %s is not supported for %s (supported: %s); using %s",
             raw_format,
@@ -748,7 +757,6 @@ def _resolve_command_output_format(
         return effective_fallback
 
     if output_to_stdout and allowed_stdout_formats and resolved_format not in allowed_stdout_formats:
-        supported_list = ", ".join(sorted(supported_formats.keys()))
         active_logger.warning(
             "--format %s is not supported for %s with --output stdout (supported: %s); using %s",
             raw_format,
@@ -2404,8 +2412,6 @@ def _validate_semantic_flag_relationships(
         # _validate_semantic_flag_relationships that MUTATES args rather than
         # only validating — intentional because the alternative (a separate
         # normalization pass in _main_impl) adds more surface area than it saves.
-        from collections import Counter
-
         counts = Counter(args.watch_data_views)
         duplicates = sorted(dv for dv, n in counts.items() if n > 1)
         if duplicates:
@@ -7902,9 +7908,17 @@ def _dispatch_post_validation_report_modes(
                     human_to_stderr=True,
                 )
                 sys.exit(1)
+        repeated = sorted(dv_id for dv_id, count in Counter(resolved_ids).items() if count > 1)
+        if repeated:
+            _print_setting_warning(
+                args,
+                f"--stats counts each data view once. Given more than once: {', '.join(repeated)}",
+                warning_type="repeated_data_view",
+            )
+            resolved_ids = list(dict.fromkeys(resolved_ids))
         # A name that matched nothing must not vanish silently: report it as a failed row.
         stats_unresolved_names = [
-            item for item in data_view_inputs if not is_data_view_id(item) and item not in stats_name_map
+            item for item in dict.fromkeys(data_view_inputs) if not is_data_view_id(item) and item not in stats_name_map
         ]
         if run_state is not None:
             run_state["resolved_data_views"] = list(resolved_ids)

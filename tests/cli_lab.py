@@ -16,14 +16,16 @@ import io
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import sys
 import tempfile
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -114,6 +116,34 @@ SAMPLE_VALUES: dict[str, tuple[str, ...]] = {
 _SAMPLE_BY_METAVAR = {"DATA_VIEW_ID_OR_NAME": DV_ID, "FILE": "option_file.out", "PATH": "option_path.json"}
 
 
+def accepted_together(argv: Iterable[str], options: dict[str, list[str]]) -> tuple[list[str], dict[str, Verdict]]:
+    """Return the names of the *options* that the validation accepts in one command line, and why it rejects the others.
+
+    *options* holds the tokens of each option. They are tried together. A message that names one of them says which
+    one to leave out, and otherwise each half is tried.
+    """
+    line, accepted, rejected = tuple(argv), [], {}
+
+    def _try(names: list[str]) -> None:
+        if not names:
+            return
+        tokens = [token for name in (*accepted, *names) for token in options[name]]
+        verdict = validate((*line, *tokens))
+        if not verdict.rejected:
+            accepted.extend(names)
+            return
+        named = names if len(names) == 1 else [name for name in names if names_option(verdict.stderr, ACTIONS[name])]
+        if len(named) == 1:
+            rejected[named[0]] = verdict
+            _try([name for name in names if name != named[0]])
+        else:
+            _try(names[: len(names) // 2])
+            _try(names[len(names) // 2 :])
+
+    _try(list(options))
+    return accepted, rejected
+
+
 def sample(action: argparse.Action, choice: str | None = None) -> list[str]:
     """Return the tokens that give *action* a valid value that is not its default."""
     flag = [option_flag(action)] if action.option_strings else []
@@ -187,6 +217,12 @@ class Verdict:
         return f"$ cja_auto_sdr {' '.join(self.argv)}\nexit {self.exit_code}\n{self.stderr[-1500:]}"
 
 
+@cache
+def _folder_for_validation() -> tempfile.TemporaryDirectory:
+    """The run summary and the log are written also when the command does not start."""
+    return tempfile.TemporaryDirectory()
+
+
 def validate(argv: Iterable[str]) -> Verdict:
     """Parse and validate one command line with the real ``main()``. The command does not run."""
     arguments = tuple(argv)
@@ -202,9 +238,7 @@ def validate(argv: Iterable[str]) -> Verdict:
     environment = {name: value for name, value in os.environ.items() if not _DEFAULTS_FROM_ENVIRONMENT.match(name)}
     code: int | None = None
     with (
-        # The run summary and the log are written also when the command does not start.
-        tempfile.TemporaryDirectory() as folder,
-        contextlib.chdir(folder),
+        contextlib.chdir(_folder_for_validation().name),
         patch.dict(os.environ, {**environment, "NO_COLOR": "1", "CJA_NO_DOTENV": "1"}, clear=True),
         patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
         patch.object(generator, "_warn_ineffective_options", _stop),
@@ -254,16 +288,15 @@ def _clean(text: str, folder: Path) -> str:
     return text
 
 
-def _lines(text: str, folder: Path) -> set[str]:
+def _lines(cleaned: str) -> set[str]:
     # A progress bar redraws itself, so its text depends on the speed of the machine.
-    parts = re.split(r"[\r\n]+", _clean(text, folder))
+    parts = re.split(r"[\r\n]+", cleaned)
     # The steps in the performance summary are sorted by their time.
     drawn = ("it/s", "%|", "PERFORMANCE SUMMARY")
     return {part.strip() for part in parts if part.strip() and not any(word in part for word in drawn)}
 
 
-def _file_text(path: Path) -> str:
-    data = path.read_bytes()
+def _file_text(data: bytes) -> str:
     if data[:2] != b"PK":
         return data.decode("utf-8", "replace")
     with zipfile.ZipFile(io.BytesIO(data)) as book:
@@ -344,6 +377,12 @@ def _open_nothing() -> Any:
     return patch.object(generator, "open_file_in_default_app", _open)
 
 
+def _no_chance() -> Any:
+    """Give the runs without ``--sample-seed`` the same sample each time."""
+    seed = random.seed
+    return patch.object(random, "seed", lambda value=None: seed(0 if value is None else value))
+
+
 def _one_watch_cycle() -> Any:
     watch._stop_requested.clear()
 
@@ -368,6 +407,13 @@ def lab_org(*, earlier: bool = False) -> FakeOrg:
     org.metrics[DV_ID_2] = copy.deepcopy(org.metrics[DV_ID])
     org.dimensions[DV_ID_2] = copy.deepcopy(org.dimensions[DV_ID])
     org.connections.append({**org.connections[0], "id": "dg_connection_two", "name": "Connection Two"})
+    # One item of each kind of inventory changed, one is new and one is gone.
+    for rows in (org.segments, org.calculated_metrics):
+        extra = copy.deepcopy(rows[0])
+        state = "gone" if earlier else "new"
+        rows.append({**extra, "id": f"{extra['id']}_{state}", "name": f"A {state} item"})
+        if not earlier:
+            rows[0]["description"] = "A new description"
     if not earlier:
         orders, revenue, visits, _ = org.metrics[DV_ID]
         orders["description"] = "A new description"
@@ -378,6 +424,77 @@ def lab_org(*, earlier: bool = False) -> FakeOrg:
 
 
 _FRESH_LOGGING = LoggingState(loggers={None: LoggerState((), logging.WARNING, True, False)}, disable_level=0)
+
+
+def _stamp(path: str) -> tuple[int, ...]:
+    info = os.stat(path)
+    return info.st_mtime_ns, info.st_size, info.st_ino, info.st_mode
+
+
+class _Folder:
+    """A folder that goes back to its first state, by touching only what a run changed."""
+
+    def __init__(self, live: Path, template: Path) -> None:
+        self.live, self.template = live, template
+        shutil.copytree(live, template)
+        self._folders = {str(path.relative_to(live)) for path in live.rglob("*") if path.is_dir()} | {"."}
+        self._files = {str(path.relative_to(live)): _stamp(str(path)) for path in live.rglob("*") if not path.is_dir()}
+
+    def _walk(self) -> Iterator[tuple[str, bool]]:
+        """Yield each path below the folder, and whether it is a folder. A new folder is one entry."""
+        waiting = ["."]
+        while waiting:
+            parent = waiting.pop()
+            with os.scandir(self.live / parent) as entries:
+                for entry in entries:
+                    name = os.path.normpath(os.path.join(parent, entry.name))
+                    is_folder = entry.is_dir(follow_symlinks=False)
+                    if is_folder and name in self._folders:
+                        waiting.append(name)
+                    yield name, is_folder
+
+    def restore(self) -> None:
+        seen = set()
+        for name, is_folder in list(self._walk()):
+            path = str(self.live / name)
+            seen.add(name)
+            if is_folder and name not in self._folders:
+                shutil.rmtree(path)
+            elif not is_folder and name not in self._files:
+                os.unlink(path)
+            elif not is_folder and _stamp(path) != self._files[name]:
+                self._copy(name)
+        for name in sorted(self._folders - seen - {"."}):
+            (self.live / name).mkdir()
+        for name in self._files.keys() - seen:
+            self._copy(name)
+
+    def _copy(self, name: str) -> None:
+        path = str(self.live / name)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        shutil.copy2(self.template / name, path)
+        self._files[name] = _stamp(path)
+
+    def changed(self) -> Iterator[tuple[str, bytes | None]]:
+        """Yield each file that is new or has other content, and with ``None`` each file that is gone."""
+        seen = set()
+        for name, is_folder in self._walk():
+            seen.add(name)
+            path = self.live / name
+            if is_folder:
+                if name not in self._folders:
+                    for new in path.rglob("*"):
+                        if new.is_file():
+                            yield str(new.relative_to(self.live)), new.read_bytes()
+            elif name not in self._files:
+                yield name, path.read_bytes()
+            elif _stamp(str(path)) != self._files[name]:
+                data = path.read_bytes()
+                if data != (self.template / name).read_bytes():
+                    yield name, data
+        for name in self._files.keys() - seen:
+            yield name, None
 
 
 class Lab:
@@ -415,14 +532,12 @@ class Lab:
             assert earlier.exit_code == 0, earlier.describe()
         FakeNotion.run = ""
         shutil.rmtree(root / "logs", ignore_errors=True)
-        shutil.copytree(self.folder / "live", self.folder / "template")
-        self._baselines: dict[tuple[str, ...], Outcome] = {}
+        self._files = _Folder(self.folder / "live", self.folder / "template")
+        self._outcomes: dict[tuple[str, ...], Outcome] = {}
         self._noise: dict[tuple[str, ...], frozenset] = {}
 
     def run(self, argv: Iterable[str], *, org: FakeOrg | None = None, env: dict[str, str] | None = None) -> Outcome:
-        for name in (self.workspace.root.name, self.workspace.home.name):
-            shutil.rmtree(self.folder / "live" / name)
-            shutil.copytree(self.folder / "template" / name, self.folder / "live" / name)
+        self._files.restore()
         result = self._start(argv, org=org, env=env)
         return Outcome(result, self._facts(result), frozenset(_reads))
 
@@ -442,6 +557,7 @@ class Lab:
                 env={"NOTION_TOKEN": "token", "NOTION_PARENT_PAGE_ID": "a" * 32, **(env or {})},
                 patches=(
                     _open_nothing,
+                    _no_chance,
                     _one_watch_cycle,
                     _record_reads,
                     lambda: _notion(notion),
@@ -455,38 +571,42 @@ class Lab:
         facts: set[tuple[str, ...]] = {("exit", str(result.exit_code))}
         if result.escaped is not None:
             facts.add(("traceback", repr(result.escaped)))
-        facts.update(("stdout", line) for line in _lines(result.stdout, self.folder))
+        stdout = _clean(result.stdout, self.folder)
+        facts.update(("stdout", line) for line in _lines(stdout))
         # The order of the lines, without the log lines, which come from several threads.
         printed = [
             line
-            for line in _clean(result.stdout, self.folder).splitlines()
+            for line in stdout.splitlines()
             # The performance summary is sorted by time.
             if not re.search(r" - [A-Z]+ - |<percent>", line)
         ]
         # The workers of a batch print at the same time.
         if not any("SDR_Batch" in name for name in result.written):
             facts.add(("order of stdout", *printed))
-        facts.update(("stderr", line) for line in _lines(result.stderr, self.folder))
+        facts.update(("stderr", line) for line in _lines(_clean(result.stderr, self.folder)))
         facts.update(("request", *request, str(count)) for request, count in Counter(result.requests).items())
-        live = self.folder / "live"
-        for path in live.rglob("*"):
-            if not path.is_file():
+        for relative, data in self._files.changed():
+            name = _clean(relative, self.folder)
+            if ".git" in Path(relative).parts:
+                if name.endswith("logs/HEAD") and data is not None:
+                    facts.update(("commit", line.split("\t")[-1]) for line in data.decode("utf-8").splitlines())
                 continue
-            name = _clean(str(path.relative_to(live)), self.folder)
-            if ".git" in path.parts:
-                if name.endswith("logs/HEAD"):
-                    facts.update(("commit", line.split("\t")[-1]) for line in path.read_text().splitlines())
+            if data is None:
+                facts.add(("file is gone", name))
                 continue
             # The lines of worker threads are mixed between the log files.
-            name = "log" if path.suffix == ".log" else name
+            name = "log" if name.endswith(".log") else name
             facts.add(("file", name))
-            facts.update(("file", name, line) for line in _lines(_file_text(path), self.folder))
+            facts.update(("file", name, line) for line in _lines(_clean(_file_text(data), self.folder)))
         return frozenset(facts)
 
     def baseline(self, argv: tuple[str, ...]) -> Outcome:
-        if argv not in self._baselines:
-            self._baselines[argv] = self.run(argv)
-        return self._baselines[argv]
+        """Return the outcome of *argv*. The tests of one mode run one after the other and share the outcomes."""
+        if argv not in self._outcomes:
+            if len(self._outcomes) >= 100:
+                del self._outcomes[next(iter(self._outcomes))]
+            self._outcomes[argv] = self.run(argv)
+        return self._outcomes[argv]
 
     def noise(self, argv: tuple[str, ...]) -> frozenset:
         """Return the facts that differ between two runs of the same command."""
@@ -530,8 +650,7 @@ class Lab:
 
     def effect(self, argv: tuple[str, ...], extra: Iterable[str]) -> tuple[Outcome, frozenset]:
         """Return the run of *argv* with *extra* and the facts that *extra* changes."""
-        self.baseline(argv)
-        after = self.run((*argv, *extra))
+        after = self.baseline((*argv, *extra))
         return after, self.changes(argv, after)
 
 

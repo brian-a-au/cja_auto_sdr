@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--org-report-keep-since` with a negative period**, such as `-1d`, deleted every org report snapshot that the retention rules can delete. It is now an error (exit 1).
 - **`--org-verbose` never changed the org report.** The help now says so, and the option gives a warning.
 - **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
+- **`--stats` with the same data view twice** counted it twice in the totals and fetched it twice. It now counts each data view once and prints a warning.
+- **Messages about the formats of `--output -` name the formats that work.** The list and snapshot commands named `console` and `table`, the diff commands did not name `console`, and `--inventory-summary` named `console`, which it rejects.
 - **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
 - **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
 - **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.

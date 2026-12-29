@@ -14,12 +14,17 @@ import io
 import json
 import re
 import shlex
+import sys
+import tomllib
+from fnmatch import fnmatch
 from functools import cache
 from pathlib import Path
 
 import pytest
 
-from tests.cli_lab import ACTIONS, PARSER, option_flag, sample, validate
+from cja_auto_sdr.cli.option_scope import active_command
+from tests.cli_lab import ACTIONS, MODES, PARSER, command_of, option_flag, sample, validate
+from tests.contract_harness import DV_ID, Workspace, run_cli
 
 ROOT = Path(__file__).resolve().parent.parent
 PLACEHOLDER = "dv_placeholder"
@@ -37,7 +42,9 @@ SCRIPTS = sorted([*ROOT.glob("examples/**/*.sh"), *ROOT.glob("examples/**/*.yml"
 MANIFESTS = sorted(ROOT.glob("tools/*.json"))
 SOURCES = sorted((ROOT / "src").rglob("*.py"))
 
-_PROGRAM = re.compile(r"(?:^|(?<=[\s;&|($\"'`]))(?:cja_auto_sdr|cja-auto-sdr)(?=\s)")
+_PROGRAM = re.compile(r"(?:^|(?<=[\s;&|($\"'`]))(?:cja_auto_sdr|cja-auto-sdr)(?=\s|$)")
+_COMMAND_STARTS = re.compile(r"(?:^|&&|;|\brun)\s*$")
+"""Without arguments the name can also be a folder, as in "cd cja_auto_sdr", so its place decides."""
 _SYNOPSIS = re.compile(r"\[(OPTIONS|TAB)|<TAB>|\.\.\.")
 """A line that shows the form of a command, or a key to press, is not a command."""
 
@@ -107,7 +114,8 @@ def commands_in(line: str) -> list[list[str]]:
         except ValueError:
             # A sentence with an apostrophe. A command that a user can copy has closed quotes.
             continue
-        commands.append(_fill_in(tokens))
+        if tokens or _COMMAND_STARTS.search(line[: match.start()]):
+            commands.append(_fill_in(tokens))
     return commands
 
 
@@ -118,10 +126,16 @@ def _document_commands(path: Path) -> list[tuple[int, list[str]]]:
     for number, line in _joined(lines):
         if line.lstrip().startswith("#") or not line.strip():
             # A comment such as "# Wrong: ..." marks an example of what not to do.
-            wrong = bool(re.match(r"\s*#\s*(wrong|incorrect|do not|don't)\b", line, re.IGNORECASE))
+            wrong = bool(re.match(r"\s*#\s*(wrong|incorrect|do not|don't|old way)\b", line, re.IGNORECASE))
         elif not wrong:
             commands += [(number, argv) for argv in commands_in(line)]
     return commands
+
+
+@cache
+def _commands_for_a_data_view() -> frozenset[str]:
+    """Return the commands that every call must give a data view. The code checks this after the validation."""
+    return frozenset(command_of(mode) for mode in MODES if PARSER.parse_args(list(mode.argv)).data_views)
 
 
 @cache
@@ -131,6 +145,15 @@ def _complaint(argv: tuple[str, ...]) -> str | None:
     if verdict.rejected:
         lines = [line for line in verdict.stderr.splitlines() if "error" in line.lower()]
         return (lines or verdict.stderr.splitlines() or ["no message"])[-1]
+    # An informational option such as --help ends the run before the mode is known.
+    if verdict.run_mode is not None:
+        args = PARSER.parse_args(list(argv))
+        if (
+            not args.data_views
+            and not args.interactive
+            and active_command(args, verdict.run_mode) in _commands_for_a_data_view()
+        ):
+            return "a data view is missing"
     for line in verdict.stderr.splitlines():
         if "no effect" in line or "ignored" in line:
             return line
@@ -452,3 +475,184 @@ def test_every_variable_that_the_code_reads_is_in_the_docs():
     missing = sorted(name for name in read - set(_INTERNAL_VARIABLES) if not re.search(rf"\b{name}\b", docs))
     assert not missing, f"Explain these variables in docs/CONFIGURATION.md: {missing}"
     assert set(_INTERNAL_VARIABLES) <= read, f"Not read any more: {sorted(set(_INTERNAL_VARIABLES) - read)}"
+
+
+# ---------------------------------------------------------------------------
+# Facts that the docs copy from the code
+# ---------------------------------------------------------------------------
+
+
+@cache
+def _tree(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+@cache
+def _strings_of(path: Path) -> list[tuple[int, str]]:
+    """Return the text of a document, or the strings of a module without its docstrings, with line numbers."""
+    if path.suffix != ".py":
+        return list(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
+    tree = _tree(path)
+    alone = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    return [
+        (node.lineno, node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in alone
+    ]
+
+
+_OLDEST_PYTHON = re.compile(
+    r"(?:Python|python|minimum:?|requires?)[ >=*`]*3\.(\d+)(?:\.x)?[`*]*(?:\+| or (?:higher|later|newer|above))"
+    r"|(?:minimum|at least)[^.\n]{0,20} 3\.(\d+)"
+)
+
+
+def test_every_text_about_the_oldest_python_agrees_with_pyproject():
+    """C201: the floor moved to 3.11, and --validate-config and --help still asked for 3.14."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    oldest = int(re.fullmatch(r">=3\.(\d+)", project["requires-python"])[1])
+    found, problems = 0, []
+    for path in [*DOCUMENTS, *SOURCES]:
+        for number, text in _strings_of(path):
+            for match in _OLDEST_PYTHON.finditer(text):
+                found += 1
+                if int(match[1] or match[2]) != oldest:
+                    problems.append(f"{path.relative_to(ROOT)}:{number}: {match[0]}")
+    for path in SOURCES:
+        for node in ast.walk(_tree(path)):
+            if re.fullmatch(r"\(3, \d+(, \d+)?\)", ast.unparse(node)) and isinstance(node, ast.Tuple):
+                if (path.name, ast.unparse(node)) != ("constants.py", f"(3, {oldest})"):
+                    problems.append(f"{path.relative_to(ROOT)}:{node.lineno}: {ast.unparse(node)}")
+    assert found > 5, "The pattern finds no text about the oldest Python version any more."
+    assert not problems, (
+        f"requires-python in pyproject.toml is >=3.{oldest}. Correct the texts, and compare sys.version_info only with "
+        "MIN_PYTHON_VERSION from core/constants.py:\n" + "\n".join(problems)
+    )
+
+
+def test_every_command_name_in_a_message_exists():
+    """G062: messages named ``python cja_sdr_generator.py`` after the command had another name."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    problems = []
+    for path in [*SOURCES, *DOCUMENTS]:
+        for number, text in _strings_of(path):
+            scripts = re.findall(r"\bpython3? ((?:scripts/|src/)?\w+\.py)\b", text) if path.suffix == ".py" else []
+            problems += [
+                f"{path.relative_to(ROOT)}:{number}: {name}" for name in scripts if not (ROOT / name).is_file()
+            ]
+            problems += [
+                f"{path.relative_to(ROOT)}:{number}: {name}"
+                for name in re.findall(r"(?:^|[\s`'\"(])(cja[\w-]*(?:\.py)?) --[a-z]", text)
+                if name not in project["scripts"]
+            ]
+    assert not problems, f"The commands are {sorted(project['scripts'])}:\n" + "\n".join(problems)
+
+
+@pytest.fixture(scope="module")
+def written_names(tmp_path_factory) -> list[str]:
+    """The files that the reports of one data view have, for every format."""
+    result = run_cli((DV_ID, "--format", "all"), Workspace.create(tmp_path_factory.mktemp("names")))
+    assert result.exit_code == 0, result.describe()
+    return sorted({name.split("/")[0] for name in result.written if "SDR" in name and not name.startswith("logs")})
+
+
+def test_the_file_names_in_the_docs_are_the_real_ones(written_names):
+    """C331: the docs named ``SDR_<name>_<date>.xlsx``, which the tool never wrote."""
+    extensions = "|".join(sorted({re.split(r"_SDR", name)[1].lstrip("._") for name in written_names}))
+    token = re.compile(rf"[\w<>{{}}\[\]*-]*SDR[\w<>{{}}\[\]*]*?(?:\.(?:{extensions})\b|_csv/)")
+    # The parts between the fixed words are the name and the ID of the data view.
+    real = [re.escape(name).replace(re.escape("Contract One_dv_contract_one"), r"\S+") for name in written_names]
+    found, problems = 0, []
+    for path in [*DOCUMENTS, *SCRIPTS, *MANIFESTS]:
+        for number, text in _strings_of(path):
+            for name in [word.rstrip("/") for word in token.findall(text)]:
+                found += 1
+                if "*" in name:
+                    right = any(fnmatch(one, name) for one in written_names)
+                else:
+                    right = any(re.fullmatch(one, name) for one in real)
+                if not right:
+                    problems.append(f"{path.relative_to(ROOT)}:{number}: {name}")
+    assert found > 10, "The pattern finds no file names in the docs any more."
+    assert not problems, f"The tool writes {written_names}. Correct:\n" + "\n".join(problems)
+
+
+@cache
+def _tables_of_the_code() -> dict[str, dict[str, str]]:
+    """Return every constant of ``src`` that is a dict from text to text."""
+    found = {}
+    for path in SOURCES:
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict):
+                with contextlib.suppress(ValueError, TypeError):
+                    table = ast.literal_eval(node.value)
+                    if len(table) > 4 and all(isinstance(item, str) for pair in table.items() for item in pair):
+                        target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+                        found[f"{path.relative_to(ROOT)}:{ast.unparse(target)}"] = table
+    return found
+
+
+def _tables_in(path: Path) -> list[tuple[int, dict[str, str]]]:
+    """Return the first two columns of every table of a document."""
+    tables: list[tuple[int, dict[str, str]]] = []
+    before = 0
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        cells = [cell.strip().strip("`") for cell in line.strip().strip("|").split("|")]
+        if not line.strip().startswith("|") or len(cells) < 2:
+            continue
+        if number != before + 1:
+            tables.append((number, {}))
+        before = number
+        tables[-1][1][cells[0]] = cells[1]
+    return tables
+
+
+def test_the_tables_in_the_docs_have_the_names_of_the_code():
+    """G044: the table of display names had seven names that the code did not use.
+
+    A table is a copy of the constant that shares most rows with it, when it has the keys and many of the values.
+    """
+    problems, copies = [], 0
+    for path in DOCUMENTS:
+        for number, table in _tables_in(path):
+            rows = table.items()
+            name, code = max(_tables_of_the_code().items(), key=lambda item: len(rows & item[1].items()))
+            shared = table.keys() & code.keys()
+            right = {key for key, _ in rows & code.items()}
+            if len(shared) < max(5, 0.6 * len(table)) or len(right) < 0.4 * len(shared):
+                continue
+            copies += 1
+            problems += [
+                f"{path.relative_to(ROOT)}:{number}: {key} is {code[key]!r} in the code and not {table[key]!r} ({name})"
+                for key in sorted(shared - right)
+            ]
+    assert copies, "No table of the docs is a copy of a constant any more."
+    assert not problems, "\n".join(problems)
+
+
+def test_the_texts_about_exit_codes_name_every_cause():
+    """C125: the texts explained code 2 only as a found difference, but a wrong option also exits 2."""
+    from cja_auto_sdr.core.exit_codes import explain_exit_code, print_exit_codes
+
+    causes = {"a wrong option": (validate(("--not-an-option",)).exit_code, r"(?i)usage|(unknown|wrong|invalid) option")}
+    problems = []
+    for cause, (code, words) in causes.items():
+        texts = {}
+        for name, show in {
+            "--exit-codes": lambda: print_exit_codes(banner_width=80),
+            f"--explain-exit-code {code}": lambda code=code: explain_exit_code(code, file=sys.stdout),
+        }.items():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                show()
+            texts[name] = out.getvalue()
+        texts["--help"] = PARSER.epilog or ""
+        for name, text in texts.items():
+            row = (
+                text
+                if "explain" in name
+                else "\n".join(re.findall(rf"^\s*{code}\s.*(?:\n\s{{6,}}.*)*", text, re.MULTILINE))
+            )
+            if not re.search(words, row):
+                problems.append(f"{name} does not say that {cause} exits {code}: {row!r}")
+    assert not problems, "\n".join(problems)
