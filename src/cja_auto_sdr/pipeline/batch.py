@@ -13,10 +13,11 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
-from cja_auto_sdr.core.error_output import errors_as_json, report_failed_result
+from cja_auto_sdr.core.error_output import errors_as_json, report_error, report_failed_result
 from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
+from cja_auto_sdr.core.pools import interrupts_held_back
 from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.pipeline.models import BatchConfig
 
@@ -203,7 +204,13 @@ class BatchProcessor:
         self.logger.info("=" * generator.BANNER_WIDTH)
 
         batch_start_time = time.monotonic()
-        results: dict[str, Any] = {"successful": [], "failed": [], "total": len(data_view_ids), "total_duration": 0}
+        results: dict[str, Any] = {
+            "successful": [],
+            "failed": [],
+            "not_processed": [],  # IDs of the data views that a stop after a failure took out of the queue
+            "total": len(data_view_ids),
+            "total_duration": 0,
+        }
 
         worker_args = [
             generator.WorkerArgs(
@@ -248,9 +255,11 @@ class BatchProcessor:
 
         try:
             with generator.ProcessPoolExecutor(max_workers=self.workers) as executor:
-                future_to_dv = {
-                    executor.submit(generator.process_single_dataview_worker, wa): wa.data_view_id for wa in worker_args
-                }
+                with interrupts_held_back():  # submit() starts the worker processes.
+                    future_to_dv = {
+                        executor.submit(generator.process_single_dataview_worker, wa): wa.data_view_id
+                        for wa in worker_args
+                    }
 
                 with generator.tqdm(
                     total=len(data_view_ids),
@@ -321,6 +330,7 @@ class BatchProcessor:
                         Blocks on running workers like the executor's own ``with`` exit would.
                         """
                         cancelled = {f: f.cancel() for f in future_to_dv}
+                        results["not_processed"] = [future_to_dv[f] for f in future_to_dv if cancelled[f]]
                         for f in [
                             f for f, was_cancelled in cancelled.items() if not was_cancelled and f not in handled
                         ]:
@@ -452,6 +462,19 @@ class BatchProcessor:
                 self.logger.info("  ✗ %-20s  %s", result.data_view_id, result.error_message)
             _say()
             self.logger.info("")
+
+        not_processed = results.get("not_processed", [])
+        if not_processed:
+            reason = "not processed, because the batch stopped at a failure"
+            self.logger.warning("[%s] %s: %s", self.batch_id, reason, ", ".join(not_processed))
+            if errors_as_json():
+                for dv_id in not_processed:
+                    report_error(f"{dv_id} - {reason}", error_type="not_processed", data_view_id=dv_id)
+            if not (self.quiet and errors_as_json()):
+                print(generator.ConsoleColors.warning(f"Data views {reason}:"), file=failure_stream)
+                for dv_id in not_processed:
+                    print(f"  - {dv_id}", file=failure_stream)
+                _say()
 
         _say("=" * generator.BANNER_WIDTH)
         self.logger.info("=" * generator.BANNER_WIDTH)

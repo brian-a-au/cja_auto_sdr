@@ -307,7 +307,7 @@ Register-ScheduledTask -Action $weeklyAction -Trigger $weeklyTrigger -TaskName "
 ### 2. Error Handling
 
 ```bash
-# Stop on first error (default, good for testing)
+# Stop on first error (default, good for testing). The summary names the data views that were not processed
 cja_auto_sdr --batch dv_1 dv_2 dv_3
 
 # Continue on error (good for production, get as many as possible)

@@ -117,6 +117,27 @@ def test_signal_ends_a_long_run(mode, stop, tmp_path):
         assert again.exit_code == 0, f"The stopped run blocks the next one, e.g. with its lock.\n{again.describe()}"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no process groups")
+def test_ctrl_c_reaches_a_worker_that_waits_for_its_next_data_view(tmp_path):
+    """One worker is done and idle, and the other one still waits for the service."""
+    workspace = Workspace.create(tmp_path)
+    marker = tmp_path / "request_started"
+    slow = healthy_org().fail("dv_contract_one/(metrics|dimensions)$", delay=5)
+    argv = (*MODES_BY_NAME["batch"].argv, "--workers", "2", "--format", "json")
+    process = _start(argv, workspace, slow, {DELAY_MARKER_VARIABLE: str(marker)})
+    deadline = time.monotonic() + TIME_LIMIT
+    while process.poll() is None and time.monotonic() < deadline:
+        logs = "".join(path.read_text("utf-8") for path in workspace.root.rglob("SDR_Batch_Generation_*.log"))
+        if marker.exists() and "dv_contract_two: SUCCESS" in logs:
+            break  # The main process has the result, so that worker asks for the next data view.
+        time.sleep(0.05)
+    assert process.poll() is None, _finish(process, argv).describe()
+    os.killpg(process.pid, signal.SIGINT)
+    result = _finish(process, argv)
+    assert result.exit_code == 128 + signal.SIGINT, result.describe()
+    assert not traceback_problems(result), result.describe()
+
+
 PIPE_MODES = [
     MODES_BY_NAME[name] for name in ("list_dataviews", "exit_codes", "sdr", "quality_report", "org_report", "diff")
 ]

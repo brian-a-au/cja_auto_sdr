@@ -117,6 +117,8 @@ def test_a_batch_accounts_for_every_data_view(options, tmp_path):
             (summary["inputs"]["resolved_data_views"] != ids, "the summary does not name every requested data view"),
             (summary["result_counts"]["successful"] + summary["result_counts"]["failed"] != len(order.started),
              f"counts {summary['result_counts']} for {len(order.started)} started data views"),
+            (set(ids) - set(order.started) - {dv_id for dv_id in ids if f'"{dv_id} - not processed' in result.stderr},
+             f"only {sorted(order.started)} started, and stderr does not name the others"),
             (result.exit_code != 1, f"exit code {result.exit_code} although a data view failed"),
         ):  # fmt: skip
             if wrong:
