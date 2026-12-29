@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import FrameType, SimpleNamespace
 from typing import Any
@@ -165,7 +166,11 @@ def _most_late_requests(name: str, requests_for_one_report: int) -> int:
 
 
 class InterruptAtRequest:
-    """Presses Ctrl+C during the given API request, and counts the requests that start later."""
+    """Presses Ctrl+C during the given API request, and counts the requests that start later.
+
+    From then on no request ends before the main thread shuts its pool down. Otherwise a worker could end its job
+    before the main thread wakes up, and take one more from the queue. The count would depend on the machine.
+    """
 
     def __init__(self, position: int):
         self.position = position
@@ -173,9 +178,19 @@ class InterruptAtRequest:
         self.after = 0
         self.running = 0
         self.lock = threading.Lock()
+        self.pool_is_shut_down = threading.Event()
 
     def start(self) -> None:
         self.real = request = requests.Session.request
+        self.real_shutdown = shutdown = ThreadPoolExecutor.shutdown
+
+        def tell(pool: ThreadPoolExecutor, wait: bool = True, *, cancel_futures: bool = False) -> None:
+            if self.seen >= self.position and threading.current_thread() is threading.main_thread():
+                shutdown(pool, wait=False, cancel_futures=cancel_futures)
+                self.pool_is_shut_down.set()
+            shutdown(pool, wait=wait, cancel_futures=cancel_futures)
+
+        ThreadPoolExecutor.shutdown = tell  # type: ignore[method-assign]
 
         def interrupt(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
             with self.lock:
@@ -189,6 +204,8 @@ class InterruptAtRequest:
                 time.sleep(0.005)  # slower than the main thread, so the queue fills
                 return request(session, method, url, **kwargs)
             finally:
+                if self.seen >= self.position and threading.current_thread() is not threading.main_thread():
+                    self.pool_is_shut_down.wait(5)
                 with self.lock:
                     self.running -= 1
 
@@ -196,7 +213,9 @@ class InterruptAtRequest:
 
     def stop(self) -> None:
         self.running_at_exit = self.running
+        self.pool_is_shut_down.set()
         requests.Session.request = self.real  # type: ignore[method-assign]
+        ThreadPoolExecutor.shutdown = self.real_shutdown  # type: ignore[method-assign]
 
 
 @pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a signal for the main thread")
