@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.19.0] - 2026-12-29
+
 ### Changed
 
 - **Every option that a command does not use now gives a warning on stderr.** Version 3.18.0 did this for a few options, such as `--git-commit` with `--diff`. Now each command knows which options it uses, and a warning names the others, for example `Warning: --workers has no effect with --list-snapshots.` An option that needs another one, such as `--cache-size` without `--enable-cache`, and an option with an empty value also give a warning. The exit code does not change. In the JSON modes the warning is one JSON line on stderr. See [Options That a Command Does Not Use](docs/CLI_REFERENCE.md#options-that-a-command-does-not-use).
