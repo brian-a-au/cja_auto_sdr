@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.error_output import report_error
 from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
+from cja_auto_sdr.inventory.utils import HIGH_COMPLEXITY_SCORE
 
 if TYPE_CHECKING:
     from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventory
@@ -77,7 +78,7 @@ def display_inventory_summary(
         derived_summary = derived_inventory.get_summary()
         summary["inventories"]["derived_fields"] = derived_summary
 
-        # Collect high-complexity items (>=70)
+        # Collect high-complexity items
         high_complexity_items.extend(
             {
                 "type": "Derived Field",
@@ -86,7 +87,7 @@ def display_inventory_summary(
                 "summary": field.logic_summary[:60] + "..." if len(field.logic_summary) > 60 else field.logic_summary,
             }
             for field in derived_inventory.fields
-            if field.complexity_score >= 70
+            if field.complexity_score >= HIGH_COMPLEXITY_SCORE
         )
 
     # Process calculated metrics inventory
@@ -94,7 +95,7 @@ def display_inventory_summary(
         calc_summary = calculated_inventory.get_summary()
         summary["inventories"]["calculated_metrics"] = calc_summary
 
-        # Collect high-complexity items (>=70)
+        # Collect high-complexity items
         high_complexity_items.extend(
             {
                 "type": "Calculated Metric",
@@ -105,7 +106,7 @@ def display_inventory_summary(
                 else metric.formula_summary,
             }
             for metric in calculated_inventory.metrics
-            if metric.complexity_score >= 70
+            if metric.complexity_score >= HIGH_COMPLEXITY_SCORE
         )
 
     # Process segments inventory
@@ -113,7 +114,7 @@ def display_inventory_summary(
         seg_summary = segments_inventory.get_summary()
         summary["inventories"]["segments"] = seg_summary
 
-        # Collect high-complexity items (>=70)
+        # Collect high-complexity items
         high_complexity_items.extend(
             {
                 "type": "Segment",
@@ -124,7 +125,7 @@ def display_inventory_summary(
                 else segment.definition_summary,
             }
             for segment in segments_inventory.segments
-            if segment.complexity_score >= 70
+            if segment.complexity_score >= HIGH_COMPLEXITY_SCORE
         )
 
     # Sort high-complexity items by score descending

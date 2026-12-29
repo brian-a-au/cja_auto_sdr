@@ -3167,7 +3167,7 @@ def validate_data_view(cja: cjapy.CJA, data_view_id: str, logger: AnyLogger) -> 
             # Try to list available data views to provide context
             available_count = None
             try:
-                available_dvs = list_data_views(cja, logger)
+                available_dvs = list_data_views(cja)
                 normalized_dvs = (
                     []
                     if available_dvs is None
@@ -4996,7 +4996,7 @@ def run_dry_run(
 
         # Test API with getDataViews call (with retry for transient errors)
         available_dvs = make_api_call_with_retry(
-            partial(list_data_views, cja, logger),
+            partial(list_data_views, cja),
             logger=logger,
             operation_name="getDataViews (dry-run)",
         )
@@ -5412,7 +5412,7 @@ def get_cached_data_views(cja: cjapy.CJA, cache_key: str, logger: AnyLogger) -> 
 
     # Fetch from API
     logger.debug("Fetching data views from API (cache miss)")
-    available_dvs = list_data_views(cja, logger)
+    available_dvs = list_data_views(cja)
 
     if available_dvs is None:
         return []
@@ -6634,6 +6634,25 @@ def _org_report_failure_type(error: Exception, *, signed_in: bool) -> str:
     if not signed_in or isinstance(error, (ConnectionError, TimeoutError, RequestException)):
         return "connectivity_error"
     return "output_error" if isinstance(error, OSError) else "org_report_error"
+
+
+def _warn_org_sections_left_out(args: argparse.Namespace, output_format: str) -> None:
+    """Say so when the user asks for a section that no chosen format of the org report shows."""
+    if _resolve_requested_output_formats(output_format) & {"console", "json"}:
+        return
+    options = {
+        "org_audit_naming": "--audit-naming",
+        "org_flag_stale": "--flag-stale",
+        "org_owner_summary": "--owner-summary",
+    }
+    asked = [option for dest, option in options.items() if getattr(args, dest, False)]
+    if asked:
+        _print_setting_warning(
+            args,
+            f"the results of {', '.join(asked)} are not in the {output_format} report; "
+            "use --format console or --format json to see them",
+            warning_type="ineffective_option",
+        )
 
 
 def run_org_report(
@@ -8014,6 +8033,8 @@ def _dispatch_post_validation_report_modes(
                 scope=f"with {'--org-stats' if stats_only else '--org-report'} --format {output_format}",
                 hint=f"use --format json{'' if stats_only else ', excel, csv, html or markdown'} to write a file",
             )
+        if not stats_only:
+            _warn_org_sections_left_out(args, output_format)
         resolved_output_path = _resolve_org_report_output_path(args, output_format=output_format)
         org_report_quiet = _resolve_org_report_quiet(args, output_path=resolved_output_path)
 

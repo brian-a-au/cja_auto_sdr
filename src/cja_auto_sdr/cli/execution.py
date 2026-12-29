@@ -274,20 +274,6 @@ def _resolve_sdr_processing_mode(
     return "single"
 
 
-def _resolve_shared_cache_active(
-    args: argparse.Namespace,
-    *,
-    processing_mode: str,
-) -> bool:
-    """Report shared-cache activation only when the batch executor can instantiate it."""
-    return bool(
-        processing_mode == "batch"
-        and getattr(args, "shared_cache", False)
-        and getattr(args, "enable_cache", True)
-        and not getattr(args, "skip_validation", False)
-    )
-
-
 def _build_run_summary_execution_settings(
     *,
     processing_mode: str,
@@ -449,16 +435,6 @@ def prepare_sdr_execution_context(
         )
 
     # --- Execution metadata for run-summary enrichment ---
-    # shared-cache activation must follow the effective processing path, not
-    # just raw CLI intent. Quality-report mode stays sequential even when
-    # multiple data views are supplied, so it cannot activate the shared cache.
-    processing_mode = _resolve_sdr_processing_mode(
-        args,
-        data_views=data_views,
-        quality_report_only=quality_report_only,
-    )
-    shared_cache_active = _resolve_shared_cache_active(args, processing_mode=processing_mode)
-
     return {
         "effective_log_level": effective_log_level,
         "quality_report_format": quality_report_format,
@@ -470,7 +446,7 @@ def prepare_sdr_execution_context(
         "inventory_order": inventory_order,
         "api_auto_tune_requested": api_tuning_config is not None,
         "circuit_breaker_enabled": circuit_breaker_config is not None,
-        "shared_cache_active": shared_cache_active,
+        "shared_cache_active": False,  # --shared-cache has no effect. The field stays until 4.0.
     }
 
 
@@ -502,13 +478,9 @@ def _run_quality_report_mode(
             log_level=effective_log_level,
             log_format=args.log_format,
             output_format=sdr_format,
-            enable_cache=args.enable_cache,
-            cache_size=args.cache_size,
-            cache_ttl=args.cache_ttl,
             quiet=args.quiet,
             skip_validation=args.skip_validation,
             max_issues=args.max_issues,
-            clear_cache=args.clear_cache,
             show_timings=args.show_timings,
             metrics_only=getattr(args, "metrics_only", False),
             dimensions_only=getattr(args, "dimensions_only", False),
@@ -613,18 +585,13 @@ def _run_batch_mode(
         log_level=effective_log_level,
         log_format=args.log_format,
         output_format=sdr_format,
-        enable_cache=args.enable_cache,
-        cache_size=args.cache_size,
-        cache_ttl=args.cache_ttl,
         quiet=args.quiet,
         skip_validation=args.skip_validation,
         max_issues=args.max_issues,
-        clear_cache=args.clear_cache,
         show_timings=args.show_timings,
         metrics_only=getattr(args, "metrics_only", False),
         dimensions_only=getattr(args, "dimensions_only", False),
         profile=getattr(args, "profile", None),
-        shared_cache=getattr(args, "shared_cache", False),
         api_tuning_config=api_tuning_config,
         circuit_breaker_config=circuit_breaker_config,
         include_derived_inventory=getattr(args, "include_derived_inventory", False),
@@ -827,9 +794,9 @@ def _handle_single_mode_git_commit(args: argparse.Namespace, result: ProcessingR
             if getattr(args, "git_push", False):
                 if push_marker in commit_result:
                     push_reason = push_tail.removesuffix(")").strip() or "unknown error"
-                    print(generator.ConsoleColors.warning(f"  Push failed: {push_reason}"))
-                else:
-                    print(generator.ConsoleColors.success("  Pushed to remote"))
+                    print(generator.ConsoleColors.error(f"  Push failed: {push_reason}"))
+                    return False
+                print(generator.ConsoleColors.success("  Pushed to remote"))
     else:
         print(generator.ConsoleColors.error(f"  Git commit failed: {commit_result}"))
         return False
@@ -912,13 +879,9 @@ def _run_single_mode(
         log_level=effective_log_level,
         log_format=args.log_format,
         output_format=sdr_format,
-        enable_cache=args.enable_cache,
-        cache_size=args.cache_size,
-        cache_ttl=args.cache_ttl,
         quiet=args.quiet,
         skip_validation=args.skip_validation,
         max_issues=args.max_issues,
-        clear_cache=args.clear_cache,
         show_timings=args.show_timings,
         metrics_only=getattr(args, "metrics_only", False),
         dimensions_only=getattr(args, "dimensions_only", False),
@@ -1067,6 +1030,6 @@ def execute_sdr_processing_modes(
         effective_workers=result.get("effective_workers"),
         api_auto_tune_requested=api_auto_tune_requested,
         circuit_breaker_enabled=circuit_breaker_enabled,
-        shared_cache_active=_resolve_shared_cache_active(args, processing_mode=processing_mode),
+        shared_cache_active=False,
     )
     return result

@@ -282,31 +282,39 @@ def build_catalog_row_properties(
     tool_version: str,
     captured_at: str | None = None,
     now: dt.datetime | None = None,
+    for_update: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Build the Notion ``properties`` payload for an org-report catalog row.
 
     Unlike ``build_row_properties``, this version accepts pre-counted metric and
     dimension counts directly (from the org-report summary), leaving unmeasured
     columns (Segments, Calculated Metrics, Derived Fields) as ``None`` and
-    Data Quality as "unknown".
+    Data Quality as "unknown". With ``for_update`` the columns that an org report does
+    not measure are left out, so the row keeps what an earlier SDR run wrote. The quality
+    status is "unknown" also on update, for the reason in ``build_row_properties``.
     """
     now = now or dt.datetime.now(dt.UTC)
     sdr_page_url = f"notion://pages/{page_id}" if page_id else ""
-    return {
-        "Name": {"title": _title(data_view_name)},
-        "Data View ID": {"rich_text": _rt(data_view_id)},
-        "SDR Page": {"rich_text": _rt(sdr_page_url)},
-        "Last Updated": {"date": {"start": now.isoformat()}},
-        "Tool Version": {"rich_text": _rt(tool_version)},
-        "Captured At": {"date": _iso_date_value(captured_at)},
+    not_measured: dict[str, dict[str, Any]] = {
         "Currency": {"rich_text": _rt("")},
         "Timezone": {"rich_text": _rt("")},
-        "Metrics Count": {"number": metrics_count},
-        "Dimensions Count": {"number": dimensions_count},
         "Segments Count": {"number": None},
         "Calculated Metrics Count": {"number": None},
         "Derived Fields Count": {"number": None},
+    }
+    if not sdr_page_url:
+        not_measured["SDR Page"] = {"rich_text": _rt("")}
+    return {
+        "Name": {"title": _title(data_view_name)},
+        "Data View ID": {"rich_text": _rt(data_view_id)},
+        **({"SDR Page": {"rich_text": _rt(sdr_page_url)}} if sdr_page_url else {}),
+        "Last Updated": {"date": {"start": now.isoformat()}},
+        "Tool Version": {"rich_text": _rt(tool_version)},
+        "Captured At": {"date": _iso_date_value(captured_at)},
+        "Metrics Count": {"number": metrics_count},
+        "Dimensions Count": {"number": dimensions_count},
         "Data Quality": {"select": {"name": "unknown"}},
+        **({} if for_update else not_measured),
     }
 
 

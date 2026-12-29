@@ -197,7 +197,7 @@ An option that the command does not use is never ignored without a message. The 
 
 ```text
 Warning: --workers, --max-issues have no effect with --list-snapshots.
-Warning: --cache-size has no effect without --enable-cache.
+Warning: --circuit-timeout has no effect without --circuit-breaker.
 Warning: --filter has no effect with an empty value.
 ```
 
@@ -313,10 +313,10 @@ Drill into individual data view resources. These commands let you inspect a sing
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--enable-cache` | Enable validation result caching | False |
-| `--clear-cache` | Clear cache before processing | False |
-| `--cache-size N` | Maximum cached entries | 1000 |
-| `--cache-ttl N` | Cache time-to-live in seconds | 3600 |
+| `--enable-cache` | No effect. It will be removed in version 4.0 | False |
+| `--clear-cache` | No effect. It will be removed in version 4.0 | False |
+| `--cache-size N` | No effect. It will be removed in version 4.0 | 1000 |
+| `--cache-ttl N` | No effect. It will be removed in version 4.0 | 3600 |
 
 ### Retry Configuration
 
@@ -505,7 +505,7 @@ Requested gates appear in JSON `governance_checks` and run-summary `details.gove
 | `--circuit-breaker` | Count failed API requests of one data view and reject new ones after repeated failures. It does not stop the requests of the other data views in a batch. See [PERFORMANCE.md](PERFORMANCE.md#circuit-breaker-pattern) | False |
 | `--circuit-failure-threshold N` | Consecutive failures before opening circuit | 5 |
 | `--circuit-timeout SECONDS` | Recovery timeout before retrying (OPEN → HALF_OPEN) | 30 |
-| `--shared-cache` | Share validation cache across batch workers (multiprocessing) | False |
+| `--shared-cache` | No effect. It will be removed in version 4.0 | False |
 
 ### Inventory Options
 
@@ -1161,9 +1161,6 @@ cja_auto_sdr dv_12345 --production
 # Skip validation for faster processing
 cja_auto_sdr dv_12345 --skip-validation
 
-# Enable caching for repeated runs
-cja_auto_sdr dv_12345 --enable-cache
-
 # Quiet mode
 cja_auto_sdr dv_12345 --quiet
 
@@ -1204,10 +1201,9 @@ cja_auto_sdr --batch \
   --continue-on-error \
   --log-level WARNING
 
-# Optimized run with caching
+# Run with little output and no validation
 cja_auto_sdr dv_12345 \
   --production \
-  --enable-cache \
   --skip-validation
 
 # Read data views from file

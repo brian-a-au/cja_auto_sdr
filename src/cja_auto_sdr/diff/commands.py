@@ -835,6 +835,8 @@ def handle_diff_snapshot_command(
                 except generator.RECOVERABLE_OPTIONAL_INVENTORY_EXCEPTIONS as e:
                     raise _annotate_snapshot_failure(e, stage="segments_inventory") from e
 
+            target_snapshot.set_version_for_inventories()
+
             if not quiet and not quiet_diff:
                 print()
 

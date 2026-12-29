@@ -117,7 +117,7 @@ def generate_sample_config(output_path: str = "config.sample.json") -> bool:
 def _read_config_status_file(config_file: str, logger: AnyLogger) -> tuple[dict[str, Any] | None, str | None]:
     """Read config JSON for --config-status and return a controlled error message on failure."""
     try:
-        with open(config_file, encoding="utf-8") as f:
+        with open(config_file, encoding="utf-8-sig") as f:
             payload = load_json(f)
     except json.JSONDecodeError:
         return None, f"{config_file} is not valid JSON"

@@ -296,6 +296,9 @@ def coerce_display_text(value: object, fallback: str = "") -> str:
 
 # ==================== COMPLEXITY SCORING ====================
 
+HIGH_COMPLEXITY_SCORE = 75
+"""From this score on, an item counts as highly complex in every count and every list."""
+
 
 def compute_complexity_score(
     factors: dict[str, int],
@@ -446,6 +449,7 @@ def validate_required_id(
 # ==================== MODULE EXPORTS ====================
 
 __all__ = [
+    "HIGH_COMPLEXITY_SCORE",
     "BatchProcessingStats",
     "__version__",
     "coerce_display_text",

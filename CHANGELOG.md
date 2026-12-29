@@ -9,8 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **The validation cache options have no effect now:** `--enable-cache`, `--clear-cache`, `--cache-size`, `--cache-ttl` and `--shared-cache`. The cache started empty in each run, and a run validates each data view once, so it saved no time. The tool prints a warning when you use one of them. Version 4.0 will remove them.
+
+### Changed
+
+- **A failed `--git-push` now exits 1.** The tool printed "Push failed" and exited 0. This includes a new snapshot repository that has no remote. The commit is kept.
+- **The summary of a calculated metric shows its numbers.** A formula such as `revenue / orders * 100` lost the 100, and a percentile lost its number. A comparison with an older snapshot does not report the new text as a change.
+- **Snapshots with inventories have `snapshot_version` 2.0,** as the documentation says. They were marked 1.0. The tool reads both.
+- **cjapy 0.3.2.post1 or later is required.** It reads all pages of the data view list, so the tool no longer needs its own warning about data views that may be missing.
+
 ### Fixed
 
+- **A request to Adobe could wait for ever** when a connection stayed open without an answer. The tool now waits up to 30 seconds for a connection and up to 120 seconds for data.
+- **`--org-report --format notion` removed counts from existing rows** in the Notion database, such as the number of segments that an SDR run had written. It now leaves the columns that it does not measure as they are. The Data Quality column still changes to `unknown`.
+- **`--audit-naming`, `--flag-stale` and `--owner-summary` gave no result and no message** in the Excel, CSV, HTML, Markdown and Notion org reports. A warning now says that only the console and JSON reports show them.
+- **The list of highly complex items in the inventory summary started at a score of 70,** and the count started at 75. Both now use 75.
+- **A `config.json` that starts with a byte order mark** was rejected. Some Windows editors write this mark.
+- **Two examples in `--help` used `--batch dv_*`,** which does not work, because the tool does not expand wildcards.
 - **Ctrl+C could still hang in rare cases on Python 3.11 and 3.12:** the fix in 3.19.0 did not cover a lock of the Python logging module itself. The threads that still ran could then wait for ever.
 
 ## [3.19.0] - 2026-12-29

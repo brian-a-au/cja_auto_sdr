@@ -660,7 +660,7 @@ class OrgComponentAnalyzer:
             raise ValueError("--sample must be at least 1")
 
         try:
-            listing = list_data_views(self.cja, self.logger)
+            listing = list_data_views(self.cja)
         except Exception as e:  # API boundary. The caller reads listing_error.
             self.logger.debug("Failed to list data views: %s", error_text(e), exc_info=True)
             self.listing_error = e

@@ -162,11 +162,13 @@ OPTION_COMMANDS: Mapping[str, frozenset[str]] = {
     "continue_on_error": _SDR | {"org_report"},
     "skip_validation": _GENERATE,
     # --inventory-only runs no validation, so there is nothing to cache or to limit.
-    "enable_cache": _CHECKED,
-    "clear_cache": _CHECKED,
-    "cache_size": _CHECKED,
-    "cache_ttl": _CHECKED,
-    "shared_cache": frozenset({"batch"}),
+    # The validation cache started empty in each run, and a run validates each data view once. So it never
+    # saved time. The options stay until 4.0, so that scripts which pass them still work.
+    "enable_cache": frozenset(),
+    "clear_cache": frozenset(),
+    "cache_size": frozenset(),
+    "cache_ttl": frozenset(),
+    "shared_cache": frozenset(),
     "api_auto_tune": _SDR,
     "api_min_workers": _SDR,
     "api_max_workers": _SDR,
@@ -312,10 +314,6 @@ too. An option that is neither here nor in ``SHARED_OPTIONS`` fails a test.
 """
 
 OPTION_NEEDS: Mapping[str, tuple[str, ...]] = {
-    "clear_cache": ("enable_cache",),
-    "cache_size": ("enable_cache",),
-    "cache_ttl": ("enable_cache",),
-    "shared_cache": ("enable_cache",),
     "api_min_workers": ("api_auto_tune",),
     "api_max_workers": ("api_auto_tune",),
     "circuit_failure_threshold": ("circuit_breaker",),

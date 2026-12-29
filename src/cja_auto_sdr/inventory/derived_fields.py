@@ -32,6 +32,7 @@ from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.frames import component_records
 from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.inventory.utils import (
+    HIGH_COMPLEXITY_SCORE,
     BatchProcessingStats,
     child_nodes,
     coerce_display_text,
@@ -258,7 +259,7 @@ class DerivedFieldInventory:
             "complexity": {
                 "average": round(self.avg_complexity, 1),
                 "max": round(self.max_complexity, 1),
-                "high_complexity_count": sum(1 for f in self.fields if f.complexity_score >= 75),
+                "high_complexity_count": sum(1 for f in self.fields if f.complexity_score >= HIGH_COMPLEXITY_SCORE),
                 "elevated_complexity_count": sum(1 for f in self.fields if 50 <= f.complexity_score < 75),
             },
             "function_usage": dict(sorted(function_counts.items(), key=lambda x: -x[1])),

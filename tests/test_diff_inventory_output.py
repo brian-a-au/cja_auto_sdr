@@ -1372,11 +1372,23 @@ class TestDisplayInventorySummary:
             output_format="console",
         )
 
-        # High complexity items should be collected (score >= 70)
+        # High complexity items should be collected (score >= 75)
         assert len(result["high_complexity_items"]) == 3  # DF1=90, Seg A=80, RPV=75
         # Should be sorted by complexity descending
         scores = [item["complexity"] for item in result["high_complexity_items"]]
         assert scores == sorted(scores, reverse=True)
+
+    @pytest.mark.parametrize(("score", "listed"), [(74.9, False), (75, True)])
+    def test_the_list_uses_the_limit_of_the_count(self, score, listed):
+        """The list began at 70 and the count at 75, so a run showed "High: 0" above a list of items."""
+        inventory = self._make_calculated_inventory()
+        inventory.metrics = [MagicMock(metric_name="RPV", complexity_score=score, formula_summary="a / b")]
+
+        result = display_inventory_summary(
+            data_view_id="dv_test", data_view_name="T", calculated_inventory=inventory, output_format="console"
+        )
+
+        assert bool(result["high_complexity_items"]) is listed
 
     def test_display_high_complexity_item_summary_is_truncated(self):
         calc_inv = MagicMock()

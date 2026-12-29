@@ -88,6 +88,30 @@ def test_serial_iteration_two_good_summaries():
         patch.stopall()
 
 
+@pytest.mark.parametrize("found_by", ["lookup_database_row_id", "find_existing_row_id"])
+def test_an_existing_row_keeps_its_counts(found_by):
+    """The report does not count segments, so an update must not empty that column."""
+    patches = _apply_base_patches()
+    try:
+        from cja_auto_sdr.output.notion_org_publisher import publish_org_report_catalog_to_notion
+
+        patches[f"cja_auto_sdr.output.notion_org_publisher.{found_by}"].return_value = "row-1"
+        publish_org_report_catalog_to_notion(
+            _make_org_report([_make_summary("dv_001", "DV One")]),
+            output_dir="/tmp/test_out",
+            logger=MagicMock(),
+            database_id="db-123",
+            create_database=False,
+        )
+
+        call = patches["cja_auto_sdr.output.notion_org_publisher.upsert_database_row"].call_args
+        assert call.kwargs["existing_row_id"] == "row-1"
+        assert "Segments Count" not in call.kwargs["properties"]
+        assert "Metrics Count" in call.kwargs["properties"]
+    finally:
+        patch.stopall()
+
+
 def test_catalog_row_shape():
     """Catalog row has correct counts and empty/unknown for unmeasured columns."""
     patches = _apply_base_patches()

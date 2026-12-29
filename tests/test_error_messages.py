@@ -38,7 +38,7 @@ class TestErrorMessageHelper:
         msg = ErrorMessageHelper.get_http_error_message(429, "API call")
         assert "Rate Limit Exceeded" in msg
         assert "--workers 2" in msg
-        assert "--enable-cache" in msg
+        assert "--enable-cache" not in msg  # The option has no effect.
 
     def test_http_500_server_error_message(self):
         """Test 500 server error message"""

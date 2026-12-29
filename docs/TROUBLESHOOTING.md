@@ -17,7 +17,6 @@ Comprehensive solutions for issues with the CJA SDR Generator.
 - [Data Quality Issues](#data-quality-issues)
 - [Output & File Errors](#output--file-errors)
 - [Batch Processing Issues](#batch-processing-issues)
-- [Validation Cache Issues](#validation-cache-issues)
 - [Inventory Feature Issues](#inventory-feature-issues)
 - [Git & Repository Issues](#git--repository-issues)
 - [Performance Issues](#performance-issues)
@@ -699,10 +698,7 @@ Name resolution requires an additional API call to fetch all data views:
 
 **Optimization:**
 ```bash
-# Use caching for repeated runs
-uv run cja_auto_sdr "Production Analytics" --enable-cache
-
-# Or use IDs directly if you know them (no lookup needed)
+# Use IDs directly if you know them (no lookup needed)
 uv run cja_auto_sdr dv_677ea9291244fd082f02dd42
 ```
 
@@ -1381,58 +1377,6 @@ ERROR: --workers cannot exceed 256
 
 ---
 
-## Validation Cache Issues
-
-### Understanding the Cache
-
-The validation cache stores data quality check results to avoid redundant processing:
-
-**Cache parameters:**
-| Parameter | Default | CLI Flag |
-|-----------|---------|----------|
-| Enable cache | Off | `--enable-cache` |
-| Cache size | 1000 entries | `--cache-size` |
-| Cache TTL | 3600s (1 hour) | `--cache-ttl` |
-
-### Cache Log Messages
-
-**Debug-level cache messages:**
-```
-DEBUG - Cache HIT: metrics (age: 45s)
-DEBUG - Cache MISS: dimensions
-DEBUG - Cache EXPIRED: metrics (age: 3700s)
-```
-
-### Cache Issues
-
-**Cache not helping performance:**
-- TTL too short
-- Cache size too small
-- Data changing frequently
-
-**Solutions:**
-```bash
-# Increase cache TTL for stable data
-uv run cja_auto_sdr dv_12345 --enable-cache --cache-ttl 7200
-
-# Increase cache size for many data views
-uv run cja_auto_sdr dv_1 dv_2 dv_3 --enable-cache --cache-size 5000
-```
-
-**Clear cache before processing:**
-```bash
-uv run cja_auto_sdr dv_12345 --enable-cache --clear-cache
-```
-
-### Cache Parameter Validation Errors
-
-**Symptoms:**
-```
-ERROR: --cache-size must be at least 1
-ERROR: --cache-ttl must be at least 1 second
-```
-
----
 
 ## Inventory Feature Issues
 
@@ -1752,9 +1696,6 @@ uv run cja_auto_sdr dv_12345 --skip-validation
 # Use production mode (reduces logging)
 uv run cja_auto_sdr dv_12345 --production
 
-# Enable caching for repeated runs (50-90% faster on cache hits)
-uv run cja_auto_sdr dv_12345 --enable-cache
-
 # Use quiet mode (minimal output)
 uv run cja_auto_sdr dv_12345 --quiet
 ```
@@ -1763,7 +1704,7 @@ uv run cja_auto_sdr dv_12345 --quiet
 
 ```bash
 # Optimal batch processing
-uv run cja_auto_sdr dv_1 dv_2 dv_3 --workers 4 --enable-cache
+uv run cja_auto_sdr dv_1 dv_2 dv_3 --workers 4
 
 # Balance speed vs. rate limiting
 uv run cja_auto_sdr dv_1 dv_2 dv_3 --workers 2 --retry-base-delay 1.5

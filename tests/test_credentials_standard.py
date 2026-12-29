@@ -2899,32 +2899,34 @@ class TestSignInAgainInTheProductStep:
         stub = MagicMock()
         monkeypatch.setattr(requests, "post", stub)
         answer = profiles._ProductAnswer()
+        before = cjapy.connector.requests
 
         with profiles._record_sign_in_again_status(answer):
             assert requests.post is stub
 
-        assert cjapy.connector.requests is requests
+        assert cjapy.connector.requests is before
 
     def test_the_connector_gets_its_requests_back_when_the_client_fails(self, monkeypatch, capsys):
         factory = _cjapy_that_signs_in_again(monkeypatch, 200, b"{}")
 
         _run_profile_test_signing_in_again(capsys, factory)
 
-        assert cjapy.connector.requests is requests
+        assert not isinstance(cjapy.connector.requests, profiles._RequestsWithRecordedPost)
 
     def test_the_connector_gets_its_requests_back_when_the_block_raises(self):
         answer = profiles._ProductAnswer()
+        before = cjapy.connector.requests
 
         raised = False
         try:
             with profiles._record_sign_in_again_status(answer):
-                assert cjapy.connector.requests is not requests
+                assert cjapy.connector.requests is not before
                 raise RuntimeError("stubbed")
         except RuntimeError:
             raised = True
 
         assert raised
-        assert cjapy.connector.requests is requests
+        assert cjapy.connector.requests is before
 
     def test_adobes_answer_is_cut_to_200_characters_after_the_secret_is_removed(self, monkeypatch, capsys):
         description = "x" * 150 + CRED_A["secret"] + "y" * 300

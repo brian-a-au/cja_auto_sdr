@@ -51,7 +51,6 @@ _ONE_DATA_VIEW = "it is for several data views, and the command line of the test
 NO_VISIBLE_EFFECT: dict[str, tuple[frozenset[str] | None, str]] = {
     "allow_partial": (None, "it needs an API that answers only in part"),
     "batch": (frozenset({"quality_report"}), _ONE_DATA_VIEW),
-    "cache_ttl": (None, "no time passes in a test"),
     "circuit_timeout": (None, "no time passes in a test"),
     "continue_on_error": (
         frozenset({"sdr", "inventory_only", "quality_report", "org_report"}),
@@ -249,7 +248,7 @@ def test_an_option_of_another_command_is_named_and_changes_nothing(mode, lab):
 
 @pytest.mark.parametrize("mode", MODES, ids=MODE_IDS, scope="module")
 def test_an_option_without_its_companion_is_named_and_changes_nothing(mode, lab):
-    """OPTION_NEEDS: for example --cache-size does nothing without --enable-cache."""
+    """OPTION_NEEDS: for example --circuit-timeout does nothing without --circuit-breaker."""
     command, argv = command_of(mode), base_argv(mode)
     alone = [
         dest

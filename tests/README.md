@@ -263,7 +263,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,729 comprehensive tests**
+**Total: 13,747 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -272,19 +272,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,668 | 223 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,686 | 223 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,771 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,729** | **235** | **unit + integration + e2e + smoke** |
+| `contract` | 2,778 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,747** | **235** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,668 | 223 | `-m "unit and not slow"` |
+| `test-unit` | 12,686 | 223 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,787 | 50 | `-m "smoke or contract"` |
+| `smoke-test` | 2,794 | 50 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -306,7 +306,7 @@ tests/
 | `test_inventory_utils.py` | 61 | Inventory utilities and helpers |
 | `test_segments_inventory.py` | 71 | Segments inventory feature |
 | `test_edge_cases.py` | 35 | Edge cases, configuration dataclasses, custom exceptions |
-| `test_calculated_metrics_inventory.py` | 406 | Calculated metrics inventory feature |
+| `test_calculated_metrics_inventory.py` | 411 | Calculated metrics inventory feature |
 | `test_git_integration.py` | 62 | Git integration, snapshot management, inventory snapshots |
 | `test_output_formats.py` | 40 | CSV, JSON, HTML, Markdown output generation |
 | `test_cja_initialization.py` | 58 | CJA connection and configuration validation |
@@ -351,7 +351,7 @@ tests/
 | `test_main_entry_points.py` | 58 | main() and _main_impl() entry points, dispatch, run_state, run summary |
 | `test_quality_policy_and_run_summary.py` | 188 | Quality policy functions and run summary/status inference |
 | `test_e2e_integration.py` | 16 | End-to-end integration tests with real pipeline, mocked API boundary |
-| `test_api_client.py` | 44 | API client exception paths and error handling |
+| `test_api_client.py` | 45 | API client exception paths and error handling |
 | `test_config_validation.py` | 64 | Configuration validation logic |
 | `test_credentials.py` | 81 | Credential resolution and source selection |
 | `test_credential_lookup_pinned.py` | 32 | Pins which credential the lookup returns for the main source combinations |
@@ -375,7 +375,7 @@ tests/
 | `test_generator_coverage.py` | 161 | Generator utility functions — coercion, normalization, diff formatting |
 | `test_generator_discovery_compat_coverage.py` | 44 | Generator discovery helper parity with extracted list-command implementations |
 | `test_segments_coverage.py` | 78 | Segment comparison operators, container types, sequence variants |
-| `test_diff_inventory_output.py` | 110 | Inventory diff output across all formats (console, JSON, HTML, Excel, MD, CSV) |
+| `test_diff_inventory_output.py` | 112 | Inventory diff output across all formats (console, JSON, HTML, Excel, MD, CSV) |
 | `test_cli_command_handlers.py` | 166 | CLI dispatch for --stats, --org-report, --list-snapshots, discovery inspection, diff config unpacking |
 | `test_profile_management.py` | 57 | Interactive profile creation, import, test, show |
 | `test_snapshot_commands.py` | 94 | Snapshot creation, comparison, name resolution |
@@ -434,7 +434,7 @@ tests/
 | `test_contract_outputs.py` | 80 | Every mode and format with complete, hostile and empty organizations |
 | `test_contract_parity.py` | 26 | All formats of a report show the same values, whole |
 | `test_contract_inventory_parsers.py` | 91 | Unknown functions, random formulas and damaged definitions |
-| `test_contract_metamorphic.py` | 31 | Hash seed, row and thread order, caches, filters and reversed diffs |
+| `test_contract_metamorphic.py` | 38 | Hash seed, row and thread order, caches, filters and reversed diffs |
 | `test_contract_console.py` | 42 | Every console table keeps its columns and its values, also narrow and with colors |
 | `test_contract_dry_run.py` | 55 | A dry run deletes no file, and the preview of a prune names the files that the prune deletes |
 | `test_contract_statements.py` | 44 | Counts, labels, file names and claims in messages match the data |
@@ -511,8 +511,8 @@ tests/
 | `test_cli_notion.py` | 51 | CLI flag wiring for --format notion and --push-to-notion |
 | `test_push_to_notion.py` | 22 | --push-to-notion JSON ingest and error paths |
 | `test_cli_notion_database.py` | 34 | CLI flag wiring for --notion-create-database and --notion-database-id |
-| `test_notion_database.py` | 41 | Notion database creation and upsert tests |
-| `test_notion_org_publisher.py` | 13 | --org-report --format notion catalog publisher tests |
+| `test_notion_database.py` | 42 | Notion database creation and upsert tests |
+| `test_notion_org_publisher.py` | 15 | --org-report --format notion catalog publisher tests |
 | `test_notion_registry_v2.py` | 25 | Notion registry v2 schema and legacy v1 migration tests |
 | `test_cli_notion_prune.py` | 20 | CLI flag wiring for --notion-prune-orphans |
 | `test_cli_notion_repair.py` | 14 | CLI flag wiring for --notion-repair-database and --notion-print-database-schema |
@@ -527,7 +527,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,729** | **Collected via pytest --collect-only** |
+| **Total** | **13,747** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

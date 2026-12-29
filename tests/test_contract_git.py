@@ -140,8 +140,8 @@ def _run(
         problems.append(f"the message about the commit is wrong, the last commit holds {names}")
     if ("Pushed to remote" in said) is not (bool(parts) and remote == after):
         problems.append("the message about the push is wrong")
-    if (result.exit_code == 0) is not bool(parts):
-        problems.append(f"exit code {result.exit_code}, and the commit holds {parts}")
+    if (result.exit_code == 0) is not (bool(parts) and remote == after):
+        problems.append(f"exit code {result.exit_code}, the commit holds {parts}, pushed: {remote == after}")
     if not parts and start == "repo" and after != before:
         problems.append("a commit with no snapshot")
     settings = Path("snaps", ".git", "config")

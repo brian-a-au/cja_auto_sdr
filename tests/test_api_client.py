@@ -17,7 +17,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -769,7 +769,7 @@ class TestConfigureCjapyEnvProfileResolution:
 
 
 class TestListDataViews:
-    """list_data_views() works around cjapy returning only the first page (pitchmuc/cjapy#34)."""
+    """list_data_views() asks for large pages, and cjapy reads all of them."""
 
     def test_requests_one_large_page_and_returns_payload_unchanged(self):
         from cja_auto_sdr.api.dataview_listing import list_data_views
@@ -782,41 +782,26 @@ class TestListDataViews:
         assert list_data_views(cja) is rows
         cja.getDataViews.assert_called_once_with(limit=DATA_VIEW_LIST_LIMIT)
 
-    @pytest.mark.parametrize("as_dataframe", [False, True])
-    def test_warns_when_the_listing_fills_the_page(self, as_dataframe, caplog):
-        import pandas as pd
+    def test_reads_every_page(self):
+        """The installed cjapy must read further pages, because the tool has no warning for a cut list."""
+        import cjapy
 
-        from cja_auto_sdr.api.dataview_listing import list_data_views
-        from cja_auto_sdr.core.constants import DATA_VIEW_LIST_LIMIT
-
-        rows = [{"id": f"dv_{n}"} for n in range(DATA_VIEW_LIST_LIMIT)]
-        cja = make_cja_mock()
-        cja.getDataViews.return_value = pd.DataFrame(rows) if as_dataframe else rows
-        logger = logging.getLogger("test_list_data_views")
-
-        with caplog.at_level(logging.WARNING, logger="test_list_data_views"):
-            list_data_views(cja, logger)
-
-        assert any("may be missing" in record.getMessage() for record in caplog.records)
-
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"id": "dv_1"}], None, {"statusCode": 500, "message": "boom"}],
-        ids=["short-list", "none", "error-dict"],
-    )
-    def test_no_warning_below_the_limit_or_for_non_listings(self, payload, caplog):
+        pages = [
+            {"content": [{"id": "dv_1"}], "lastPage": False, "last": False, "totalPages": 2},
+            {"content": [{"id": "dv_2"}], "lastPage": True, "last": True, "totalPages": 2},
+        ]
         from cja_auto_sdr.api.dataview_listing import list_data_views
 
-        cja = make_cja_mock()
-        cja.getDataViews.return_value = payload
+        cja = object.__new__(cjapy.CJA)
+        cja.connector = MagicMock()
+        cja.connector.getData.side_effect = pages
+        cja.endpoint = "https://api.invalid"
+        cja.loggingEnabled = False
 
-        with caplog.at_level(logging.WARNING):
-            assert list_data_views(cja) is payload
-
-        assert not [record for record in caplog.records if "may be missing" in record.getMessage()]
+        assert list(list_data_views(cja)["id"]) == ["dv_1", "dv_2"]
 
     def test_source_lists_data_views_only_through_the_helper(self):
-        """Every getDataViews() call in src/ must pass limit, or the listing is cut at 100."""
+        """Every getDataViews() call in src/ must pass limit, or a large organization needs many requests."""
         import ast
 
         src_root = Path(__file__).resolve().parents[1] / "src" / "cja_auto_sdr"
@@ -832,3 +817,72 @@ class TestListDataViews:
                 ):
                     offenders.append(f"{path.relative_to(src_root)}:{node.lineno}")
         assert offenders == []
+
+
+class TestTimeLimits:
+    """cjapy sets no timeout, so an answer that never comes would hang the run."""
+
+    @pytest.fixture(autouse=True)
+    def _limited(self, monkeypatch):
+        import cjapy
+        import requests
+
+        from cja_auto_sdr.api.time_limits import limit_cjapy_requests
+
+        monkeypatch.setattr(cjapy.connector, "requests", requests)
+        limit_cjapy_requests()
+        self.connector = cjapy.connector
+
+    def test_the_session_of_cjapy_has_a_limit(self, monkeypatch):
+        import requests
+
+        seen = []
+        monkeypatch.setattr(
+            requests.Session, "send", lambda _self, _request, **options: seen.append(options["timeout"])
+        )
+        session = self.connector.requests.Session()
+        request = requests.Request("GET", "https://api.invalid").prepare()
+
+        session.send(request)
+        session.send(request, timeout=None)
+        session.send(request, timeout=3)
+
+        assert seen == [(30.0, 120.0), (30.0, 120.0), 3]
+
+    def test_the_token_request_has_a_limit(self, monkeypatch):
+        import requests
+
+        post = Mock()
+        monkeypatch.setattr(requests, "post", post)
+
+        self.connector.requests.post("https://ims.invalid", data={})
+
+        assert post.call_args.kwargs["timeout"] == (30.0, 120.0)
+
+    def test_a_second_call_changes_nothing(self):
+        from cja_auto_sdr.api.time_limits import limit_cjapy_requests
+
+        before = self.connector.requests
+        limit_cjapy_requests()
+
+        assert self.connector.requests is before
+
+    def test_the_installed_cjapy_builds_its_session_from_this_name(self):
+        connector = object.__new__(self.connector.AdobeRequest)
+        connector.header, connector.proxies = {}, None
+
+        session = connector._build_session(3)
+
+        assert isinstance(session, self.connector.requests.Session)
+
+    def test_every_configuration_sets_the_limit(self, monkeypatch):
+        """cjapy.configure() has one caller, and that caller sets the limit first."""
+        calls = []
+        monkeypatch.setattr(_client_module, "limit_cjapy_requests", lambda: calls.append("limit"))
+        monkeypatch.setattr(_client_module.cjapy, "configure", lambda **_kwargs: calls.append("configure"))
+
+        _client_module._config_from_env(
+            {"org_id": "x@AdobeOrg", "client_id": "a", "secret": "b", "scopes": "openid"}, logging.getLogger("t")
+        )
+
+        assert calls == ["limit", "configure"]

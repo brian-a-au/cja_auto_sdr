@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, NoReturn
 import cjapy
 
 from cja_auto_sdr.api.resilience import _extract_http_status_code_from_result, make_api_call_with_retry
+from cja_auto_sdr.api.time_limits import limit_cjapy_requests
 from cja_auto_sdr.core.constants import BANNER_WIDTH
 from cja_auto_sdr.core.credentials import (
     CredentialResolver,
@@ -113,6 +114,7 @@ def _config_from_env(credentials: dict[str, str], logger: AnyLogger) -> None:
     if _temp_cleanup_due(now):
         next_scan_in = _cleanup_stale_temp_configs(logger)
         _temp_cleanup_next_check_monotonic = now + max(0.0, next_scan_in)
+    limit_cjapy_requests()
     cjapy.configure(**_build_cjapy_config_kwargs(credentials))
     logger.debug("Configured cjapy directly from in-memory credentials")
 

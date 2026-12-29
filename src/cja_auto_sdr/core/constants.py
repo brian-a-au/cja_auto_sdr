@@ -76,11 +76,14 @@ def effective_governance_overlap_threshold(overlap_threshold: float) -> float:
 
 # ==================== DATA VIEW LISTING ====================
 
-# Page size for cja.getDataViews(). cjapy 0.3.2 and earlier stop after the first
-# page (they read a "last" key the data views endpoint does not send; fixed in
-# pitchmuc/cjapy#34), so the default limit of 100 silently drops data views.
-# One large page avoids that. Remove once the cjapy floor includes the fix.
+# Page size for cja.getDataViews(). cjapy asks for further pages when there are more data views.
+# With its default of 100, a large organization needs more requests.
 DATA_VIEW_LIST_LIMIT: int = 1000
+
+# ==================== TIME LIMITS ====================
+
+ADOBE_CONNECT_TIMEOUT: float = 30.0  # Seconds to wait for a connection of cjapy
+ADOBE_READ_TIMEOUT: float = 120.0  # Longest pause in an answer to cjapy, in seconds
 
 # ==================== CACHE DEFAULTS ====================
 
