@@ -7,6 +7,9 @@ log, the output files, the state in the home folder, and the files that were del
 
 from __future__ import annotations
 
+import builtins
+import getpass
+import io
 import itertools
 import json
 import os
@@ -16,6 +19,7 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -162,8 +166,50 @@ STATE_RUNS = [
     *(mode.argv for fault, mode in RUNS if fault == "healthy"),
     ("--org-report", "--use-cache"),
     ("--diff", DV_ID, DV_ID_2, "--auto-snapshot"),
+    ("--profile-add", "added"),
 ]
 """Every mode, and the options that make the tool keep state."""
+
+
+PROMPTS = {"Organization ID": "org_id", "Client ID": "client_id", "Client Secret": "secret", "OAuth Scopes": "scopes"}
+
+
+class Created:
+    """Records the mode of each file and folder at the moment when it is made, before anything is in it.
+
+    A file that gets its private mode only later can be opened by another user until then.
+    It also answers the questions of ``--profile-add``.
+    """
+
+    def __init__(self) -> None:
+        self.modes: dict[tuple[int, int], tuple[Path, int]] = {}
+        """The path and the full mode of each new file, by device and inode, because a file can be renamed."""
+
+    def _wrap(self, real: Callable[..., Any]) -> Callable[..., Any]:
+        def make(path: Any, *args: Any, **kwargs: Any) -> Any:
+            new = not isinstance(path, int) and kwargs.get("dir_fd") is None and not os.path.lexists(path)
+            made = real(path, *args, **kwargs)
+            if new and os.path.lexists(path):
+                info = os.stat(path)
+                self.modes[info.st_dev, info.st_ino] = (Path(os.fsdecode(path)), info.st_mode)
+            return made
+
+        return make
+
+    def start(self) -> None:
+        makers = ((os, "open"), (os, "mkdir"), (io, "open"), (builtins, "open"))
+        self._patches = [patch.object(module, name, self._wrap(getattr(module, name))) for module, name in makers]
+        self._patches += [patch.object(builtins, "input", self._answer), patch.object(getpass, "getpass", self._answer)]
+        for item in self._patches:
+            item.start()
+
+    def stop(self) -> None:
+        for item in reversed(self._patches):
+            item.stop()
+
+    @staticmethod
+    def _answer(prompt: str = "") -> str:
+        return next(CREDENTIALS[field] for start, field in PROMPTS.items() if prompt.startswith(start))
 
 
 def _is_state(path: Path, workspace: Workspace) -> bool:
@@ -176,12 +222,13 @@ def test_state_and_credentials_are_private(tmp_path):
     """With the usual umask, nobody else can read a stored credential, a cache or a snapshot, or list the profiles."""
     old = os.umask(0o022)
     try:
-        wrong, kept = [], 0
+        wrong, kept, seen = [], 0, 0
         for number, argv in enumerate(STATE_RUNS):
             workspace = Workspace.create(tmp_path / str(number))
             prepared = workspace.expand(argv)
             before = set(tmp_path.rglob("*"))
-            run_cli(prepared, workspace)
+            created = Created()
+            run_cli(prepared, workspace, patches=[lambda created=created: created])
             new = set(tmp_path.rglob("*")) - before
             private = [path for path in new if path.is_file() and _is_state(path, workspace)]
             private += [path for path in new if path.is_dir() and path.is_relative_to(workspace.home / ".cja")]
@@ -191,9 +238,18 @@ def test_state_and_credentials_are_private(tmp_path):
                 for path in private
                 if path.stat().st_mode & 0o077
             ]
+            inodes = {(info.st_dev, info.st_ino) for info in map(Path.stat, private)}
+            wrong += [
+                f"{' '.join(argv)}: {path.relative_to(tmp_path)} was made with mode {stat.S_IMODE(mode):04o}"
+                for inode, (path, mode) in created.modes.items()
+                if mode & 0o077 and (inode in inodes or (stat.S_ISREG(mode) and path.is_relative_to(workspace.home)))
+            ]
+            seen += len(inodes & set(created.modes))
     finally:
         os.umask(old)
     assert kept > 5, "The runs left almost no state. Look at STATE_RUNS."
-    assert not wrong, "Other users can read this state. Use write_json_atomic() and make_private_dirs():\n" + "\n".join(
-        wrong
+    assert seen == kept, "Some state was made in a way that Created does not see. Wrap that function there too."
+    assert not wrong, (
+        "Other users can read this state. Give the mode when the file is made, with write_json_atomic() or make_private_dirs():\n"
+        + "\n".join(wrong)
     )

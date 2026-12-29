@@ -169,11 +169,6 @@ class BatchProcessor:
         self.logger = generator.with_log_context(base_logger, run_mode="batch", batch_id=self.batch_id)
         self.logger.info("Batch ID: %s", self.batch_id)
 
-        self._shared_cache = None
-        if self.shared_cache_enabled and self.enable_cache and not self.skip_validation:
-            self._shared_cache = generator.SharedValidationCache(max_size=self.cache_size, ttl_seconds=self.cache_ttl)
-            self.logger.info("[%s] Shared validation cache enabled (max_size=%s)", self.batch_id, self.cache_size)
-
         try:
             Path(self.output_dir).mkdir(parents=True, exist_ok=True)
         except PermissionError as e:
@@ -186,6 +181,12 @@ class BatchProcessor:
                 f"Cannot create output directory '{self.output_dir}': {e}. "
                 "Verify the path is valid and the disk has available space.",
             ) from e
+
+        # Last, because the cache is a process of its own, and only process_batch() ends it.
+        self._shared_cache = None
+        if self.shared_cache_enabled and self.enable_cache and not self.skip_validation:
+            self._shared_cache = generator.SharedValidationCache(max_size=self.cache_size, ttl_seconds=self.cache_ttl)
+            self.logger.info("[%s] Shared validation cache enabled (max_size=%s)", self.batch_id, self.cache_size)
 
     def process_batch(self, data_view_ids: list[str]) -> dict[str, Any]:
         """Process multiple data views in parallel."""

@@ -17,29 +17,35 @@ still, because ``time.sleep`` only moves a fake clock.
 from __future__ import annotations
 
 import ast
+import ctypes
 import errno
 import inspect
 import itertools
 import json
 import os
+import pkgutil
 import socket
 import sys
 import time
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks import backends as lock_backends
 from cja_auto_sdr.core.locks.manager import LockManager
+from tests.contract_harness import Workspace, run_cli
 from tests.state_harness import (
     DEAD_PID,
     FILE_CALLS,
     NOT_FILE_CALLS,
+    ContextPatch,
     Interleaver,
     Killed,
     OsCalls,
@@ -362,43 +368,85 @@ def patch_kill(probed: list, value: object) -> bool:
         return lock_backends._is_process_running(value)
 
 
-@pytest.mark.parametrize(
-    ("error", "alive"),
-    [(None, True), (ProcessLookupError(), False), (PermissionError(errno.EPERM, "other user"), True)],
-    ids=["exists", "no process", "process of another user"],
-)
-def test_the_answers_of_the_process_probe(error, alive):
-    """A process of another user is alive, although the probe is refused."""
-    from cja_auto_sdr.org.cache import OrgReportLock
+def _process_probes() -> dict[str, Callable[[int], bool]]:
+    """Every function in src/ that takes ``pid`` first and answers with a bool."""
+    package = Path(lock_backends.__file__).parents[2]
+    probes: dict[str, Callable[[int], bool]] = {}
+    for path in package.rglob("*.py"):
+        module = ".".join(("cja_auto_sdr", *path.relative_to(package).with_suffix("").parts))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        owners = [("", tree), *((node.name + ".", node) for node in tree.body if isinstance(node, ast.ClassDef))]
+        for owner, node in owners:
+            for item in node.body:
+                if not isinstance(item, ast.FunctionDef) or not item.returns or ast.unparse(item.returns) != "bool":
+                    continue
+                if [argument.arg for argument in item.args.args if argument.arg != "self"][:1] == ["pid"]:
+                    name = f"{module}.{owner}{item.name}"
+                    probes[name] = pkgutil.resolve_name(f"{module}:{owner}{item.name}")
+    return probes
 
-    for probe in (lock_backends._is_process_running, OrgReportLock._is_process_running):
-        with (
-            patch.object(os, "kill", side_effect=error),
-            patch.object(lock_backends, "_IS_WINDOWS", False, create=True),
-        ):
-            assert probe(OTHER_LIVE_PID) is alive
+
+WINDOWS_ONLY = "_windows_"
+"""A probe with this in its name is called on Windows only."""
+
+STILL_ACTIVE, ACCESS_DENIED, INVALID_PARAMETER = 259, 5, 87
+POSIX_ANSWERS = {
+    "exists": (None, True),
+    "no process": (ProcessLookupError(), False),
+    "process of another user": (PermissionError(errno.EPERM, "other user"), True),
+}
+WINDOWS_ANSWERS = {
+    "exists": ({"handle": 7, "exit_code": STILL_ACTIVE}, True),
+    "has ended": ({"handle": 7, "exit_code": 0}, False),
+    "no process": ({"handle": 0, "error": INVALID_PARAMETER}, False),
+    "process of another user": ({"handle": 0, "error": ACCESS_DENIED}, True),
+    "no answer about its state": ({"handle": 7, "exit_code": None}, True),
+}
 
 
-def test_windows_never_gets_a_signal_as_a_probe():
-    """On Windows ``os.kill(pid, 0)`` sends Ctrl+C to the process group of the other run."""
-    from cja_auto_sdr.org.cache import OrgReportLock
+def _windows(handle: int, exit_code: int | None = None, error: int = 0) -> Any:
+    """The three calls of the Windows API that a probe needs."""
 
-    probes = (lock_backends._is_process_running, OrgReportLock._is_process_running)
-    source = Path(lock_backends.__file__).parents[2]
-    calls = [
-        f"{path.relative_to(source)}:{node.lineno}"
-        for path in source.rglob("*.py")
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "os.kill"
-    ]
-    assert len(calls) == 1, f"Use is_process_running() to look for a process, and not os.kill(): {calls}"
-    for probe in probes:
-        with (
-            patch.object(os, "kill", side_effect=AssertionError("os.kill() on Windows sends Ctrl+C")),
-            patch.object(lock_backends, "_IS_WINDOWS", True, create=True),
-            patch.object(lock_backends, "_is_windows_process_running", lambda _pid: True, create=True),
-        ):
-            assert probe(OTHER_LIVE_PID) is True
+    def get_exit_code(_handle: int, target: Any) -> bool:
+        if exit_code is not None:
+            target._obj.value = exit_code
+        return exit_code is not None
+
+    kernel = MagicMock()
+    kernel.OpenProcess.return_value = handle
+    kernel.GetExitCodeProcess.side_effect = get_exit_code
+    return patch.multiple(ctypes, create=True, WinDLL=lambda *_a, **_k: kernel, get_last_error=lambda: error)
+
+
+def test_every_process_probe_gives_the_same_answers():
+    """A lock is taken over when its process is gone. A probe that is wrong takes it from a run that works.
+
+    A process of another user is alive, although the question is refused. On Windows ``os.kill(pid, 0)`` is
+    no question at all: it sends Ctrl+C to the process group of the other run.
+    """
+    probes = _process_probes()
+    assert len(probes) >= 3, f"The search for the probes finds too little: {sorted(probes)}"
+    wrong = []
+    for name, probe in probes.items():
+        if WINDOWS_ONLY not in name:
+            for case, (error, alive) in POSIX_ANSWERS.items():
+                with (
+                    patch.object(lock_backends, "_IS_WINDOWS", False, create=True),
+                    patch.object(os, "kill", side_effect=error),
+                ):
+                    if probe(OTHER_LIVE_PID) is not alive:
+                        wrong.append(f"{name}, POSIX, {case}: must be {alive}")
+        for case, (answers, alive) in WINDOWS_ANSWERS.items():
+            with (
+                patch.object(lock_backends, "_IS_WINDOWS", True, create=True),
+                patch.object(os, "kill") as kill,
+                _windows(**answers),
+            ):
+                if probe(OTHER_LIVE_PID) is not alive:
+                    wrong.append(f"{name}, Windows, {case}: must be {alive}")
+                if kill.called:
+                    wrong.append(f"{name}, Windows, {case}: os.kill() sends Ctrl+C")
+    assert not wrong, "Use is_process_running() from core/locks/backends.py to look for a process:\n" + "\n".join(wrong)
 
 
 # ---------------------------------------------------------------------------
@@ -408,6 +456,10 @@ def test_windows_never_gets_a_signal_as_a_probe():
 
 CANNOT_SEE = ("stat", "fstat", "lstat", "flock")
 """Without these the code cannot know whose file it is, so it must leave the file alone."""
+
+
+FULL_DISK = ("write", "fsync", "ftruncate", "replace", "rename", "link")
+"""These fail on a full disk. Another run is not the reason, so the user must see the error."""
 
 
 def _before_acquire(folder: Path, start: str) -> None:
@@ -452,8 +504,11 @@ def test_a_file_call_that_fails_in_acquire(backend, keep_failing, start, tmp_pat
             calls.before = lambda _name: None
             with calls.installed():
                 first.release()
-        elif result is False and keep_failing and calls.seen.index("open") == position:
-            problems.append(f"{where}: a file that cannot be opened is reported as a run of someone else")
+        elif result is False and (
+            (keep_failing and calls.seen.index("open") == position)
+            or (failed in FULL_DISK and first.acquire_error is None)
+        ):
+            problems.append(f"{where}: a failed file call is reported as a run of someone else")
         for contender in BACKENDS:
             after = try_acquire(folder, contender)
             if after is False and (keep_failing or failed in CANNOT_SEE):
@@ -470,6 +525,28 @@ def test_a_file_call_that_fails_in_acquire(backend, keep_failing, start, tmp_pat
     else:
         problems.append("acquire() never came to its end")
     report(problems)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_full_disk_is_not_another_run(backend, tmp_path):
+    """The user of an org report must see the reason, and not wait for a run that does not exist."""
+    workspace = Workspace.create(tmp_path)
+    folder = workspace.home / ".cja_auto_sdr" / "locks"
+
+    def full(name: str) -> None:
+        if name == "write":
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    result = run_cli(
+        ["--org-report"],
+        workspace,
+        env={"CJA_LOCK_BACKEND": backend},
+        patches=[lambda: ContextPatch(OsCalls(folder, full).installed())],
+    )
+    said = result.stdout + result.stderr
+    assert result.exit_code == 1, result.describe()
+    assert os.strerror(errno.ENOSPC) in said, result.describe()
+    assert "already running" not in said, result.describe()
 
 
 @pytest.mark.parametrize("keep_failing", [False, True], ids=["fails once", "keeps failing"])

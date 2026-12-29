@@ -106,6 +106,7 @@ src/cja_auto_sdr/
 │   ├── derived_fields.py    # DF extraction with logic summary
 │   ├── segments.py          # Segment extraction with complexity
 │   ├── utils.py             # Shared inventory utilities
+│   ├── vocabulary.py        # Names of the CJA functions, shared by the three parsers
 │   └── summary.py           # Delegator
 │
 ├── org/                     # Organization-wide analysis

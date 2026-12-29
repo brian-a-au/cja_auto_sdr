@@ -114,6 +114,11 @@ class OrgReportLock:
         self._manager.release()
 
     @property
+    def acquire_error(self) -> OSError | None:
+        """The failed file call that kept this run from the lock, or None when another run holds it."""
+        return self._manager.acquire_error
+
+    @property
     def lock_lost(self) -> bool:
         return self._manager.lock_lost
 

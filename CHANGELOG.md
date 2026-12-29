@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
 - **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
 - **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
+- **A part that could not be read is no longer counted as 0 in more places:** with `--allow-partial`, the Markdown report said `Total Dimensions: 0 items` for a request that failed. That line is now left out. When metrics or dimensions could not be read and no derived field was found, the derived field inventory now has the status `failed` and not `completed`.
+- **The Markdown report no longer counts a notice as an item:** an inventory with no derived fields said `Total Derived Fields: 1 items`.
+- **The similarity advisory no longer rounds the overlap threshold up:** for a threshold of 56.6% it said 57%.
+- **A long data view name in the Top Drift list of the trending report now ends with `...`** when it is cut.
+- **The calculated metrics inventory reads the creation date also from the key `createDate`,** as the segments inventory does.
+- **Values that pandas marks as missing (`NA` and `NaT`) are written as `null` in JSON,** and they are shown as empty dates and owners. Before, they stopped the JSON output or showed as text.
+- **A definition with an unexpected type no longer stops a whole inventory.** The item is skipped with a warning, as for other invalid definitions.
 - **`--watch` reports a failed sign-in like every other command:** the message now has the color of an error, and no secret from an exception text can appear in it.
 
 ## [3.18.0] - 2026-12-24

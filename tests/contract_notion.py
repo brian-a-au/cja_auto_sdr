@@ -29,7 +29,12 @@ NOTION_ENV = {"NOTION_TOKEN": "ntn_contract_test", "NOTION_PARENT_PAGE_ID": "con
 class FakeNotion:
     """Pages, blocks and databases of one workspace. Use ``patcher`` as a patch of ``run_cli``."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, page_size: int = PAGE_SIZE, fail_at: int = -1) -> None:
+        self.page_size = page_size
+        """The most entries in one answer. The real API may also send fewer than it was asked for."""
+        self.fail_at = fail_at
+        """The number of the request that is refused with an error that no client repeats, counted from 0."""
+        self.requests: list[str] = []
         self.children: dict[str, list[dict[str, Any]]] = {}
         self.pages: dict[str, dict[str, Any]] = {}
         self.databases: dict[str, dict[str, Any]] = {}
@@ -50,7 +55,10 @@ class FakeNotion:
         path = request.url.path.removeprefix("/v1/").strip("/")
         problem = next(self._limits(body, len(request.content)), None)
         with self._lock:
-            if problem:
+            self.requests.append(f"{request.method} {path}")
+            if len(self.requests) - 1 == self.fail_at:
+                status, answer = 409, {"code": "conflict_error", "message": "injected failure"}
+            elif problem:
                 self.refused.append(f"{request.method} {path}: {problem}")
                 status, answer = 400, {"code": "validation_error", "message": problem}
             else:
@@ -110,12 +118,12 @@ class FakeNotion:
                 blocks.extend(new)
                 return 200, {"object": "list", "results": new, "has_more": False, "next_cursor": None}
             start = int(query.get("start_cursor", 0))
-            more = start + PAGE_SIZE < len(blocks)
+            more = start + self.page_size < len(blocks)
             return 200, {
                 "object": "list",
-                "results": blocks[start : start + PAGE_SIZE],
+                "results": blocks[start : start + self.page_size],
                 "has_more": more,
-                "next_cursor": str(start + PAGE_SIZE) if more else None,
+                "next_cursor": str(start + self.page_size) if more else None,
             }
         if (match := re.fullmatch(r"blocks/([^/]+)", path)) and method == "DELETE":
             for blocks in self.children.values():

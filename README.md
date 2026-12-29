@@ -465,7 +465,8 @@ cja_auto_sdr/
 │       │   ├── derived_fields.py
 │       │   ├── segments.py
 │       │   ├── summary.py     # Inventory summary stats
-│       │   └── utils.py       # Shared inventory helpers
+│       │   ├── utils.py       # Shared inventory helpers
+│       │   └── vocabulary.py  # Names of the CJA functions
 │       ├── org/               # Org-wide analysis
 │       │   ├── analyzer.py    # OrgComponentAnalyzer
 │       │   ├── cache.py       # Report caching
