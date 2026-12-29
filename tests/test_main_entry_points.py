@@ -12,7 +12,7 @@ import subprocess
 import sys
 import warnings
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -28,6 +28,7 @@ from cja_auto_sdr.__main__ import (
     _resolve_non_version_fast_path_request,
     _scan_option_tokens,
 )
+from cja_auto_sdr.core.output_streams import ESCAPE_ERRORS, escape_missing_characters
 from cja_auto_sdr.generator import RunMode, _main_impl, _resolve_semantic_validation_args, main, parse_arguments
 
 
@@ -35,6 +36,44 @@ def _mock_cli_option_specified(option_name, argv=None):
     """Stub that always returns False — prevents _known_long_options() from
     calling parse_arguments(return_parser=True) while it is mocked."""
     return False
+
+
+class TestEscapeMissingCharacters:
+    """What the program does with a character that the encoding of a pipe lacks."""
+
+    @staticmethod
+    def _written(encoding: str, errors: str, text: str) -> bytes:
+        raw = BytesIO()
+        stream = TextIOWrapper(raw, encoding=encoding, errors=errors)
+        with redirect_stdout(stream):
+            escape_missing_characters()
+        stream.write(text)
+        stream.flush()
+        return raw.getvalue()
+
+    @pytest.mark.parametrize(
+        ("encoding", "errors", "expected"),
+        [
+            ("cp1252", "strict", b"\\u2713 caf\xe9 \\ud83d\\ude00"),
+            ("ascii", "surrogateescape", rb"\u2713 caf\u00e9 \ud83d\ude00"),
+            ("cp1252", "replace", b"? caf\xe9 ?"),
+            ("utf-8", "strict", "\u2713 caf\u00e9 \U0001f600".encode()),
+        ],
+    )
+    def test_only_a_missing_character_is_escaped(self, encoding, errors, expected):
+        assert self._written(encoding, errors, "\u2713 caf\u00e9 \U0001f600") == expected
+
+    def test_half_of_a_surrogate_pair_is_escaped(self):
+        assert self._written("utf-8", "strict", "a\ud83d") == rb"a\ud83d"
+
+    def test_the_bytes_of_a_file_name_stay_in_utf_8(self):
+        assert self._written("utf-8", "surrogateescape", "a\udcff") == b"a\xff"
+
+    def test_a_decoding_error_stays_an_error(self):
+        with redirect_stdout(StringIO()):
+            escape_missing_characters()
+        with pytest.raises(UnicodeDecodeError):
+            b"\xff".decode("utf-8", errors=ESCAPE_ERRORS)
 
 
 class TestMainImplDiscoveryDispatch:

@@ -6,6 +6,7 @@ time limit, so a command that waits for ever is a failure.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -17,9 +18,12 @@ import pytest
 
 from tests.contract_harness import (
     DELAY_MARKER_VARIABLE,
+    DV_ID,
     MODES_BY_NAME,
+    START_METHOD_VARIABLE,
     CliResult,
     Workspace,
+    child_text,
     healthy_org,
     mode_ids,
     run_cli,
@@ -66,8 +70,8 @@ def _finish(process: subprocess.Popen, argv) -> CliResult:
             os.killpg(process.pid, signal.SIGKILL)
         process.kill()
         out, err = process.communicate()
-        pytest.fail(f"The command did not end in {TIME_LIMIT} s.\n{err.decode()[-2000:]}")
-    return CliResult(tuple(argv), process.returncode, out.decode("utf-8"), err.decode("utf-8"), {})
+        pytest.fail(f"The command did not end in {TIME_LIMIT} s.\n{child_text(err)[-2000:]}")
+    return CliResult(tuple(argv), process.returncode, child_text(out), child_text(err), {})
 
 
 @pytest.mark.parametrize(
@@ -93,6 +97,39 @@ def test_batch_with_real_workers_reports_the_failed_data_view(tmp_path):
     assert result.exit_code == 1, result.describe()
     assert not problems, f"{problems}\n{result.describe()}"
     assert any("dv_contract_one" in name for name in result.written), "The healthy data view has no report"
+
+
+SMALL_CHARACTER_SET = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0", START_METHOD_VARIABLE: "spawn"}
+"""A pipe on Windows. Its encoding has no check mark and no arrow, and a new worker process does not get the settings
+that the main process made for its own streams."""
+
+
+@pytest.mark.parametrize(
+    ("argv", "exit_code", "shown"),
+    [
+        ((*MODES_BY_NAME["batch"].argv, "--workers", "2"), 0, r"\u2713 dv_contract_two"),
+        ((DV_ID, "--format", "json"), 0, r"\u2713 CJA connection"),
+        (("--profile-add", "new"), 1, r"Console \u2192 Project"),
+    ],
+    ids=["batch", "sdr", "profile_add"],
+)
+def test_a_character_that_the_output_lacks_stops_nothing(argv, exit_code, shown, tmp_path):
+    result = run_cli_subprocess(argv, Workspace.create(tmp_path), env=SMALL_CHARACTER_SET)
+    assert "UnicodeEncodeError" not in result.stdout + result.stderr, result.describe()
+    assert not traceback_problems(result), result.describe()
+    assert result.exit_code == exit_code, result.describe()
+    assert shown in result.stdout, f"The line is lost, or its character was replaced.\n{result.describe()}"
+
+
+def test_a_character_that_the_output_lacks_leaves_the_json_valid(tmp_path):
+    """The escapes in a JSON document are those of JSON, so a program reads the same names."""
+    org = healthy_org()
+    org.data_views[0]["name"] = name = "caf\u00e9 \u540d\u524d \U0001f600 \u0081"
+    result = run_cli_subprocess((DV_ID, *JSON_STDOUT), Workspace.create(tmp_path), org=org, env=SMALL_CHARACTER_SET)
+    assert result.exit_code == 0, result.describe()
+    document = json_document(result.stdout)
+    assert document is not None, result.describe()
+    assert name in json.dumps(document, ensure_ascii=False), result.describe()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Windows has no SIGTERM and no process groups")
@@ -131,7 +168,7 @@ def test_reader_that_closes_the_pipe_early_causes_no_traceback(mode, tmp_path):
     process.stdout.close()
     process.stdout = None
     _, err = process.communicate(timeout=TIME_LIMIT)
-    result = CliResult(mode.argv, process.returncode, "", err.decode("utf-8"), {})
+    result = CliResult(mode.argv, process.returncode, "", child_text(err), {})
     assert not traceback_problems(result), result.describe()
     assert "Exception ignored" not in result.stderr, result.describe()
     # The reader wanted no more lines, so there is no failure to report.
@@ -160,7 +197,7 @@ def test_watch_reports_a_failed_sign_in(tmp_path):
 def test_watch_writes_one_json_event_per_line(tmp_path):
     workspace = Workspace.create(tmp_path)
     process = _start(MODES_BY_NAME["watch"].argv, workspace, healthy_org())
-    line = process.stdout.readline().decode("utf-8")
+    line = child_text(process.stdout.readline())
     process.send_signal(signal.SIGTERM if os.name == "posix" else signal.SIGBREAK)
     result = _finish(process, MODES_BY_NAME["watch"].argv)
     assert json_document(line) is not None, f"The first line is not a JSON event: {line!r}\n{result.describe()}"

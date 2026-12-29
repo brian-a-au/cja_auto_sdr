@@ -27,6 +27,7 @@ import functools
 import inspect
 import io
 import json
+import locale
 import logging
 import os
 import re
@@ -57,6 +58,8 @@ ACCESS_TOKEN = "contract-token-4f1e9c"
 DV_ID = "dv_contract_one"
 DV_ID_2 = "dv_contract_two"
 ORG_FILE_VARIABLE = "CJA_CONTRACT_ORG_FILE"
+START_METHOD_VARIABLE = "CJA_CONTRACT_START_METHOD"
+"""How ``run_cli_subprocess`` starts the worker processes of a batch, for example ``spawn`` as on Windows."""
 SITE_DIR = Path(__file__).parent / "contract_site"
 
 # ---------------------------------------------------------------------------
@@ -881,6 +884,15 @@ def subprocess_environment(
     return values
 
 
+def child_text(data: bytes, env: dict[str, str] | None = None) -> str:
+    """Decode what a Python process with the extra variables *env* wrote to a pipe.
+
+    On Windows this is not always UTF-8. An explicit encoding keeps the CLI in the state in which a user runs it.
+    """
+    chosen = (env or {}).get("PYTHONIOENCODING", os.environ.get("PYTHONIOENCODING", "")).partition(":")[0]
+    return data.decode(chosen or locale.getpreferredencoding(False))
+
+
 def run_cli_subprocess(
     argv: Iterable[str],
     workspace: Workspace,
@@ -902,4 +914,4 @@ def run_cli_subprocess(
     )
     after = _snapshot_tree(workspace.root)
     written = {name: workspace.root / name for name, state in after.items() if before.get(name) != state}
-    return CliResult(arguments, done.returncode, done.stdout.decode("utf-8"), done.stderr.decode("utf-8"), written)
+    return CliResult(arguments, done.returncode, child_text(done.stdout, env), child_text(done.stderr, env), written)

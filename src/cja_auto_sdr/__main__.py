@@ -23,6 +23,7 @@ from typing import NamedTuple, NoReturn
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token as _resolve_long_option_token
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
+from cja_auto_sdr.core.output_streams import escape_missing_characters
 
 # main is the entry point. _COMPLETION_SCRIPTS is read only by the tests.
 __all__ = ["_COMPLETION_SCRIPTS", "main"]
@@ -551,6 +552,7 @@ def _sigterm_as_exit() -> Iterator[None]:
 
 def main() -> None:
     """Run the command line. Ctrl+C, SIGTERM and a closed pipe end it with no traceback."""
+    escape_missing_characters()
     with _sigterm_as_exit():
         try:
             try:
