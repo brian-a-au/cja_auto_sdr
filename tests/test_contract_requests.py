@@ -54,6 +54,9 @@ def _differences(mode: Mode, one: FakeOrg, other: FakeOrg, tmp_path: Path) -> li
             texts.append(_seen(run_cli((*mode.argv, *options), Workspace.create(folder), org=org), folder))
         for place in texts[0].keys() | texts[1].keys():
             first, second = (text.get(place, "").splitlines() for text in texts)
+            if "--batch" in mode.argv:
+                # The harness uses threads for the worker processes. They share one log, and a record can get lost.
+                first, second = ([line for line in lines if " - INFO - " not in line] for lines in (first, second))
             changed = [line for line in second if line not in first] or [line for line in first if line not in second]
             if first != second and changed:
                 found.append(f"{' '.join((mode.name, *options))}, {place}: {changed[0].strip()[:160]}")
