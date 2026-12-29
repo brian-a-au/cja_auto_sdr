@@ -104,6 +104,8 @@ def test_a_printed_table_keeps_its_columns_and_its_values(mode, tmp_path):
     argv = list(mode.argv)
     if mode.run_mode in HAS_CONSOLE_FORMAT:
         argv += ["--format", "console"]
+    if "--batch" in argv:
+        argv += ["--workers", "1"]  # The harness uses threads for processes, and two of them share one log.
     new_ids = not any("{" in argument for argument in argv)  # A stored file has the normal IDs.
     seen_ids = {DV_ID}
     texts, problems = [], []
