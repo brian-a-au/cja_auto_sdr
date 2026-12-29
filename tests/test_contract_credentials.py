@@ -8,6 +8,7 @@ value than the rest and fails here.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import os
@@ -17,12 +18,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from cja_auto_sdr.api.client import configure_cjapy
 from cja_auto_sdr.core import credentials as lookup
 from cja_auto_sdr.core.profiles import validate_profile_name
-from tests.contract_harness import CREDENTIALS, DV_ID, MODES, CliResult, Mode, Workspace, run_cli
+from tests.contract_harness import CREDENTIALS, DV_ID, MODES, CliResult, Mode, Workspace, _environment, run_cli
 
 DECOY = {
     "org_id": "FFFFFFFFFFFFFFFFFFFFFFFF@AdobeOrg",
@@ -139,7 +142,10 @@ def _write(path: Path, content: bytes) -> None:
 
 
 def _in_profile(workspace: Workspace, content: bytes) -> None:
-    _write(workspace.home / ".cja" / "orgs" / "given" / "config.json", content)
+    folder = workspace.home / ".cja" / "orgs" / "given"
+    _write(folder / "config.json", content)
+    # A profile is its config.json. Blank values in a file beside it must not replace anything.
+    _write(folder / ".env", _lines("{name}=", CREDENTIALS))
 
 
 def _by_flag_profile(workspace: Workspace, content: bytes) -> tuple[list[str], dict[str, str]]:
@@ -251,6 +257,14 @@ def _problems_of_checks(run: Callable[[list[str]], CliResult], source: Source, g
         yield "--config-status has the other result"
 
 
+def _codes(result: CliResult) -> frozenset[str]:
+    """The codes of the notices and warnings about the credential that the user sees."""
+    if "--show-config" in result.argv:
+        report = json.loads(result.stdout)
+        return frozenset(entry["code"] for entry in [*report["notices"], *report["warnings"]])
+    return frozenset(re.findall(r"^(?:Notice|Warning) \[([a-z_]+)\]", result.stderr, re.MULTILINE))
+
+
 def _argv(mode: Mode, tmp_path: Path) -> list[str]:
     """The arguments of a mode. Its input files come from a folder with a plain credential."""
     folder = tmp_path / "inputs"
@@ -274,13 +288,19 @@ def test_every_command_reads_each_form_of_the_credential(source, tmp_path):
         workspace, env = _workspace(tmp_path / str(number), source)
         options, variables = source.put(workspace, shape.text)
 
-        def run(argv: list[str], *, here=workspace, options=options, env=env | variables) -> CliResult:
-            return run_cli([*argv, *options], here, env=env)
+        codes: dict[frozenset[str], list[str]] = {}
+
+        def run(argv: list[str], *, here=workspace, options=options, env=env | variables, codes=codes) -> CliResult:
+            result = run_cli([*argv, *options], here, env=env)
+            codes.setdefault(_codes(result), []).append(argv[0])
+            return result
 
         found = list(_problems_of_checks(run, source, shape.good))
         for name in ("validate_config", next(others)):
             result = run(_argv(NETWORK_MODES[name], tmp_path))
             found += [f"{name}: {problem}" for problem in _problems_of_run(result, shape.good, mode=name)]
+        if shape.good and len(codes) > 1:
+            found.append(f"the commands do not print the same warnings: {codes}")
         wrong += [f"{shape.name}: {problem}" for problem in found]
     assert not wrong, (
         f"The credential in the source {source.kind} is not read the same way by every command. Use "
@@ -305,6 +325,50 @@ def test_no_command_has_a_lookup_of_its_own(source, tmp_path):
         f"With a credential in the source {source.kind}, these modes do something else than the lookup says. "
         "Start the API client with initialize_cja(), which uses lookup_credential().\n" + "\n".join(wrong)
     )
+
+
+ODD_VALUES = {
+    "org_id": (CREDENTIALS["org_id"].removesuffix("@AdobeOrg"), False),
+    "client_id": ("0123", False),
+    "secret": ("abc", False),
+    "scopes": ("openid", True),
+}
+"""Field -> a value with a form that Adobe does not give out, and whether --profile-import takes it."""
+
+
+@pytest.mark.parametrize("field", ODD_VALUES)
+def test_an_odd_value_is_judged_the_same_way_everywhere(field, tmp_path):
+    """The source does not matter, and a check before the run gives the answer of the run."""
+    value, importable = ODD_VALUES[field]
+    content = CREDENTIALS | {field: value}
+    accepted: dict[bool, list[str]] = {}
+    commands = {
+        "run": ["--list-dataviews"],
+        "check": ["--config-json"],
+        "status": ["--config-status"],
+        "validate": ["--validate-config"],
+    }
+    for source in SOURCES:
+        workspace, env = _workspace(tmp_path / source.kind, source, alone=True)
+        text = _lines("{name}={value}", content) if source.kind == "dotenv" else _json(content)
+        options, variables = source.put(workspace, text)
+        for name, argv in commands.items():
+            result = run_cli([*argv, *options], workspace, env=env | variables)
+            accepted.setdefault(result.exit_code == 0, []).append(f"{source.kind} {name}")
+    assert len(accepted) == 1, (
+        f"{field}={value!r} is accepted in some places and refused in others. Judge the form of a value in one "
+        f"function that every source and command calls.\naccepted: {accepted[True]}\nrefused: {accepted[False]}"
+    )
+    # An import writes a new profile, so a likely typing error stops it before it is saved.
+    for file_name, text in (("odd.json", _json(content)), ("odd.env", _lines("{name}={value}", content))):
+        workspace = Workspace.create(tmp_path / file_name)
+        _write(workspace.root / file_name, text)
+        done = run_cli(["--profile-import", "made", file_name], workspace)
+        written = (workspace.home / ".cja" / "orgs" / "made" / "config.json").exists()
+        assert (done.exit_code == 0, written) == (importable, importable), done.describe()
+        assert importable or field in (done.stdout + done.stderr).lower(), (
+            f"No message names {field}.\n{done.describe()}"
+        )
 
 
 @pytest.mark.parametrize("option", ["--config-file", "--profile"])
@@ -428,6 +492,58 @@ def test_an_unknown_key_is_named_in_the_log(tmp_path):
     result = run_cli([DV_ID, "--log-level", "DEBUG"], workspace)
     logs = "".join(path.read_text(encoding="utf-8") for path in result.written.values() if path.suffix == ".log")
     assert "organisation_id" in result.stderr + logs, result.describe()
+
+
+SETTINGS = {
+    "LOG_LEVEL": "DEBUG",
+    "LOG_FORMAT": "json",
+    "OUTPUT_DIR": "from_variable",
+    "CJA_PROFILE": "given",
+}
+"""Variables that are no credential, with a value that changes a run."""
+
+
+def _effect(result: CliResult) -> object:
+    """What a variable of SETTINGS changes: the credential, the folders, and the form and level of the log."""
+    logs = "".join(path.read_text(encoding="utf-8") for path in result.written.values() if path.suffix == ".log")
+    folders = sorted({str(Path(name).parent) for name in result.written})
+    return result.exit_code, result.credentials, folders, "DEBUG" in logs, logs.startswith("{")
+
+
+def _library_credential(workspace: Workspace, env: dict[str, str]) -> dict[str, str] | None:
+    """The credential that a caller of the library gets when it names no profile."""
+    with patch.dict(os.environ, _environment(workspace, env), clear=True), contextlib.chdir(workspace.root):
+        return configure_cjapy()[2]
+
+
+def test_the_example_dotenv_file_tells_the_truth(tmp_path):
+    """A line ``NAME=value`` in .env.example, also in a comment, says that the tool reads NAME from .env."""
+    text = (Path(__file__).parents[1] / ".env.example").read_text(encoding="utf-8")
+    offered = set(re.findall(r"^(?:# *)?([A-Z_]+)=", text, re.MULTILINE))
+    named = set(re.findall(r"\b[A-Z]+(?:_[A-Z]+)+\b", text))
+    wrong = []
+    for name, value in SETTINGS.items():
+        seen = {}
+        for place in ("nowhere", "environment", ".env"):
+            workspace = Workspace.create(tmp_path / f"{name}_{place}")
+            _in_profile(workspace, _json(DECOY))
+            if place == ".env":
+                _write(workspace.root / ".env", f"{name}={value}\n".encode())
+            env = {name: value} if place == "environment" else {}
+            result = run_cli([DV_ID, "--format", "json"], workspace, env=env)
+            seen[place] = _effect(result)
+            library = _library_credential(workspace, env)
+            if result.credentials != [{key: value for key, value in (library or {}).items() if key != "sandbox"}]:
+                wrong.append(f"{name} from {place}: configure_cjapy() uses another credential than the command line")
+        if seen["environment"] == seen["nowhere"]:
+            wrong.append(f"{name}={value} in the environment changes nothing that _effect() can see")
+        if name in offered and seen[".env"] != seen["environment"]:
+            wrong.append(f"{name} is offered as a line, but only the environment sets it")
+        if name not in offered and seen[".env"] != seen["nowhere"]:
+            wrong.append(f"{name} works in .env, but the file does not offer it")
+        if name not in named:
+            wrong.append(f"{name} is not named, so a user does not know whether it works in .env")
+    assert not wrong, f"Correct .env.example, or the place where the tool reads the variable: {wrong}"
 
 
 def test_dotenv_never_reaches_the_environment(tmp_path):

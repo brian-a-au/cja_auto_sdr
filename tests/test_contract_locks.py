@@ -36,10 +36,12 @@ import pytest
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks import backends as lock_backends
 from cja_auto_sdr.core.locks.manager import LockManager
+from tests.contract_harness import Workspace, run_cli
 from tests.state_harness import (
     DEAD_PID,
     FILE_CALLS,
     NOT_FILE_CALLS,
+    ContextPatch,
     Interleaver,
     Killed,
     OsCalls,
@@ -410,6 +412,10 @@ CANNOT_SEE = ("stat", "fstat", "lstat", "flock")
 """Without these the code cannot know whose file it is, so it must leave the file alone."""
 
 
+FULL_DISK = ("write", "fsync", "ftruncate", "replace", "rename", "link")
+"""These fail on a full disk. Another run is not the reason, so the user must see the error."""
+
+
 def _before_acquire(folder: Path, start: str) -> None:
     if start == "dead holder":
         (folder / "x.lock").write_bytes(b"id\n")
@@ -452,8 +458,11 @@ def test_a_file_call_that_fails_in_acquire(backend, keep_failing, start, tmp_pat
             calls.before = lambda _name: None
             with calls.installed():
                 first.release()
-        elif result is False and keep_failing and calls.seen.index("open") == position:
-            problems.append(f"{where}: a file that cannot be opened is reported as a run of someone else")
+        elif result is False and (
+            (keep_failing and calls.seen.index("open") == position)
+            or (failed in FULL_DISK and first.acquire_error is None)
+        ):
+            problems.append(f"{where}: a failed file call is reported as a run of someone else")
         for contender in BACKENDS:
             after = try_acquire(folder, contender)
             if after is False and (keep_failing or failed in CANNOT_SEE):
@@ -470,6 +479,28 @@ def test_a_file_call_that_fails_in_acquire(backend, keep_failing, start, tmp_pat
     else:
         problems.append("acquire() never came to its end")
     report(problems)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_full_disk_is_not_another_run(backend, tmp_path):
+    """The user of an org report must see the reason, and not wait for a run that does not exist."""
+    workspace = Workspace.create(tmp_path)
+    folder = workspace.home / ".cja_auto_sdr" / "locks"
+
+    def full(name: str) -> None:
+        if name == "write":
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    result = run_cli(
+        ["--org-report"],
+        workspace,
+        env={"CJA_LOCK_BACKEND": backend},
+        patches=[lambda: ContextPatch(OsCalls(folder, full).installed())],
+    )
+    said = result.stdout + result.stderr
+    assert result.exit_code == 1, result.describe()
+    assert os.strerror(errno.ENOSPC) in said, result.describe()
+    assert "already running" not in said, result.describe()
 
 
 @pytest.mark.parametrize("keep_failing", [False, True], ids=["fails once", "keeps failing"])

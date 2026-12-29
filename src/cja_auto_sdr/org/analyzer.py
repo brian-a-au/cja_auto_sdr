@@ -342,6 +342,14 @@ class OrgComponentAnalyzer:
             # Try to acquire the lock before starting
             with lock:
                 if not lock.acquired:
+                    if isinstance(error := lock.acquire_error, OSError):
+                        # For example a full disk. No other run is there, so the user must not wait for one.
+                        self._record_lock_runtime_state(acquired=False, contention=False, backend=lock.backend_name)
+                        raise OSError(
+                            error.errno,
+                            f"Cannot write the lock file ({error.strerror or error})",
+                            str(lock.lock_file),
+                        ) from error
                     lock_info = lock.get_lock_info()
                     holder_pid, started_at, holder_owner, lock_backend = self._extract_contention_lock_info(lock_info)
                     self._record_lock_runtime_state(

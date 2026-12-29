@@ -166,6 +166,10 @@ class _ReadInfoOutcome:
     source_path: Path | None = None
 
 
+class LockTakenOverError(OSError):
+    """Another run took the lock between two steps of this run. No file call failed."""
+
+
 class LockBackendUnavailableError(OSError):
     """Raised when a backend exists but is unusable for the target lock path."""
 
@@ -691,7 +695,7 @@ class FcntlFileLockBackend:
         if handle.closed:
             raise OSError("lock handle is closed")
         if not self._fd_matches_path(handle.fd, handle.lock_path):
-            raise OSError(errno.ESTALE, "lock path changed while writing metadata")
+            raise LockTakenOverError(errno.ESTALE, "lock path changed while writing metadata")
         _write_info_path(_metadata_path(handle.lock_path), info)
 
     def write_failure_tombstone(self, handle: LockHandle, info: LockInfo) -> None:
@@ -946,10 +950,10 @@ class LeaseFileLockBackend:
             raise OSError(errno.ESTALE, "lock handle is no longer valid")
         current_inode = self._stat_inode(handle.lock_path)
         if current_inode != held_inode:
-            raise OSError(errno.ESTALE, "lock path changed while writing metadata")
+            raise LockTakenOverError(errno.ESTALE, "lock path changed while writing metadata")
         existing = self.read_info(handle.lock_path)
         if existing is not None and existing.lock_id != handle.lock_id:
-            raise OSError(errno.EPERM, "lock metadata ownership changed")
+            raise LockTakenOverError(errno.EPERM, "lock metadata ownership changed")
         _write_info_path(_metadata_path(handle.lock_path), info)
 
     def read_info(self, lock_path: Path) -> LockInfo | None:
