@@ -26,5 +26,15 @@ jobs:
           python-version: "3.14"
           enable-cache: false
       - name: Look for withdrawn releases in uv.lock
-        # The script is stdlib only, so skip syncing the project environment.
-        run: uv run --no-project python scripts/check_yanked_packages.py
+        # The script is stdlib only, so skip syncing the project environment. Exit code 2 means that PyPI did not
+        # answer. That is no fault of a pull request, and the weekly run looks again.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          code=0
+          uv run --no-project python scripts/check_yanked_packages.py || code=$?
+          if [ "$code" -eq 2 ] && [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "::warning::PyPI did not answer, so nobody looked for withdrawn releases."
+            exit 0
+          fi
+          exit "$code"

@@ -98,6 +98,8 @@ jobs:
         shell: bash
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
+          # A pull request keeps its order, so that a second run gives the same result. Each push to main has a new one.
+          ORDER_SEED: ${{ github.event.pull_request.number || 'random' }}
         run: |
           set -o pipefail
           # Coverage is measured once, on 3.14. Keep the whole-package
@@ -112,7 +114,7 @@ jobs:
           # the --order-seed option that repeats the order.
           order_args=()
           if [ "$PYTHON_VERSION" = "3.13" ]; then
-            order_args=(--order-seed random)
+            order_args=(--order-seed "$ORDER_SEED")
             printf '{"org_id": "decoy", "client_id": "decoy", "secret": "decoy", "scopes": "decoy"}' > config.json
             printf 'ORG_ID=decoy\nCLIENT_ID=decoy\nSECRET=decoy\nLOG_FORMAT=json\nMAX_WORKERS=1\n' > .env
             mkdir -p logs

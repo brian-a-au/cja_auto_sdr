@@ -53,6 +53,7 @@ def pytest_configure(config):
     if config.option.basetemp:
         hermetic.allow_folder(config.option.basetemp)
     hermetic.block_network_for_child_processes(os.environ)
+    hermetic.keep_git_in_the_foreground(os.environ)
     config.stash[_ROOT_ENTRIES] = hermetic.root_entries()
 
 

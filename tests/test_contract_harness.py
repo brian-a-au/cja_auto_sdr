@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+
 import dotenv
 import pytest
 
@@ -78,6 +81,27 @@ def test_run_cli_looks_like_a_process_of_its_own(tmp_path):
     run_cli(["--exit-codes"], workspace, patches=[Look])
     assert len(found) == 1
     assert found != [str(workspace.root / ".env")], "A guard for the lookup of .env proves nothing when this happens."
+
+
+def test_git_does_not_work_on_after_a_command(tmp_path):
+    """Its background maintenance creates and deletes files while a test looks at the folder."""
+    found = []
+
+    class Look:
+        def start(self) -> None:
+            found.append(dict(os.environ))
+
+        def stop(self) -> None:
+            pass
+
+    run_cli(["--exit-codes"], Workspace.create(tmp_path), patches=[Look])
+    for environment in (dict(os.environ), *found):
+        for name, value in (("gc.auto", "0"), ("maintenance.auto", "false")):
+            shown = subprocess.run(
+                ["git", "config", "--get", name], env=environment, capture_output=True, text=True, check=False
+            )
+            assert shown.stdout.strip() == value
+    assert len(found) == 1
 
 
 def test_a_run_leaves_the_logging_state_as_it_was(tmp_path):

@@ -292,6 +292,8 @@ def test_a_job_that_runs_the_scripts_of_main_uses_only_their_options():
     A new option in both files works after the merge and fails in the pull request itself. Merge the script first,
     and change the workflow in the next pull request. The unit job in tests.yml fetches ``main`` for this test.
     """
+    if _on_main("pyproject.toml") is None:
+        pytest.skip("origin/main is not here. Run: git fetch origin main")
     wrong, found = [], 0
     for workflow in WORKFLOWS:
         for job, block in _jobs(workflow.name).items():
@@ -398,6 +400,8 @@ def test_the_unit_job_reports_a_missing_encoding_and_mixes_the_order():
     text = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "PYTHONWARNDEFAULTENCODING" in _blocks(text.splitlines(), 0)["env"][-1]
     unit = "\n".join(_jobs("tests.yml")["test-unit"])
-    assert "--order-seed random" in unit
+    assert '--order-seed "$ORDER_SEED"' in unit
+    # The same order for each run of a pull request, or a second run could hide what the first one found.
+    assert "ORDER_SEED: ${{ github.event.pull_request.number || 'random' }}" in unit
     assert "> config.json" in unit
     assert "> .env" in unit

@@ -5,12 +5,14 @@ test run it is all tests of a worker, so a test that mocks a failing API got the
 had put into the cache, and it passed or failed with the order of the tests.
 
 The state is found and not listed: every container, every ``threading.Event`` and every object of a product class
-at module level. ``conftest.py`` takes a copy before each test and puts it back afterwards, as it does
+at module level. The caches of ``functools`` are emptied, so that no test passes only because an earlier one
+filled a cache. ``conftest.py`` takes a copy before each test and puts it back afterwards, as it does
 with environment variables. A constant table, i.e. an upper-case name that is not empty after the import, is left out.
 """
 
 from __future__ import annotations
 
+import functools
 import importlib
 import pkgutil
 import threading
@@ -34,11 +36,21 @@ _parts: list[tuple[Any, str, Any]] = []
 """The containers inside product objects. A test can put another container in the place of one."""
 
 
+_caches: dict[int, Any] = {}
+"""The functions and methods of the product with a functools cache."""
+
+
 def _find() -> list[Any]:
     found: dict[int, Any] = {}
     _parts.clear()
     for module in product_modules():
         for name, value in list(vars(module).items()):
+            in_class = vars(value).values() if isinstance(value, type) else ()
+            for candidate in (value, *(getattr(member, "__func__", member) for member in in_class)):
+                if isinstance(candidate, functools._lru_cache_wrapper) and candidate.__module__.startswith(
+                    "cja_auto_sdr"
+                ):
+                    _caches[id(candidate)] = candidate
             if name.startswith("__") or isinstance(value, type):
                 continue
             if isinstance(value, _Container):
@@ -72,7 +84,9 @@ def take() -> list[Any]:
 
 
 def restore(saved: list[Any]) -> None:
-    """Put the content of *saved* back into the same objects."""
+    """Put the content of *saved* back into the same objects, and empty the caches."""
+    for cache in _caches.values():
+        cache.cache_clear()
     for owner, attribute, part in _parts:
         if vars(owner).get(attribute) is not part:
             object.__setattr__(owner, attribute, part)

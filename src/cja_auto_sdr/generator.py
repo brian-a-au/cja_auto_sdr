@@ -830,10 +830,21 @@ def _profile_flag_given(args: argparse.Namespace | None = None) -> bool:
     return _cli_option_specified("--profile")
 
 
+def _build_parser() -> argparse.ArgumentParser:
+    """Return the parser from its own module.
+
+    The callers keep what they read from it for the life of the process. ``parse_arguments`` of this
+    module can be replaced, and then the replacement would stay in their caches.
+    """
+    from cja_auto_sdr.cli import parser as cli_parser
+
+    return cli_parser.parse_arguments(return_parser=True, enable_autocomplete=False)
+
+
 @lru_cache(maxsize=1)
 def _option_flags() -> dict[str, str]:
     """Return parser dest -> the name that messages use for it, in the order of the parser."""
-    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    parser = _build_parser()
     return {
         action.dest: action.option_strings[0] if action.option_strings else "a data view argument"
         for action in parser._actions
@@ -843,7 +854,7 @@ def _option_flags() -> dict[str, str]:
 @lru_cache(maxsize=1)
 def _known_long_options() -> frozenset[str]:
     """Return canonical long-option strings from the configured parser."""
-    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    parser = _build_parser()
     # CPython argparse internals: `_actions` is the parser's canonical option
     # registry and keeps this aligned with argparse abbreviation semantics.
     return frozenset(

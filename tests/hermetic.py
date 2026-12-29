@@ -169,6 +169,17 @@ def block_network_for_child_processes(environ: dict[str, str] | os._Environ[str]
     environ["UV_NO_SYNC"] = environ["UV_OFFLINE"] = "1"
 
 
+def keep_git_in_the_foreground(environ: dict[str, str] | os._Environ[str]) -> None:
+    """Stop Git from tidying a repository in the background, where its files change after the command has ended."""
+    first = int(environ.get("GIT_CONFIG_COUNT", "0"))
+    if "maintenance.auto" in {environ.get(f"GIT_CONFIG_KEY_{number}") for number in range(first)}:
+        return  # A worker of pytest-xdist has the environment of the controller.
+    settings = {"gc.auto": "0", "maintenance.auto": "false"}
+    for number, (name, value) in enumerate(settings.items(), start=first):
+        environ[f"GIT_CONFIG_KEY_{number}"], environ[f"GIT_CONFIG_VALUE_{number}"] = name, value
+    environ["GIT_CONFIG_COUNT"] = str(first + len(settings))
+
+
 def root_entries() -> set[str]:
     """Return the names in the repository root, without those of the test tools."""
     return {name for name in os.listdir(REPOSITORY) if not name.startswith(TOOL_ENTRIES)}

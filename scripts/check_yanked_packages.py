@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -46,6 +47,7 @@ def fetch_release(name: str, version: str) -> dict[str, Any]:
         except OSError:
             if attempt == TRIES:
                 raise
+        time.sleep(2 * attempt)
     raise AssertionError("not reached")
 
 
