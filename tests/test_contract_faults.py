@@ -14,8 +14,10 @@ import json
 import os
 import re
 import shutil
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
 import pytest
@@ -115,6 +117,7 @@ ACCEPTED_STREAMS = (
         for name in ("quality_report", "inventory_summary", "config_json")
     ),
     Accepted("notion_prune_orphans", _TO_STDOUT, _NO_DOCUMENT, "The mode has no document."),
+    Accepted("completion", _TO_STDOUT, _NO_DOCUMENT, "The answer is a program for the shell."),
     *(
         Accepted(name, "quiet( json)?", "--quiet and the result", "The text is the only answer of a setup command.")
         for name in ("sample_config", "git_init")
@@ -131,9 +134,12 @@ ACCEPTED_STREAMS = (
 @pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
 def test_streams_hold_only_what_the_caller_asked_for(mode, tmp_path):
     problems = {}
+    # --completion needs an optional package. The result must not depend on the machine.
+    package = {"argcomplete": ModuleType("argcomplete")} if mode.name == "completion" else {}
     for number, (name, options) in enumerate(VARIANTS.items()):
         workspace = Workspace.create(tmp_path / str(number))
-        result = run_cli((*by_name(mode.argv), *options), workspace, allow_network=mode.network)
+        with patch.dict(sys.modules, package):
+            result = run_cli((*by_name(mode.argv), *options), workspace, allow_network=mode.network)
         problems[name] = [*traceback_problems(result), *stream_problems(result)]
         problems[name] += error_report_problems(result, json_expected=False)
     settle(mode.name, problems, ACCEPTED_STREAMS, STREAM_RULE)
