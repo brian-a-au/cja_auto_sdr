@@ -186,6 +186,7 @@ tests/
 ├── test_contract_inventory_parsers.py # Unknown functions, random formulas and damaged definitions
 ├── test_contract_metamorphic.py     # Hash seed, row and thread order, caches, filters and reversed diffs
 ├── test_contract_console.py        # Every console table keeps its columns and its values, also narrow and with colors
+├── test_contract_dry_run.py        # A dry run deletes no file, and the preview of a prune names the files that the prune deletes
 ├── test_contract_statements.py     # Counts, labels, file names and claims in messages match the data
 ├── test_contract_missing_values.py # Every form of a missing value reads the same, in helpers, diffs and writers
 ├── test_contract_requests.py      # Fields and hidden components that the tool asks Adobe for, and repeated requests
@@ -262,7 +263,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,672 comprehensive tests**
+**Total: 13,717 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,19 +272,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,611 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,656 | 223 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,716 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,672** | **234** | **unit + integration + e2e + smoke** |
+| `contract` | 2,761 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,717** | **235** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,611 | 222 | `-m "unit and not slow"` |
+| `test-unit` | 12,656 | 223 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,732 | 49 | `-m "smoke or contract"` |
+| `smoke-test` | 2,777 | 50 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -435,6 +436,7 @@ tests/
 | `test_contract_inventory_parsers.py` | 91 | Unknown functions, random formulas and damaged definitions |
 | `test_contract_metamorphic.py` | 31 | Hash seed, row and thread order, caches, filters and reversed diffs |
 | `test_contract_console.py` | 42 | Every console table keeps its columns and its values, also narrow and with colors |
+| `test_contract_dry_run.py` | 45 | A dry run deletes no file, and the preview of a prune names the files that the prune deletes |
 | `test_contract_statements.py` | 44 | Counts, labels, file names and claims in messages match the data |
 | `test_contract_missing_values.py` | 45 | Every form of a missing value reads the same, in helpers, diffs and writers |
 | `test_contract_requests.py` | 5 | Fields and hidden components that the tool asks Adobe for, and requests that it repeats |
@@ -525,7 +527,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,672** | **Collected via pytest --collect-only** |
+| **Total** | **13,717** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

@@ -169,6 +169,7 @@ cja_auto_sdr --list-snapshots
 cja_auto_sdr --list-snapshots dv_12345
 
 # Prune snapshots without running diff
+cja_auto_sdr --prune-snapshots --keep-last 20 --dry-run   # list the files, delete nothing
 cja_auto_sdr --prune-snapshots --keep-last 20
 cja_auto_sdr --prune-snapshots --keep-since 30d
 ```

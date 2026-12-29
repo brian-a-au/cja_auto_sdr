@@ -685,7 +685,7 @@ To minimize API calls during name resolution, data view listings are cached for 
 | `--keep-last N` | Retention: keep only last N snapshots per data view (0 = keep all). |
 | `--keep-since PERIOD` | Date-based retention: delete snapshots older than PERIOD (`7d`, `2w`, `1m`, `30`). The period must be positive; zero, negative, or invalid values exit 1 before any API call, as with `--prune-snapshots`. |
 | `--list-snapshots` | List snapshots from `--snapshot-dir` (optionally filtered by DATA_VIEW_ID positional args). |
-| `--prune-snapshots` | Apply retention policies (`--keep-last`/`--keep-since`) in `--snapshot-dir` without running diff. |
+| `--prune-snapshots` | Apply retention policies (`--keep-last`/`--keep-since`) in `--snapshot-dir` without running diff. Add `--dry-run` to list the files and delete nothing. |
 
 ## Output Formats
 

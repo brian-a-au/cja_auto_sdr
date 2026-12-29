@@ -301,7 +301,7 @@ OPTION_COMMANDS: Mapping[str, frozenset[str]] = {
     "watch_interval": frozenset({"watch_data_views"}),
     "watch_threshold": frozenset({"watch_data_views"}),
     # Commands that change what another command does
-    "dry_run": frozenset({"dry_run", "notion_repair_database", "notion_prune_orphans"}),
+    "dry_run": frozenset({"dry_run", "notion_repair_database", "notion_prune_orphans", "prune_snapshots"}),
     "config_json": _CONFIG,
     "org_report": _ORG,
 }
