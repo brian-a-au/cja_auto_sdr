@@ -262,7 +262,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 10,814 comprehensive tests**
+**Total: 13,648 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,18 +271,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 10,652 | 176 | Default primary category for files without explicit integration/e2e/smoke scope |
-| `integration` | 123 | 3 | Cross-module integration suites |
-| `e2e` | 23 | 2 | End-to-end suites with a mocked external boundary |
+| `unit` | 12,592 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `integration` | 989 | 6 | Cross-module integration suites |
+| `e2e` | 51 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| **Primary Total** | **10,814** | **183** | **unit + integration + e2e + smoke** |
+| `contract` | 2,703 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,648** | **234** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 10,652 | 176 | `-m "unit and not slow"` |
-| `test-integration` | 162 | 7 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 16 | 2 | `-m smoke` |
+| `test-unit` | 12,592 | 222 | `-m "unit and not slow"` |
+| `test-integration` | 1,056 | 12 | `-m "integration or e2e or slow or smoke"` |
+| `smoke-test` | 2,719 | 49 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -290,7 +291,7 @@ tests/
 
 | Test File | Tests | Coverage Area |
 |-----------|-------|---------------|
-| `test_diff_comparison.py` | 192 | Data view diff comparison feature with inventory support |
+| `test_diff_comparison.py` | 196 | Data view diff comparison feature with inventory support |
 | `test_ux_features.py` | 148 | UX features: --open, --stats, --output, --list-dataviews formats, inventory validation, inventory summary, include-all-inventory |
 | `test_org_report.py` | 257 | Org-wide component analysis: config, distribution, similarity, output formats, large org scaling, output path aliases |
 | `test_org_governance_checks.py` | 30 | Governance evaluation statuses, evidence scope, strict exits, and writer contracts |
@@ -350,7 +351,7 @@ tests/
 | `test_quality_policy_and_run_summary.py` | 188 | Quality policy functions and run summary/status inference |
 | `test_e2e_integration.py` | 16 | End-to-end integration tests with real pipeline, mocked API boundary |
 | `test_api_client.py` | 44 | API client exception paths and error handling |
-| `test_config_validation.py` | 60 | Configuration validation logic |
+| `test_config_validation.py` | 64 | Configuration validation logic |
 | `test_credentials.py` | 81 | Credential resolution and source selection |
 | `test_credential_lookup_pinned.py` | 32 | Pins which credential the lookup returns for the main source combinations |
 | `test_credentials_standard.py` | 316 | Client ID mask, notices, file modes, sign-in codes, `--show-config`, `--profile-test` |
@@ -393,58 +394,58 @@ tests/
 | `test_backwards_compat.py` | 34 | Backwards compatibility tests |
 | `test_exception_contracts.py` | 19 | Exception boundary contract tests |
 | `test_update_test_counts.py` | 7 | Test count validation tests |
-| `test_type_check_setup.py` | 40 | mypy setup: stubs against the installed libraries, lazy modules, strict settings |
+| `test_type_check_setup.py` | 44 | mypy setup: stubs against the installed libraries, lazy modules, strict settings |
 | `test_parameters_are_passed_on.py` | 3 | A function passes each parameter on to the functions that take it too |
 | `test_cli_smoke_modes.py` | 10 | CLI smoke tests for core command modes |
 | `test_generator_mock_contract.py` | 2 | Generator mock symbol contract tests |
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
-| `test_contract_dependencies.py` | 0 | Every imported package is declared in pyproject.toml |
-| `test_contract_doc_links.py` | 0 | Links, anchors and file names in the docs and in messages exist |
-| `test_contract_entry_points.py` | 0 | The fast path and the full parser give the same answer, as a script, with python -m and for tab completion |
-| `test_contract_examples_integration.py` | 0 | The example scripts work with the real CLI, and each file that they announce exists |
-| `test_contract_option_combinations_integration.py` | 0 | Rules for two options or two values in one command line |
-| `test_contract_org_baseline.py` | 0 | Other settings are never reported as drift by --compare-org-report |
-| `test_contract_packaging.py` | 0 | Checks of scripts/check_dist.py: package contents and the installed tool |
-| `test_contract_repository.py` | 0 | Ignored files, changelog versions, counts typed by hand, slow test files |
-| `test_contract_test_suite.py` | 0 | The rules for the tests themselves, static and at run time |
-| `test_contract_text_parsers.py` | 0 | Every function that reads a value from text stands any text |
-| `test_contract_workflows.py` | 0 | CI workflows: local checks match CI, gates, time limits, versions |
-| `test_contract_harness.py` | 49 | Checks of the contract harness itself |
+| `test_contract_dependencies.py` | 5 | Every imported package is declared in pyproject.toml |
+| `test_contract_doc_links.py` | 2 | Links, anchors and file names in the docs and in messages exist |
+| `test_contract_entry_points.py` | 30 | The fast path and the full parser give the same answer, as a script, with python -m and for tab completion |
+| `test_contract_examples_integration.py` | 3 | The example scripts work with the real CLI, and each file that they announce exists |
+| `test_contract_option_combinations_integration.py` | 248 | Rules for two options or two values in one command line |
+| `test_contract_org_baseline.py` | 40 | Other settings are never reported as drift by --compare-org-report |
+| `test_contract_packaging.py` | 8 | Checks of scripts/check_dist.py: package contents and the installed tool |
+| `test_contract_repository.py` | 12 | Ignored files, changelog versions, counts typed by hand, slow test files |
+| `test_contract_test_suite.py` | 23 | The rules for the tests themselves, static and at run time |
+| `test_contract_text_parsers.py` | 12 | Every function that reads a value from text stands any text |
+| `test_contract_workflows.py` | 33 | CI workflows: local checks match CI, gates, time limits, versions |
+| `test_contract_harness.py` | 52 | Checks of the contract harness itself |
 | `test_contract_faults.py` | 230 | Every mode with API, file system and input file faults, and its streams |
 | `test_contract_pipeline_faults.py` | 51 | Each stage of the pipeline raises once, and Notion fails |
 | `test_contract_inputs_and_gates.py` | 77 | Names, credentials, questions and thresholds in every mode |
-| `test_contract_cli_docs.py` | 0 | Every command, option, default and variable in the docs, the examples and the messages is right |
-| `test_contract_option_effects_integration.py` | 0 | Every option has an effect in every command, or a message names it |
-| `test_contract_option_names.py` | 0 | The code reads only options that the parser has |
-| `test_contract_option_scope.py` | 0 | The table of commands and options is complete, and two commands never run as one |
-| `test_contract_option_values.py` | 0 | No value of an option or a variable makes a traceback or is ignored in silence |
-| `test_contract_faults_e2e.py` | 19 | Faults that need real processes: workers, pipes, signals |
-| `test_contract_locks.py` | 0 | Org lock promises for every backend, leftover file and failing OS call |
-| `test_contract_persisted_files.py` | 0 | Every stored JSON file when it is damaged, cut, or written by two runs |
-| `test_contract_cache_keys.py` | 0 | Every cache gives the same result as a run with no cache |
-| `test_contract_credentials.py` | 0 | Every command finds the same credential in every source |
-| `test_contract_secrets.py` | 0 | No output, log or temporary file holds the secret or the token |
-| `test_contract_signals.py` | 0 | --watch stops at every line, and signal handlers share no lock |
-| `test_contract_batch.py` | 0 | Every data view of a batch has a result, and no process is left |
-| `test_contract_git.py` | 0 | Each Git command and API request of --git-commit fails in turn |
-| `test_contract_notion.py` | 0 | A Notion publish that stops half way is repaired by the next one |
-| `test_contract_retries.py` | 0 | Retry code, circuit breaker and log agree about each error answer |
-| `test_contract_outputs.py` | 31 | Every mode and format with complete, hostile and empty organizations |
-| `test_contract_parity.py` | 20 | All formats of a report show the same values, whole |
-| `test_contract_inventory_parsers.py` | 19 | Unknown functions, random formulas and damaged definitions |
-| `test_contract_metamorphic.py` | 19 | Hash seed, row and thread order, caches, filters and reversed diffs |
-| `test_contract_console.py` | 0 | Every console table keeps its columns and its values, also narrow and with colors |
-| `test_contract_statements.py` | 0 | Counts, labels, file names and claims in messages match the data |
-| `test_contract_missing_values.py` | 0 | Every form of a missing value reads the same, in helpers, diffs and writers |
-| `test_contract_requests.py` | 0 | Fields and hidden components that the tool asks Adobe for, and requests that it repeats |
-| `test_contract_facts.py` | 0 | Text and JSON errors, log file and console, and other pairs that must say the same |
-| `test_contract_scripts.py` | 0 | The orchestrator script finds the reason of every failure of the real CLI |
-| `test_contract_scripts_e2e.py` | 0 | The example shell scripts run with the real CLI and write what they say |
-| `test_contract_texts.py` | 0 | Names in docstrings, hints, the newest changelog sections, workflow examples and images |
-| `test_contract_snippets.py` | 0 | Snippets in the docs agree with the TOML, YAML and JSON files that they repeat |
-| `test_contract_naming.py` | 0 | The naming audit on generated names |
-| `test_contract_code.py` | 0 | Attributes that a lock protects, and errors printed by hand |
-| `test_contract_error_handlers.py` | 0 | The check that a test runs every except clause |
+| `test_contract_cli_docs.py` | 183 | Every command, option, default and variable in the docs, the examples and the messages is right |
+| `test_contract_option_effects_integration.py` | 615 | Every option has an effect in every command, or a message names it |
+| `test_contract_option_names.py` | 6 | The code reads only options that the parser has |
+| `test_contract_option_scope.py` | 212 | The table of commands and options is complete, and two commands never run as one |
+| `test_contract_option_values.py` | 76 | No value of an option or a variable makes a traceback or is ignored in silence |
+| `test_contract_faults_e2e.py` | 22 | Faults that need real processes: workers, pipes, signals |
+| `test_contract_locks.py` | 66 | Org lock promises for every backend, leftover file and failing OS call |
+| `test_contract_persisted_files.py` | 84 | Every stored JSON file when it is damaged, cut, or written by two runs |
+| `test_contract_cache_keys.py` | 35 | Every cache gives the same result as a run with no cache |
+| `test_contract_credentials.py` | 29 | Every command finds the same credential in every source |
+| `test_contract_secrets.py` | 11 | No output, log or temporary file holds the secret or the token |
+| `test_contract_signals.py` | 4 | --watch stops at every line, and signal handlers share no lock |
+| `test_contract_batch.py` | 6 | Every data view of a batch has a result, and no process is left |
+| `test_contract_git.py` | 3 | Each Git command and API request of --git-commit fails in turn |
+| `test_contract_notion.py` | 2 | A Notion publish that stops half way is repaired by the next one |
+| `test_contract_retries.py` | 3 | Retry code, circuit breaker and log agree about each error answer |
+| `test_contract_outputs.py` | 80 | Every mode and format with complete, hostile and empty organizations |
+| `test_contract_parity.py` | 26 | All formats of a report show the same values, whole |
+| `test_contract_inventory_parsers.py` | 91 | Unknown functions, random formulas and damaged definitions |
+| `test_contract_metamorphic.py` | 31 | Hash seed, row and thread order, caches, filters and reversed diffs |
+| `test_contract_console.py` | 42 | Every console table keeps its columns and its values, also narrow and with colors |
+| `test_contract_statements.py` | 44 | Counts, labels, file names and claims in messages match the data |
+| `test_contract_missing_values.py` | 45 | Every form of a missing value reads the same, in helpers, diffs and writers |
+| `test_contract_requests.py` | 5 | Fields and hidden components that the tool asks Adobe for, and requests that it repeats |
+| `test_contract_facts.py` | 74 | Text and JSON errors, log file and console, and other pairs that must say the same |
+| `test_contract_scripts.py` | 26 | The orchestrator script finds the reason of every failure of the real CLI |
+| `test_contract_scripts_e2e.py` | 6 | The example shell scripts run with the real CLI and write what they say |
+| `test_contract_texts.py` | 7 | Names in docstrings, hints, the newest changelog sections, workflow examples and images |
+| `test_contract_snippets.py` | 32 | Snippets in the docs agree with the TOML, YAML and JSON files that they repeat |
+| `test_contract_naming.py` | 4 | The naming audit on generated names |
+| `test_contract_code.py` | 4 | Attributes that a lock protects, and errors printed by hand |
+| `test_contract_error_handlers.py` | 3 | The check that a test runs every except clause |
 | `test_exception_narrowing.py` | 55 | Exception narrowing boundary tests |
 | `test_coverage_hardening.py` | 101 | Coverage hardening tests |
 | `test_trending_models.py` | 53 | Trending dataclass construction and bridge tests |
@@ -459,15 +460,15 @@ tests/
 | `test_list_command_edge_cases.py` | 68 | List command edge cases and coverage |
 | `test_cli_commands_config_coverage.py` | 55 | Config command edge cases and coverage |
 | `test_cli_execution.py` | 81 | CLI execution edge cases and coverage |
-| `test_diff_git_coverage.py` | 34 | Diff/git subprocess error path coverage |
+| `test_diff_git_coverage.py` | 35 | Diff/git subprocess error path coverage |
 | `test_generator_trending_coverage.py` | 19 | Generator trending integration coverage |
 | `test_check_pypi_readme_links.py` | 33 | PyPI README link validation |
 | `test_dependabot_standard.py` | 12 | Dependabot config, workflows and the shared review script |
-| `test_check_code_rules.py` | 55 | One bad and one good example for each project code rule |
+| `test_check_code_rules.py` | 56 | One bad and one good example for each project code rule |
 | `test_shared_helpers.py` | 15 | The shared helpers that the code rules point to |
-| `test_check_version_sync.py` | 18 | Version string sync validation across files |
+| `test_check_version_sync.py` | 20 | Version string sync validation across files |
 | `test_release_notes.py` | 10 | CHANGELOG section extraction for release notes |
-| `test_release_workflow.py` | 73 | release.yml, codeql.yml, and action pin contracts |
+| `test_release_workflow.py` | 75 | release.yml, codeql.yml, and action pin contracts |
 | `test_cli_color_policy_e2e.py` | 7 | End-to-end CLI color policy behavior tests |
 | `test_discovery_exceptions.py` | 6 | Discovery exception classification contracts |
 | `test_orchestrator.py` | 25 | Automation orchestrator wrapper CLI and exit-code handling |
@@ -524,7 +525,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **10,814** | **Collected via pytest --collect-only** |
+| **Total** | **13,648** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
