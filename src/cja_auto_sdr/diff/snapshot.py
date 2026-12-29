@@ -369,8 +369,13 @@ class SnapshotManager:
 
         return dv_snapshots[0].get("filepath")
 
-    def apply_retention_policy(self, directory: str, data_view_id: str, keep_last: int) -> list[str]:
-        """Apply retention policy by deleting old snapshots for a specific data view."""
+    def apply_retention_policy(
+        self, directory: str, data_view_id: str, keep_last: int, *, dry_run: bool = False
+    ) -> list[str]:
+        """Delete the old snapshots of one data view and return their paths.
+
+        With *dry_run*, return the paths and delete nothing.
+        """
         if keep_last <= 0:
             return []
 
@@ -384,6 +389,9 @@ class SnapshotManager:
         for snapshot in dv_snapshots[keep_last:]:
             filepath = snapshot.get("filepath")
             if filepath and os.path.exists(filepath):
+                if dry_run:
+                    deleted.append(filepath)
+                    continue
                 try:
                     os.remove(filepath)
                     self.logger.info(f"Retention policy: Deleted old snapshot {filepath}")
@@ -399,8 +407,13 @@ class SnapshotManager:
         data_view_id: str,
         keep_since_days: int | None = None,
         delete_older_than_days: int | None = None,
+        *,
+        dry_run: bool = False,
     ) -> list[str]:
-        """Apply date-based retention policy by deleting snapshots outside the time window."""
+        """Delete the snapshots outside the time window and return their paths.
+
+        With *dry_run*, return the paths and delete nothing.
+        """
         days = keep_since_days or delete_older_than_days
         if not days or days <= 0:
             return []
@@ -423,6 +436,9 @@ class SnapshotManager:
             if snapshot_created_at < cutoff_date:
                 filepath = snapshot.get("filepath")
                 if filepath and os.path.exists(filepath):
+                    if dry_run:
+                        deleted.append(filepath)
+                        continue
                     try:
                         os.remove(filepath)
                         self.logger.info(f"Date retention policy: Deleted snapshot older than {days} days: {filepath}")
@@ -430,7 +446,7 @@ class SnapshotManager:
                     except OSError as e:
                         self.logger.warning(f"Failed to delete snapshot {filepath}: {e}")
 
-        if deleted:
+        if deleted and not dry_run:
             self.logger.info(f"Date retention: Deleted {len(deleted)} snapshot(s) older than {days} days")
 
         return deleted

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.19.0] - 2026-12-29
+
 ### Changed
 
 - **Every option that a command does not use now gives a warning on stderr.** Version 3.18.0 did this for a few options, such as `--git-commit` with `--diff`. Now each command knows which options it uses, and a warning names the others, for example `Warning: --workers has no effect with --list-snapshots.` An option that needs another one, such as `--cache-size` without `--enable-cache`, and an option with an empty value also give a warning. The exit code does not change. In the JSON modes the warning is one JSON line on stderr. See [Options That a Command Does Not Use](docs/CLI_REFERENCE.md#options-that-a-command-does-not-use).
@@ -17,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--dry-run` with `--prune-snapshots` no longer deletes snapshots.** It printed a warning and deleted the files. It now lists the files that would be deleted and deletes nothing. In JSON, the files are in `would_delete_files`, and `deleted_count` is 0. In CSV, the column is `would_delete_filepath`.
+- **`--dry-run` with a diff that deletes old snapshots is now an error (exit 1).** With `--auto-snapshot` and `--auto-prune`, `--keep-last` or `--keep-since`, the diff printed a warning and deleted the files. It now stops before it calls the API or changes a file.
 - **A format that a command does not support** was ignored without a message by `--stats`, `--inventory-summary`, `--list-snapshots`, `--prune-snapshots` and the three org report snapshot commands, for example with `--format html`. They now print a warning that names the supported formats.
 - **`--org-report --output FILE` without a file format** wrote no file and gave no message. It now prints a warning that names the formats that write a file.
 - **`--show-config --output x.json` and `--profile-list --output x.json`** changed the output to JSON because of the file name, although `--output` has no effect there. The format now stays as it is, and the warning is still printed.
@@ -33,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ctrl+C right after the start of a batch now cancels the data views that wait.** When it arrived while the batch still filled its queue, all data views ran to the end.
 - **Ctrl+C could hang on Python 3.11 and 3.12** when it arrived in the moment in which the tool wrote a log line. The threads that still ran then waited for ever, for example in an org report.
 - **On Linux, two org reports could hold the same lock:** a run that stopped for a moment while it checked an old lock could remove the new lock of another run. Linux gives the number of a removed file to the next new file, and the tool took the two files for one.
-- **More failures now follow the documented JSON error line:** with `--format json`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. `--stats` now also writes the reason of each failed row to stderr.
+- **More failures now follow the documented JSON error line:** with `--format json`, `--format csv`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. A script that looks for the old text, such as the `✗` line of a failed data view in a batch, must read the JSON line instead. `--stats` now also writes the reason of each failed row to stderr.
 - **A service failure is no longer reported as `not_found`:** when Adobe answered a data view lookup with HTTP 401, 429 or 500, or with a page that is not JSON, the discovery commands said that the data view does not exist. The error type is now `connectivity_error`. Diff, snapshot and inventory summary runs accepted such a page as a data view with the name `Unknown`. They now fail.
 - **An org report whose data view list cannot be read now says so:** before, it said that no data views matched the criteria.
 - **A dry run no longer shows a component count of 0 when the components could not be read:** it now shows `N/A` and a warning, and it no longer says that all validations passed. The summary of an `--inventory-only` run shows `N/A` in the same case.

@@ -648,7 +648,8 @@ Requirements:
         "--validate-only",
         action="store_true",
         dest="dry_run",
-        help="Validate configuration and connectivity without generating reports",
+        help="Validate configuration and connectivity without generating reports. "
+        "With --prune-snapshots, list the files to delete and delete nothing",
     )
 
     parser.add_argument(

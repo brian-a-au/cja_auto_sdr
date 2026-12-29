@@ -534,10 +534,13 @@ def dispatch_snapshot_cli_modes(
             if keep_since_days is None:
                 generator._exit_error(f"Invalid --keep-since value: {effective_keep_since}")
 
+        dry_run = bool(getattr(args, "dry_run", False))
         deleted_paths: list[str] = []
         if effective_keep_last > 0:
             for dv_id in target_ids:
-                deleted_paths.extend(snapshot_manager.apply_retention_policy(snapshot_dir, dv_id, effective_keep_last))
+                deleted_paths.extend(
+                    snapshot_manager.apply_retention_policy(snapshot_dir, dv_id, effective_keep_last, dry_run=dry_run)
+                )
 
         if keep_since_days is not None:
             if target_ids:
@@ -547,14 +550,22 @@ def dispatch_snapshot_cli_modes(
                             snapshot_dir,
                             dv_id,
                             keep_since_days=keep_since_days,
+                            dry_run=dry_run,
                         ),
                     )
             else:
                 deleted_paths.extend(
-                    snapshot_manager.apply_date_retention_policy(snapshot_dir, "*", keep_since_days=keep_since_days),
+                    snapshot_manager.apply_date_retention_policy(
+                        snapshot_dir, "*", keep_since_days=keep_since_days, dry_run=dry_run
+                    ),
                 )
 
         unique_deleted = sorted(set(deleted_paths))
+        counts: dict[str, Any] = {"deleted_count": len(unique_deleted)}
+        files: dict[str, Any] = {"deleted_files": unique_deleted}
+        if dry_run:
+            counts = {"deleted_count": 0, "dry_run": True, "would_delete_count": len(unique_deleted)}
+            files = {"deleted_files": [], "would_delete_files": unique_deleted}
         prune_output_format = _resolve_table_output_format(
             args.format, command="--prune-snapshots", output_to_stdout=output_to_stdout
         )
@@ -562,8 +573,8 @@ def dispatch_snapshot_cli_modes(
         if prune_output_format == "json":
             payload = {
                 "snapshot_dir": str(snapshot_dir),
-                "deleted_count": len(unique_deleted),
-                "deleted_files": unique_deleted,
+                **counts,
+                **files,
                 "target_data_view_ids": target_ids,
                 "retention": {"keep_last": effective_keep_last, "keep_since": effective_keep_since},
             }
@@ -577,24 +588,26 @@ def dispatch_snapshot_cli_modes(
             except OSError as e:
                 generator._exit_error(f"Failed to write output to '{getattr(args, 'output', None)}': {e}")
         elif prune_output_format == "csv":
-            rows = [{"filepath": path} for path in unique_deleted]
+            column = "would_delete_filepath" if dry_run else "filepath"
+            rows = [{column: path} for path in unique_deleted]
             generator._emit_output_or_exit(
-                generator._format_as_csv(["filepath"], rows),
+                generator._format_as_csv([column], rows),
                 getattr(args, "output", None),
                 output_to_stdout,
             )
         else:
             lines = [
                 "",
-                f"Snapshot prune complete for {snapshot_dir}",
-                f"Deleted files: {len(unique_deleted)}",
+                f"Snapshot prune {'preview' if dry_run else 'complete'} for {snapshot_dir}",
+                *(["Dry run: no file was deleted"] if dry_run else []),
+                f"{'Files that would be deleted' if dry_run else 'Deleted files'}: {len(unique_deleted)}",
                 f"Retention keep_last: {effective_keep_last}",
                 f"Retention keep_since: {effective_keep_since or '-'}",
             ]
             if target_ids:
                 lines.append(f"Target data views: {', '.join(target_ids)}")
             if unique_deleted:
-                lines.extend(["", "Deleted files:"])
+                lines.extend(["", "Files to delete:" if dry_run else "Deleted files:"])
                 lines.extend([f"  - {Path(path).name}" for path in unique_deleted])
             lines.append("")
             generator._emit_output_or_exit("\n".join(lines), getattr(args, "output", None), output_to_stdout)
@@ -603,7 +616,7 @@ def dispatch_snapshot_cli_modes(
             run_state["output_format"] = prune_output_format
             run_state["details"] = {
                 "operation_success": True,
-                "deleted_count": len(unique_deleted),
+                **counts,
                 "retention": {"keep_last": effective_keep_last, "keep_since": effective_keep_since},
             }
             run_state["resolved_data_views"] = list(target_ids)

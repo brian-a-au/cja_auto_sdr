@@ -3,7 +3,7 @@ name: dependabot-auto-merge
 
 on:
   workflow_run:
-    workflows: [dependabot-policy, tests, lint, version-sync, dependency-review, codeql]
+    workflows: [dependabot-policy, tests, lint, version-sync, dependency-review, codeql, test-counts]
     types: [completed]
     branches: ["dependabot/uv/**"]
   workflow_dispatch:
@@ -73,6 +73,8 @@ jobs:
             --required-check "dependabot-policy"
             --required-check "analyze (python, none)"
             --required-check "analyze (actions, none)"
+            --required-check "mypy"
+            --required-check "test-counts"
             --apply
           )
           # A dispatch run names the pull request. A workflow_run run finds it from the event.
