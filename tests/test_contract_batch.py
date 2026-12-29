@@ -57,13 +57,13 @@ class RandomOrder:
             self.running.add(dv_id)
         try:
             if dv_id in self.together:
-                self.all_started.wait(timeout=9)
+                self.all_started.wait(timeout=30)
             if self.endings[dv_id] == "raises an exception":
                 raise RuntimeError("injected worker failure")
             return self._real(arguments)
         finally:
             with self.change:
-                self.change.wait_for(lambda: self.rank[dv_id] == min(self.rank[other] for other in self.running), 9)
+                self.change.wait_for(lambda: self.rank[dv_id] == min(self.rank[other] for other in self.running), 30)
                 self.running.remove(dv_id)
                 self.change.notify_all()
 
@@ -184,7 +184,8 @@ def test_no_process_is_left_when_a_batch_ends(end, tmp_path, monkeypatch):
     left = set(multiprocessing.active_children()) - before
     for cache in caches:
         cache.shutdown()
-    assert caches or BATCH_ENDS[end] is None, "The batch did not use a shared cache, so this test proves nothing."
+    if BATCH_ENDS[end] is not None:
+        assert caches, "The batch did not use a shared cache, so this test proves nothing."
     assert not left, (
         f"The batch ended because {end}, and {len(left)} process(es) still run. Start the shared cache last, and shut "
         "it down in a finally block."

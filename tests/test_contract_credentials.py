@@ -366,9 +366,9 @@ def test_an_odd_value_is_judged_the_same_way_everywhere(field, tmp_path):
         done = run_cli(["--profile-import", "made", file_name], workspace)
         written = (workspace.home / ".cja" / "orgs" / "made" / "config.json").exists()
         assert (done.exit_code == 0, written) == (importable, importable), done.describe()
-        assert importable or field in (done.stdout + done.stderr).lower(), (
-            f"No message names {field}.\n{done.describe()}"
-        )
+        if not importable:
+            shown = (done.stdout + done.stderr).lower()
+            assert field in shown, f"No message names {field}.\n{done.describe()}"
 
 
 @pytest.mark.parametrize("option", ["--config-file", "--profile"])

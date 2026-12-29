@@ -745,6 +745,10 @@ def run_cli(
             patch.dict(os.environ, _environment(workspace, env), clear=True),
             patch.object(sys, "argv", ["cja_auto_sdr", *arguments]),
             patch.object(sys, "stdin", io.StringIO("")),
+            # A run of a user has a main module with a file, and no tracer. A worker of pytest-xdist has no such
+            # file, and coverage traces. find_dotenv() of python-dotenv then searches another folder.
+            patch.object(sys.modules["__main__"], "__file__", entry.__file__, create=True),
+            patch.object(sys, "gettrace", lambda: None),
             patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
             patch.object(sign_in, "post_token_request", _token),

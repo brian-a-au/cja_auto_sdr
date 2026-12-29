@@ -154,11 +154,15 @@ def _run(
         for name, text in USER_FILES.items()
         if (folder / name).read_text(encoding="utf-8") != text
     ]
-    for name in ("metrics.json", "dimensions.json") if parts else ():
-        rows = json.loads(_git(folder, "show", f"HEAD:{next(part for part in parts if part.endswith('/' + name))}"))
-        wanted = getattr(healthy_org(), name.removesuffix(".json"))[DV_ID]
-        if len(rows) != len(wanted):
-            problems.append(f"the commit holds {len(rows)} rows in {name}, the data view has {len(wanted)}")
+    if parts:
+        files = [next(part for part in parts if part.endswith(f"/{name}.json")) for name in ("metrics", "dimensions")]
+        text = _git(folder, "show", *(f"HEAD:{file}" for file in files))
+        for name in ("metrics", "dimensions"):
+            rows, end = json.JSONDecoder().raw_decode(text)
+            text = text[end:].lstrip()
+            wanted = getattr(healthy_org(), name)[DV_ID]
+            if len(rows) != len(wanted):
+                problems.append(f"the commit holds {len(rows)} rows in {name}.json, the data view has {len(wanted)}")
     return result, problems
 
 
@@ -168,7 +172,9 @@ def test_each_git_command_fails_in_turn(start, templates, tmp_path):
     result, problems = _run(tmp_path / "good", templates, start, good)
     assert (start == "repo") is ("Pushed to remote" in result.stdout), result.describe()
     problems = [f"with no failure: {problem}" for problem in problems]
-    for position, command in enumerate(good.commands):
+    # After the setup of a new repository the commands are those of the other start.
+    commands = good.commands[: good.commands.index("commit -m") + 1] if start == "plain" else good.commands
+    for position, command in enumerate(commands):
         # A timeout and a missing program take the same way through the code, so they take turns.
         faults = ("fails", ("timeout", "missing")[position % 2])
         for fault in faults if start == "repo" else [faults[position // 2 % 2]]:
