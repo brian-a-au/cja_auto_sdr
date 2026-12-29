@@ -262,7 +262,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,671 comprehensive tests**
+**Total: 13,672 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -271,17 +271,17 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,610 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,611 | 222 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
 | `contract` | 2,716 | 47 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,671** | **234** | **unit + integration + e2e + smoke** |
+| **Primary Total** | **13,672** | **234** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,610 | 222 | `-m "unit and not slow"` |
+| `test-unit` | 12,611 | 222 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
 | `smoke-test` | 2,732 | 49 | `-m "smoke or contract"` |
 
@@ -465,7 +465,7 @@ tests/
 | `test_check_pypi_readme_links.py` | 33 | PyPI README link validation |
 | `test_dependabot_standard.py` | 12 | Dependabot config, workflows and the shared review script |
 | `test_check_code_rules.py` | 56 | One bad and one good example for each project code rule |
-| `test_shared_helpers.py` | 17 | The shared helpers that the code rules point to |
+| `test_shared_helpers.py` | 18 | The shared helpers that the code rules point to |
 | `test_check_version_sync.py` | 20 | Version string sync validation across files |
 | `test_release_notes.py` | 10 | CHANGELOG section extraction for release notes |
 | `test_release_workflow.py` | 75 | release.yml, codeql.yml, and action pin contracts |
@@ -525,7 +525,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,671** | **Collected via pytest --collect-only** |
+| **Total** | **13,672** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

@@ -169,6 +169,12 @@ def block_network_for_child_processes(environ: dict[str, str] | os._Environ[str]
     environ["UV_NO_SYNC"] = environ["UV_OFFLINE"] = "1"
 
 
+def leave_the_ci_job_alone(environ: dict[str, str] | os._Environ[str]) -> None:
+    """Remove the files through which a program talks to GitHub Actions. The tool adds a report to the job summary."""
+    for name in ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
+        environ.pop(name, None)
+
+
 def keep_git_in_the_foreground(environ: dict[str, str] | os._Environ[str]) -> None:
     """Stop Git from tidying a repository in the background, where its files change after the command has ended."""
     first = int(environ.get("GIT_CONFIG_COUNT", "0"))

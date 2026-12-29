@@ -40,10 +40,26 @@ _caches: dict[int, Any] = {}
 """The functions and methods of the product with a functools cache."""
 
 
+_Plain = (bool, int, float, str, type(None))
+_plain_owners: list[Any] = []
+"""The modules and classes of the product. Their plain values, e.g. ``ConsoleColors._enabled``, are state too."""
+
+
+def _plain_values() -> list[dict[str, Any]]:
+    return [
+        {name: value for name, value in vars(owner).items() if type(value) in _Plain and name[:2] != "__"}
+        for owner in _plain_owners
+    ]
+
+
 def _find() -> list[Any]:
     found: dict[int, Any] = {}
     _parts.clear()
+    _plain_owners.clear()
     for module in product_modules():
+        classes = [value for value in vars(module).values() if isinstance(value, type)]
+        _plain_owners.append(module)
+        _plain_owners.extend(owner for owner in classes if owner.__module__ == module.__name__)
         for name, value in list(vars(module).items()):
             in_class = vars(value).values() if isinstance(value, type) else ()
             for candidate in (value, *(getattr(member, "__func__", member) for member in in_class)):
@@ -78,13 +94,19 @@ def install() -> None:
         _state.extend(_find())
 
 
-def take() -> list[Any]:
+def take() -> tuple[list[Any], list[dict[str, Any]]]:
     """Return a copy of the state."""
-    return [value.is_set() if isinstance(value, threading.Event) else value.copy() for value in _state]
+    return [value.is_set() if isinstance(value, threading.Event) else value.copy() for value in _state], _plain_values()
 
 
-def restore(saved: list[Any]) -> None:
-    """Put the content of *saved* back into the same objects, and empty the caches."""
+def restore(state: tuple[list[Any], list[dict[str, Any]]]) -> None:
+    """Put the content of *state* back into the same objects, and empty the caches."""
+    saved, plain = state
+    for owner, before, now in zip(_plain_owners, plain, _plain_values(), strict=True):
+        if before != now:
+            for name in before:
+                if name not in now or now[name] != before[name]:
+                    setattr(owner, name, before[name])
     for cache in _caches.values():
         cache.cache_clear()
     for owner, attribute, part in _parts:
