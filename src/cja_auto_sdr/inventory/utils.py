@@ -449,6 +449,7 @@ def validate_required_id(
 # ==================== MODULE EXPORTS ====================
 
 __all__ = [
+    "HIGH_COMPLEXITY_SCORE",
     "BatchProcessingStats",
     "__version__",
     "coerce_display_text",
