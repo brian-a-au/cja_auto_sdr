@@ -20,6 +20,7 @@ from cja_auto_sdr.generator import (
     validate_data_view,
 )
 from cja_auto_sdr.generator import test_profile as run_test_profile
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -109,33 +110,33 @@ class TestValidateDataViewExceptionNarrowing:
 
     def test_type_error_caught(self):
         """TypeError (in RECOVERABLE_API_EXCEPTIONS) is caught -> returns False."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = TypeError("bad payload")
         assert validate_data_view(mock_cja, "dv_test", _make_logger()) is False
 
     def test_key_error_caught(self):
         """KeyError (in RECOVERABLE_API_EXCEPTIONS) is caught -> returns False."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = KeyError("missing key")
         assert validate_data_view(mock_cja, "dv_test", _make_logger()) is False
 
     def test_runtime_error_propagates(self):
         """RuntimeError is NOT in RECOVERABLE_API_EXCEPTIONS -> propagates."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = RuntimeError("should escape")
         with pytest.raises(RuntimeError, match="should escape"):
             validate_data_view(mock_cja, "dv_test", _make_logger())
 
     def test_system_error_propagates(self):
         """SystemError is NOT in RECOVERABLE_API_EXCEPTIONS -> propagates."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = SystemError("should escape")
         with pytest.raises(SystemError, match="should escape"):
             validate_data_view(mock_cja, "dv_test", _make_logger())
 
     def test_configuration_error_while_listing_available_views_caught(self):
         """ConfigurationError from fallback list call should not escape."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = None
         mock_cja.getDataViews.side_effect = ConfigurationError("token bootstrap failed")
         assert validate_data_view(mock_cja, "dv_test", _make_logger()) is False
@@ -151,7 +152,7 @@ class TestRequireAccessibleDataviewExceptionNarrowing:
 
     def test_os_error_reraises(self):
         """OSError (in RECOVERABLE_API_EXCEPTIONS) is caught and re-raised."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = OSError("connection reset")
         # The handler re-raises if _is_inaccessible_dataview_lookup_error returns False
         with pytest.raises(OSError, match="connection reset"):
@@ -159,21 +160,21 @@ class TestRequireAccessibleDataviewExceptionNarrowing:
 
     def test_value_error_reraises(self):
         """ValueError (in RECOVERABLE_API_EXCEPTIONS) is caught and re-raised."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = ValueError("bad id")
         with pytest.raises(ValueError, match="bad id"):
             _require_accessible_dataview(mock_cja, "dv_test")
 
     def test_runtime_error_propagates(self):
         """RuntimeError without lookup metadata should propagate unchanged."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = RuntimeError("should escape")
         with pytest.raises(RuntimeError, match="should escape"):
             _require_accessible_dataview(mock_cja, "dv_test")
 
     def test_runtime_error_with_404_metadata_maps_to_not_found(self):
         """Non-whitelisted wrappers with 403/404 metadata must still map to not_found."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         lookup_error = RuntimeError("wrapped lookup failure")
         lookup_error.response = {"error": {"statusCode": "404"}}  # type: ignore[attr-defined]
         mock_cja.getDataView.side_effect = lookup_error
@@ -183,7 +184,7 @@ class TestRequireAccessibleDataviewExceptionNarrowing:
 
     def test_os_error_with_404_metadata_maps_to_not_found(self):
         """OSError wrappers carrying lookup metadata must normalize to not_found."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         lookup_error = OSError("wrapped lookup failure")
         lookup_error.response = {"error": {"statusCode": "404"}}  # type: ignore[attr-defined]
         mock_cja.getDataView.side_effect = lookup_error
@@ -202,7 +203,7 @@ class TestProcessInventorySummaryExceptionNarrowing:
 
     def _run_with_side_effect(self, exc):
         """Mock CJA init + getDataView raising *exc*."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = exc
 
         with (
@@ -372,11 +373,16 @@ class TestDataQualityExceptionNarrowing:
     def _make_checker(self) -> DataQualityChecker:
         return DataQualityChecker(logger=_make_logger())
 
-    def _mock_df_raising_on_empty(self, exc_type: type[Exception]) -> MagicMock:
-        """Return a MagicMock whose .empty property raises *exc_type*."""
-        df = MagicMock()
-        type(df).empty = PropertyMock(side_effect=exc_type("boom"))
-        return df
+    def _mock_df_raising_on_empty(self, exc_type: type[Exception]) -> object:
+        """Return an object whose .empty property raises *exc_type*.
+
+        A MagicMock does not work: it answers an AttributeError with a new mock.
+        """
+
+        class Frame:
+            empty = PropertyMock(side_effect=exc_type("boom"))
+
+        return Frame()
 
     # -- check_duplicates: KeyError, TypeError, AttributeError, ValueError --
 
@@ -385,6 +391,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(KeyError)
         checker.check_duplicates(df, "Metrics")  # should not raise
+        assert checker.issues == []
 
     def test_check_duplicates_propagates_runtime_error(self):
         """RuntimeError is NOT in check_duplicates tuple -> propagates."""
@@ -400,6 +407,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(TypeError)
         checker.check_required_fields(df, "Metrics", ["name"])  # should not raise
+        assert checker.issues == []
 
     def test_check_required_fields_propagates_runtime_error(self):
         """RuntimeError is NOT in check_required_fields tuple -> propagates."""
@@ -415,6 +423,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(AttributeError)
         checker.check_null_values(df, "Metrics", ["name"])  # should not raise
+        assert checker.issues == []
 
     def test_check_null_values_propagates_runtime_error(self):
         """RuntimeError is NOT in check_null_values tuple -> propagates."""
@@ -430,6 +439,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(ValueError)
         checker.check_missing_descriptions(df, "Dimensions")  # should not raise
+        assert checker.issues == []
 
     def test_check_missing_descriptions_propagates_runtime_error(self):
         """RuntimeError is NOT in check_missing_descriptions tuple -> propagates."""
@@ -445,6 +455,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(AttributeError)
         checker.check_empty_dataframe(df, "Metrics")  # should not raise
+        assert checker.issues == []
 
     def test_check_empty_dataframe_propagates_runtime_error(self):
         """RuntimeError is NOT in check_empty_dataframe tuple -> propagates."""
@@ -460,6 +471,7 @@ class TestDataQualityExceptionNarrowing:
         checker = self._make_checker()
         df = self._mock_df_raising_on_empty(TypeError)
         checker.check_id_validity(df, "Dimensions")  # should not raise
+        assert checker.issues == []
 
     def test_check_id_validity_propagates_runtime_error(self):
         """RuntimeError is NOT in check_id_validity tuple -> propagates."""

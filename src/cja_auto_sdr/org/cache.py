@@ -8,17 +8,18 @@ repeat analysis runs, and a lock mechanism to prevent concurrent runs.
 from __future__ import annotations
 
 import contextlib
-import errno
-import json
 import logging
 import math
 import os
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import TYPE_CHECKING, Any
 
-from cja_auto_sdr.core.json_io import load_json_cached, write_json_atomic
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import load_json, load_json_cached, write_json_atomic
 from cja_auto_sdr.core.locks import backends as _lock_backends
 from cja_auto_sdr.core.locks.manager import LockManager, normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.org.models import DataViewSummary
@@ -38,6 +39,10 @@ from cja_auto_sdr.org.snapshot_utils import (
     snapshot_path_text,
     snapshot_slug,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.json_io import JsonObject, JsonValue
+    from cja_auto_sdr.core.logging import AnyLogger
 
 DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST = 25
 
@@ -92,7 +97,12 @@ class OrgReportLock:
         self.acquired = self._try_acquire()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         if self.acquired:
             self._release()
 
@@ -103,6 +113,11 @@ class OrgReportLock:
     def _release(self) -> None:
         """Release lock if currently held by this process."""
         self._manager.release()
+
+    @property
+    def acquire_error(self) -> OSError | None:
+        """The failed file call that kept this run from the lock, or None when another run holds it."""
+        return self._manager.acquire_error
 
     @property
     def lock_lost(self) -> bool:
@@ -119,29 +134,7 @@ class OrgReportLock:
     @staticmethod
     def _is_process_running(pid: int) -> bool:
         """Legacy helper kept for compatibility with existing tests."""
-        if isinstance(pid, bool):
-            return False
-        try:
-            normalized_pid = int(pid)
-        except (TypeError, ValueError, OverflowError):
-            return False
-        if normalized_pid <= 0:
-            return False
-        if _lock_backends._IS_WINDOWS:
-            # Signal 0 is CTRL_C_EVENT on Windows, so os.kill is not a probe there.
-            return _lock_backends._is_windows_process_running(normalized_pid)
-        try:
-            os.kill(normalized_pid, 0)  # Signal 0 doesn't kill, just checks
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            # EPERM means the process exists but we do not have permission to signal it.
-            return True
-        except OverflowError:
-            return False
-        except OSError as e:
-            return e.errno == errno.EPERM
+        return _lock_backends.is_process_running(pid)
 
     def get_lock_info(self) -> dict[str, Any] | None:
         """Get information about the current lock holder.
@@ -159,7 +152,7 @@ class OrgReportCache:
     Cache is JSON-based and stores component IDs, counts, and metadata.
     """
 
-    def __init__(self, cache_dir: Path | None = None, logger: logging.Logger | None = None):
+    def __init__(self, cache_dir: Path | None = None, logger: AnyLogger | None = None):
         """Initialize the cache.
 
         Args:
@@ -171,7 +164,7 @@ class OrgReportCache:
         self.cache_dir = cache_dir
         self.cache_file = cache_dir / "org_report_cache.json"
         self.logger = logger or logging.getLogger(__name__)
-        self._cache: dict[str, dict[str, Any]] = {}
+        self._cache: dict[str, JsonValue] = {}
         # Pending changes since the last save; _save_cache merges only these into the disk file.
         self._dirty_ids: set[str] = set()
         self._removed_ids: set[str] = set()
@@ -183,7 +176,7 @@ class OrgReportCache:
         self._cache = self._read_disk_entries()
 
     @staticmethod
-    def _entry_validation_error(dv_id: str, entry: Any) -> str | None:
+    def _entry_validation_error(dv_id: str, entry: object) -> str | None:
         """Identify malformed consumed fields without coercing values or exposing contents.
 
         Absent legacy fields retain the defaults used by get(); unknown additive
@@ -255,15 +248,16 @@ class OrgReportCache:
             self._removed_ids.add(dv_id)
             self._dirty_ids.discard(dv_id)
             return None
+        assert isinstance(entry, dict)  # _entry_validation_error() accepts nothing else
         return entry
 
-    def _read_disk_entries(self) -> dict[str, dict[str, Any]]:
+    def _read_disk_entries(self) -> JsonObject:
         """Read the current cache file, returning {} when missing, unreadable, or malformed."""
         if not os.path.exists(self.cache_file):
             return {}
         try:
             with open(self.cache_file, encoding="utf-8") as f:
-                payload = json.load(f)
+                payload = load_json(f)
         except (OSError, ValueError) as e:
             self.logger.warning("Failed to load org report cache from %s: %s", self.cache_file, type(e).__name__)
             return {}
@@ -389,7 +383,7 @@ class OrgReportCache:
         if cutoff is None:
             return False
 
-        snapshot_epoch = snapshot.get("generated_at_epoch")
+        snapshot_epoch: float | None = snapshot.get("generated_at_epoch")
         if snapshot_epoch is None:
             return False
         # Avoid a lossy epoch round trip at datetime.max (float rounding can
@@ -505,7 +499,7 @@ class OrgReportCache:
         org_id: str | None = None,
         keep_last: int = 0,
         keep_since_days: int | None = None,
-        preserved_snapshot_paths: list[str | Path] | tuple[str | Path, ...] = (),
+        preserved_snapshot_paths: Sequence[str | Path] = (),
     ) -> list[str]:
         """Delete persisted org-report snapshots outside the requested retention window."""
         if keep_last <= 0 and keep_since_days is None:
@@ -657,6 +651,27 @@ class OrgReportCache:
             if include_component_types and not entry.get("include_component_types", False):
                 return None
 
+            # An earlier run can have asked for more than this run. Leave that out, as a fresh fetch does.
+            # The check for a stale entry above has already read "modified".
+            unwanted = {
+                "names": ("metric_names", "dimension_names"),
+                "metadata": ("owner", "owner_id", "created", "modified", "description", "has_description"),
+                "component_types": (
+                    "standard_metric_count",
+                    "derived_metric_count",
+                    "standard_dimension_count",
+                    "derived_dimension_count",
+                ),
+            }
+            wanted = {"names": include_names, "metadata": include_metadata, "component_types": include_component_types}
+            dropped = {
+                field
+                for part, fields in unwanted.items()
+                if not wanted[part] and entry.get(f"include_{part}")
+                for field in fields
+            }
+            entry = {key: value for key, value in entry.items() if key not in dropped}
+
         # Reconstruct DataViewSummary from cached data
         try:
             return DataViewSummary(
@@ -683,7 +698,7 @@ class OrgReportCache:
                 has_description=entry.get("has_description", False),
             )
         except (ValueError, TypeError) as e:
-            self.logger.debug("Cache deserialization failed for %s: %s", dv_id, e)
+            self.logger.debug("Cache deserialization failed for %s: %s", dv_id, error_text(e))
             return None
 
     def put(
@@ -756,8 +771,8 @@ class OrgReportCache:
         return {
             "data_view_id": summary.data_view_id,
             "data_view_name": summary.data_view_name,
-            "metric_ids": list(summary.metric_ids),
-            "dimension_ids": list(summary.dimension_ids),
+            "metric_ids": sorted(summary.metric_ids),
+            "dimension_ids": sorted(summary.dimension_ids),
             "metric_count": summary.metric_count,
             "dimension_count": summary.dimension_count,
             "status": summary.status,

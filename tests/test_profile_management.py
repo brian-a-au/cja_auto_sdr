@@ -21,6 +21,7 @@ from cja_auto_sdr.generator import (
     show_profile,
 )
 from cja_auto_sdr.generator import test_profile as run_test_profile
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -581,7 +582,7 @@ class TestTestProfile:
         profile_dir = tmp_path / "orgs" / "good"
         _write_config_json(profile_dir)
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = [
             {"id": "dv1", "name": "DataView 1"},
             {"id": "dv2", "name": "DataView 2"},
@@ -613,7 +614,7 @@ class TestTestProfile:
         profile_dir = tmp_path / "orgs" / "none-dv"
         _write_config_json(profile_dir)
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = None
 
         with (
@@ -637,7 +638,7 @@ class TestTestProfile:
         profile_dir = tmp_path / "orgs" / "error-dv"
         _write_config_json(profile_dir)
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = {"statusCode": 500, "message": "backend timeout"}
 
         with (
@@ -725,7 +726,7 @@ class TestTestProfile:
         profile_dir = tmp_path / "orgs" / "warnings"
         _write_config_json(profile_dir)
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = []
 
         with (
@@ -771,7 +772,7 @@ class TestTestProfile:
         profile_dir = tmp_path / "orgs" / "cleanup"
         _write_config_json(profile_dir)
 
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cja_instance.getDataViews.return_value = [{"id": "dv1"}]
 
         with (

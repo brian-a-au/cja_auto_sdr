@@ -11,6 +11,7 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
 from cja_auto_sdr.core.locks.backends import (
@@ -22,8 +23,12 @@ from cja_auto_sdr.core.locks.backends import (
     LockBackendUnavailableError,
     LockHandle,
     LockInfo,
+    LockTakenOverError,
 )
 from cja_auto_sdr.core.logging import emit_diagnostic
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 DEFAULT_LOCK_BACKEND_ENV = "CJA_LOCK_BACKEND"
 
@@ -38,18 +43,19 @@ def _utcnow_iso() -> str:
 
 
 def _emit_lock_backend_fallback(
-    logger: logging.Logger | None,
+    logger: AnyLogger | None,
     *,
     from_backend: str,
     to_backend: str,
     reason: str,
+    level: int = logging.WARNING,
 ) -> None:
-    """Emit fallback diagnostics at warning level so default CLI runs still surface them."""
+    """Emit fallback diagnostics, by default at warning level so default CLI runs still surface them."""
     emit_diagnostic(
         logger or logging.getLogger(__name__),
         "lock_backend_fallback",
         "lifecycle",
-        level=logging.WARNING,
+        level=level,
         from_backend=from_backend,
         to_backend=to_backend,
         reason=reason,
@@ -59,7 +65,7 @@ def _emit_lock_backend_fallback(
 def create_lock_backend(
     backend_name: str | None = None,
     *,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> LockBackend:
     """Create lock backend from explicit value or environment override."""
     log = logger or logging.getLogger(__name__)
@@ -68,11 +74,13 @@ def create_lock_backend(
     if requested == "auto":
         if FcntlFileLockBackend.is_supported():
             return FcntlFileLockBackend()
+        # Windows never has fcntl. The lease lock is the normal one there, so this is no warning.
         _emit_lock_backend_fallback(
             log,
             from_backend="fcntl",
             to_backend="lease",
             reason="fcntl_unavailable",
+            level=logging.DEBUG,
         )
         return LeaseFileLockBackend()
 
@@ -104,7 +112,7 @@ class LockManager:
         owner: str,
         stale_threshold_seconds: int = 3600,
         backend_name: str | None = None,
-        logger: logging.Logger | None = None,
+        logger: AnyLogger | None = None,
     ):
         self.lock_path = lock_path
         self.owner = owner
@@ -120,6 +128,8 @@ class LockManager:
         self._state_lock = threading.RLock()
         self._lock_lost = threading.Event()
         self._lock_lost_reason: str | None = None
+        self.acquire_error: OSError | None = None
+        """Why the last ``acquire()`` gave False, when that was a failed file call and not another run."""
 
     @property
     def acquired(self) -> bool:
@@ -140,6 +150,7 @@ class LockManager:
             if self._handle is not None:
                 return True
 
+        self.acquire_error = None
         result = self._acquire_with_result(self.backend, self.lock_path, self.stale_threshold_seconds)
         if result.status == AcquireStatus.BACKEND_UNAVAILABLE and isinstance(self.backend, FcntlFileLockBackend):
             fallback = LeaseFileLockBackend()
@@ -194,9 +205,11 @@ class LockManager:
 
         try:
             self.backend.write_info(handle, lock_info)
-        except OSError:
+        except OSError as error:
             # Metadata persistence is sidecar-based. Release primitive lock and fail,
             # but never mutate lock-path ownership in manager cleanup.
+            if not isinstance(error, LockTakenOverError):
+                self.acquire_error = error
             self._write_failure_tombstone_best_effort(handle, lock_info)
             self.backend.release(handle)
             return False
@@ -237,7 +250,7 @@ class LockManager:
             backend=self.backend.name,
         )
 
-    def read_info(self) -> dict | None:
+    def read_info(self) -> dict[str, Any] | None:
         """Read lock metadata for diagnostics."""
         lock_info = self.backend.read_info(self.lock_path)
         if lock_info is None:
@@ -251,21 +264,23 @@ class LockManager:
             if self._heartbeat_thread is not None and self._heartbeat_thread.is_alive():
                 return
 
-        interval_seconds = min(30.0, max(1.0, self.stale_threshold_seconds / 3))
-        self._heartbeat_stop.clear()
-        self._heartbeat_thread = threading.Thread(
-            target=self._heartbeat_loop,
-            args=(interval_seconds,),
-            daemon=True,
-            name=f"lock-heartbeat-{self.lock_path.name}",
-        )
-        self._heartbeat_thread.start()
+            interval_seconds = min(30.0, max(1.0, self.stale_threshold_seconds / 3))
+            self._heartbeat_stop.clear()
+            self._heartbeat_thread = threading.Thread(
+                target=self._heartbeat_loop,
+                args=(interval_seconds,),
+                daemon=True,
+                name=f"lock-heartbeat-{self.lock_path.name}",
+            )
+            self._heartbeat_thread.start()
 
     def _stop_heartbeat(self) -> None:
         self._heartbeat_stop.set()
-        if self._heartbeat_thread is not None and self._heartbeat_thread.is_alive():
-            self._heartbeat_thread.join(timeout=1.0)
-        self._heartbeat_thread = None
+        thread = self._heartbeat_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=1.0)  # Without the state lock, because the loop needs it to end.
+        with self._state_lock:
+            self._heartbeat_thread = None
 
     def _heartbeat_loop(self, interval_seconds: float) -> None:
         while not self._heartbeat_stop.wait(interval_seconds):
@@ -290,8 +305,8 @@ class LockManager:
         try:
             writer(handle, lock_info)
         except (
-            Exception
-        ):  # Intentional: Best-effort tombstone write; backend method resolved via getattr with unknown failure modes
+            Exception  # noqa: BLE001 - Best-effort tombstone write; backend method resolved via getattr with unknown failure modes
+        ):
             # Best effort only; release path remains authoritative.
             return
 

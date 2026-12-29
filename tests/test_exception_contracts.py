@@ -18,6 +18,7 @@ from cja_auto_sdr.core.error_policies import (
 )
 from cja_auto_sdr.core.logging import RECOVERABLE_LOGGING_BOUNDARY_EXCEPTIONS
 from cja_auto_sdr.org.models import OrgReportConfig
+from tests.cja_mock import make_cja_mock
 
 
 def _run_org_report_pair(*args, **kwargs) -> tuple[bool, bool]:
@@ -151,7 +152,7 @@ def test_show_config_status_non_object_config_returns_controlled_error(
 
 
 def test_stats_row_fallback_returns_error_row_for_unexpected_runtime_error() -> None:
-    mock_cja = MagicMock()
+    mock_cja = make_cja_mock(magic=True)
     mock_cja.getDataView.side_effect = RuntimeError("stats failure")
 
     row = generator._collect_stats_row_with_fallback(mock_cja, "dv_bad", logging.getLogger(__name__))
@@ -190,7 +191,7 @@ def test_show_stats_continues_after_unexpected_runtime_error(capsys: pytest.Capt
 
 
 def test_validate_data_view_recoverable_api_error_returns_false() -> None:
-    mock_cja = MagicMock()
+    mock_cja = make_cja_mock(magic=True)
     mock_cja.getDataView.side_effect = ValueError("unexpected validation failure")
 
     result = generator.validate_data_view(mock_cja, "dv_contract", logging.getLogger(__name__))

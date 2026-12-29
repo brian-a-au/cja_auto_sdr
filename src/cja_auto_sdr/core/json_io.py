@@ -7,10 +7,16 @@ import json
 import math
 import numbers
 import os
+import stat
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO, TYPE_CHECKING, Any, ParamSpec, TypeAlias, TypeGuard
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+_P = ParamSpec("_P")
 
 _DIRECTORY_FSYNC_BEST_EFFORT_ERRNOS = {
     errno.EACCES,
@@ -31,8 +37,52 @@ _DEFAULT_ATOMIC_FILE_MODE = 0o600
 _PASSTHROUGH_SCALAR_TYPES = frozenset({str, int, bool, type(None)})
 
 
-def replace_non_finite(value: Any) -> Any:
-    """Return a copy of *value* with every float NaN/inf/-inf replaced by ``None``.
+# ---------------------------------------------------------------------------
+# Reading JSON
+# ---------------------------------------------------------------------------
+
+# Any value that a JSON file or an API answer can hold.
+JsonValue: TypeAlias = "dict[str, JsonValue] | list[JsonValue] | str | int | float | bool | None"
+JsonObject: TypeAlias = dict[str, JsonValue]
+
+
+_TOO_DEEP = "Too many levels of brackets"
+
+
+def load_json(file: IO[str] | IO[bytes]) -> JsonValue:
+    """Parse JSON from an open file. Use this in place of ``json.load``, which ruff forbids in ``src/``.
+
+    ``json.load`` returns ``Any``, and mypy checks nothing on it. A file on disk can be damaged
+    or edited, so its root can be a list or a number, and a field can have any type. With
+    ``JsonValue``, mypy reports each ``.get()`` or index that has no ``isinstance`` check before it.
+    """
+    try:
+        value: JsonValue = json.load(file)  # noqa: TID251 - this is the helper
+    except RecursionError:
+        raise json.JSONDecodeError(_TOO_DEEP, "", 0) from None
+    return value
+
+
+def parse_json(text: str | bytes) -> JsonValue:
+    """Parse JSON from text. Use this in place of ``json.loads``, for the reason in ``load_json``.
+
+    Each fault of the text is a ``ValueError``. ``json.loads`` raises ``RecursionError`` for thousands of open
+    brackets, and how many depends on the Python version.
+    """
+    try:
+        value: JsonValue = json.loads(text)  # noqa: TID251 - this is the helper
+    except RecursionError:
+        raise json.JSONDecodeError(_TOO_DEEP, "", 0) from None
+    return value
+
+
+# ---------------------------------------------------------------------------
+# Writing JSON
+# ---------------------------------------------------------------------------
+
+
+def replace_non_finite(value: object) -> object:
+    """Return a copy of *value* with every float NaN/inf/-inf, pandas NA and NaT replaced by ``None``.
 
     Recurses into dicts, lists, and tuples. numpy floating scalars are handled too;
     every other value (including numpy ints and bools) is returned as the same object.
@@ -49,10 +99,12 @@ def replace_non_finite(value: Any) -> Any:
         return value if math.isfinite(value) else None
     if _is_numpy_floating(value):
         return value if math.isfinite(float(value)) else None
+    if type(value).__name__ in ("NAType", "NaTType"):  # pandas is not imported here
+        return None
     return value
 
 
-def _is_numpy_floating(value: Any) -> bool:
+def _is_numpy_floating(value: object) -> TypeGuard[float]:
     """True for numpy floating scalars (np.float32/64) without importing numpy."""
     cls = type(value)
     return cls.__module__ == "numpy" and isinstance(value, numbers.Real) and cls.__name__.startswith("float")
@@ -82,8 +134,38 @@ def _fsync_directory(directory: Path) -> None:
             os.close(dir_fd)
 
 
+def dumps_json(
+    value: object,
+    *,
+    default: Callable[[Any], object] | None = None,
+    reject_non_finite: bool = False,
+    **options: Any,
+) -> str:
+    """Return ``json.dumps(value, ...)`` as valid JSON: a NaN or an infinite number becomes ``null``.
+
+    ``json.dumps`` writes such a number as ``NaN``, which other JSON readers refuse. The clean copy of *value*
+    is made only when it is needed, so ordinary data costs nothing extra. With *reject_non_finite* such a number
+    raises ``ValueError`` instead, for output that must not hide a missing number.
+    """
+    try:
+        return json.dumps(value, default=default, allow_nan=False, **options)  # noqa: TID251 - this is the helper
+    except ValueError as exc:
+        if reject_non_finite or "Out of range float" not in str(exc):
+            raise
+
+    def finite_default(item: object) -> object:
+        assert default is not None  # For type checkers. It is used only when there is a default.
+        return replace_non_finite(default(item))
+
+    return json.dumps(  # noqa: TID251 - this is the helper
+        replace_non_finite(value),
+        default=finite_default if default is not None else None,
+        **options,
+    )
+
+
 def _dumps_json_text(
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -91,14 +173,14 @@ def _dumps_json_text(
     default: Callable[[Any], Any] | None,
     trailing_newline: bool,
 ) -> str:
-    """Serialize with ``json.dumps`` before any file is opened or truncated.
+    """Serialize with :func:`dumps_json` before any file is opened or truncated.
 
     ``json.dumps`` uses the C encoder for every call with ``indent=None``, on all
     supported Python versions. With ``indent`` set it uses the C encoder only on
     Python 3.13+; older versions fall back to the pure-Python encoder. Serializing
     first also means a serialization error can never truncate an existing file.
     """
-    text = json.dumps(
+    text = dumps_json(
         payload,
         indent=indent,
         ensure_ascii=ensure_ascii,
@@ -108,9 +190,35 @@ def _dumps_json_text(
     return text + "\n" if trailing_newline else text
 
 
+def name_the_target(exc: OSError, target: str | Path) -> None:
+    """Put the path of *target* into *exc* when it names no file, or only a temporary one.
+
+    A full disk raises ``OSError`` without a file name, and an error about a temporary file
+    names a path that the user does not know. An error without a number shows only its own
+    text, so a file name would hide that text.
+    """
+    if exc.errno is not None and (exc.filename is None or str(exc.filename).endswith(".tmp")):
+        exc.filename = str(target)
+
+
+def _errors_name_the_target(writer: Callable[_P, Path]) -> Callable[_P, Path]:
+    """Apply ``name_the_target`` to the errors of *writer*, whose first argument is the target."""
+
+    @functools.wraps(writer)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Path:
+        try:
+            return writer(*args, **kwargs)
+        except OSError as exc:
+            name_the_target(exc, str(args[0] if args else kwargs["path"]))
+            raise
+
+    return wrapper
+
+
+@_errors_name_the_target
 def write_json_atomic(
     path: str | Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None = 2,
     ensure_ascii: bool = True,
@@ -145,6 +253,7 @@ def write_json_atomic(
         try:
             if file_mode is not None and hasattr(os, "fchmod"):
                 os.fchmod(fd, file_mode)
+            # cja-rule: allow CJA002 this is a shared writer
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 fd = -1
                 f.write(text)
@@ -154,7 +263,7 @@ def write_json_atomic(
             if fd != -1:
                 os.close(fd)
 
-        os.replace(tmp_path, target_path)
+        os.replace(tmp_path, target_path)  # noqa: TID251 - this is the helper
         _fsync_directory(target_path.parent)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -217,19 +326,34 @@ def _write_direct_text_compatible(
     file_mode: int | None = None,
     newline: str | None = None,
 ) -> None:
-    """Write directly to preserve inode-backed overwrite semantics."""
+    """Write directly to preserve inode-backed overwrite semantics.
+
+    ``open(path, "w")`` empties the file first, so a full disk would destroy the old content.
+    A trial copy next to the file fails before the old content is touched.
+    """
+    folder = path.resolve().parent
+    if os.path.isfile(path) and _directory_supports_atomic_replace(folder):
+        trial_path = _compatible_tmp_path(folder)
+        try:
+            _stage_text_write(trial_path, content, encoding=encoding, newline=newline)
+        finally:
+            _cleanup_tmp_path(trial_path)
+
+    # cja-rule: allow CJA002 this is a shared writer
     with open(path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
-        os.fsync(f.fileno())
+        # A device or a pipe, such as /dev/null, has no disk copy, and fsync fails for it.
+        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            os.fsync(f.fileno())
 
     if file_mode is not None:
-        os.chmod(path, file_mode)
+        os.chmod(path, file_mode)  # noqa: TID251 - this is the helper
 
 
 def _write_direct_json_compatible(
     path: Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -252,7 +376,7 @@ def _write_direct_json_compatible(
 
 def _stage_json_write(
     tmp_path: Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None,
     ensure_ascii: bool,
@@ -274,6 +398,7 @@ def _stage_json_write(
 
 def _stage_text_write(tmp_path: Path, content: str, *, encoding: str, newline: str | None = None) -> None:
     """Write text content to a staged temp file and fsync it."""
+    # cja-rule: allow CJA002 this is a shared writer
     with open(tmp_path, "w", encoding=encoding, newline=newline) as f:
         f.write(content)
         f.flush()
@@ -299,8 +424,8 @@ def _write_new_atomic_compatible(
     try:
         stage_write(tmp_path)
         if file_mode is not None:
-            os.chmod(tmp_path, file_mode)
-        os.replace(tmp_path, resolved)
+            os.chmod(tmp_path, file_mode)  # noqa: TID251 - this is the helper
+        os.replace(tmp_path, resolved)  # noqa: TID251 - this is the helper
         _fsync_directory(temp_dir)
     except BaseException:
         _cleanup_tmp_path(tmp_path)
@@ -309,9 +434,10 @@ def _write_new_atomic_compatible(
     return target_path
 
 
+@_errors_name_the_target
 def write_json_atomic_compatible(
     path: str | Path,
-    payload: Any,
+    payload: object,
     *,
     indent: int | None = 2,
     ensure_ascii: bool = True,
@@ -370,6 +496,7 @@ def write_json_atomic_compatible(
     )
 
 
+@_errors_name_the_target
 def write_text_atomic_compatible(
     path: str | Path,
     content: str,
@@ -414,6 +541,14 @@ def write_text_atomic_compatible(
     )
 
 
+def write_csv_atomic_compatible(frame: pd.DataFrame, path: str | Path) -> Path:
+    """Write one CSV file with the bytes that ``frame.to_csv(path, index=False)`` writes.
+
+    A new file appears only when it is complete, and an existing file keeps its links and its mode.
+    """
+    return write_text_atomic_compatible(path, frame.to_csv(index=False), newline="")
+
+
 # ---------------------------------------------------------------------------
 # Process-local parse cache (v3.11.2)
 # ---------------------------------------------------------------------------
@@ -432,13 +567,15 @@ def _load_json_cached_by_stat(
     _inode: int,
     _mtime_ns: int,
     _size: int,
-) -> dict:
+) -> JsonValue:
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        return load_json(f)
 
 
-def load_json_cached(path) -> dict:
+def load_json_cached(path: str | os.PathLike[str]) -> JsonValue:
     """Parse a JSON file, memoized by path, file identity, mtime, and size.
+
+    The file can hold any JSON value, so callers check the type of the result.
 
     The returned object is shared across callers and MUST NOT be mutated.
     """
@@ -448,4 +585,4 @@ def load_json_cached(path) -> dict:
 
 
 # expose cache_clear for tests
-load_json_cached.cache_clear = _load_json_cached_by_stat.cache_clear
+load_json_cached.cache_clear = _load_json_cached_by_stat.cache_clear  # type: ignore[attr-defined]  # attribute on a function

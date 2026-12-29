@@ -9,8 +9,9 @@ CLI layer.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.snapshot import SnapshotManager
 from cja_auto_sdr.output.watch_event import (
@@ -20,8 +21,13 @@ from cja_auto_sdr.output.watch_event import (
     iso8601_utc_now,
 )
 
+if TYPE_CHECKING:
+    import cjapy
 
-def _changes_by_category(summary: Any) -> dict[str, dict[str, int]]:
+    from cja_auto_sdr.diff.models import DataViewSnapshot, DiffSummary
+
+
+def _changes_by_category(summary: DiffSummary) -> dict[str, dict[str, int]]:
     return {
         "dimensions": {
             "added": summary.dimensions_added,
@@ -46,7 +52,7 @@ def _changes_by_category(summary: Any) -> dict[str, dict[str, int]]:
     }
 
 
-def _snapshot_id(snap: Any) -> str:
+def _snapshot_id(snap: DataViewSnapshot) -> str:
     # Stable per-snapshot identifier for the event stream. Falls back to id() if
     # the snapshot has no `created_at` (legacy snapshots) — never raises.
     created = getattr(snap, "created_at", None) or ""
@@ -73,7 +79,7 @@ class WatchCycleRunner:
     def run_cycle(
         self,
         *,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_ids: list[str],
         cycle: int,
         should_stop: Callable[[], bool] | None = None,
@@ -96,14 +102,14 @@ class WatchCycleRunner:
                     include_calculated_metrics=True,
                     include_segments=True,
                 )
-            except Exception as exc:  # surfaced as error event, loop continues.
+            except Exception as exc:  # noqa: BLE001 - surfaced as error event, loop continues.
                 yield ErrorEvent(
                     ts=iso8601_utc_now(),
                     cycle=cycle,
                     data_view_id=dv_id,
                     stage="fetch",
                     error_class=type(exc).__name__,
-                    error_message=str(exc),
+                    error_message=error_text(exc),
                 )
                 continue
 
@@ -126,14 +132,14 @@ class WatchCycleRunner:
 
             try:
                 diff = self._comparator.compare(prior, current)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - sent as an error event, and the loop goes on
                 yield ErrorEvent(
                     ts=iso8601_utc_now(),
                     cycle=cycle,
                     data_view_id=dv_id,
                     stage="diff",
                     error_class=type(exc).__name__,
-                    error_message=str(exc),
+                    error_message=error_text(exc),
                 )
                 continue
 

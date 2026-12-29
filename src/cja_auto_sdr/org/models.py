@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.locks.manager import normalize_lock_stale_threshold_seconds
 from cja_auto_sdr.org.identifiers import normalize_org_report_data_view_id
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 @dataclass
@@ -514,7 +517,7 @@ def _resolve_component_total(source: OrgReportComparisonInput) -> int:
     return _safe_non_negative_int(source.component_count)
 
 
-def _safe_non_negative_int(value: Any) -> int:
+def _safe_non_negative_int(value: object) -> int:
     """Coerce arbitrary count-like values to a non-negative integer."""
     if isinstance(value, bool):
         return int(value)
@@ -567,7 +570,7 @@ def _normalized_similarity_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, 
         dv2_id = normalize_org_report_data_view_id(pair[1])
         if not dv1_id or not dv2_id:
             continue
-        normalized_pairs.add(tuple(sorted((dv1_id, dv2_id))))
+        normalized_pairs.add((min(dv1_id, dv2_id), max(dv1_id, dv2_id)))
     return normalized_pairs
 
 
@@ -684,7 +687,7 @@ class TrendingSnapshot:
     _reported_data_view_count: int = field(default=0, init=False, repr=False, compare=False)
     _data_view_count_declares_zero: bool = field(default=False, init=False, repr=False, compare=False)
 
-    def __setattr__(self, name: str, value: Any) -> None:
+    def __setattr__(self, name: str, value: object) -> None:
         """Normalize manual DV state while preserving count-provenance flags."""
         if name == "data_view_count":
             declared_total = _snapshot_count_declares_total(value)
@@ -762,7 +765,7 @@ def _snapshot_data_view_names(
     return normalized_names
 
 
-def _normalized_snapshot_identifier_values(values: Any) -> tuple[str, ...]:
+def _normalized_snapshot_identifier_values(values: Iterable[object]) -> tuple[str, ...]:
     """Return non-empty normalized identifiers from one manual snapshot source."""
     normalized_values: list[str] = []
     for value in values:
@@ -772,12 +775,12 @@ def _normalized_snapshot_identifier_values(values: Any) -> tuple[str, ...]:
     return tuple(normalized_values)
 
 
-def _snapshot_identifier_source_has_invalid_values(values: Any) -> bool:
+def _snapshot_identifier_source_has_invalid_values(values: Iterable[object]) -> bool:
     """Return True when a manual ID source contains values that normalize to empty."""
     return any(not normalize_org_report_data_view_id(value) for value in values)
 
 
-def _snapshot_identifier_source_has_normalized_duplicates(values: Any) -> bool:
+def _snapshot_identifier_source_has_normalized_duplicates(values: Iterable[object]) -> bool:
     """Return True when one manual ID source collapses to duplicate normalized IDs."""
     normalized_values = _normalized_snapshot_identifier_values(values)
     return len(normalized_values) != len(set(normalized_values))
@@ -825,7 +828,7 @@ def _snapshot_has_analyzed_data_view_total(snapshot: TrendingSnapshot) -> bool:
     return snapshot.analyzed_data_view_count is not None
 
 
-def _snapshot_count_declares_zero(raw_value: Any) -> bool:
+def _snapshot_count_declares_zero(raw_value: object) -> bool:
     """Return True when a raw manual count value explicitly signals zero."""
     if isinstance(raw_value, bool):
         return False
@@ -836,7 +839,7 @@ def _snapshot_count_declares_zero(raw_value: Any) -> bool:
     return False
 
 
-def _snapshot_count_declares_total(raw_value: Any) -> bool:
+def _snapshot_count_declares_total(raw_value: object) -> bool:
     """Return True when a raw manual count value explicitly supplies a usable total."""
     return _snapshot_count_declares_zero(raw_value) or _safe_non_negative_int(raw_value) > 0
 

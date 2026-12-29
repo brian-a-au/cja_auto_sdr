@@ -10,6 +10,8 @@ from __future__ import annotations
 import subprocess
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from cja_auto_sdr.diff.git import git_commit_snapshot, git_init_snapshot_repo
 
 # ---------------------------------------------------------------------------
@@ -651,7 +653,7 @@ class TestGitInitSnapshotRepoOSErrorCatchAll:
             (_make_ok(), None),  # git config user.email
         ]
 
-        with patch("pathlib.Path.write_text", side_effect=OSError("disk full")):
+        with patch("cja_auto_sdr.diff.git.write_text_atomic_compatible", side_effect=OSError("disk full")):
             success, message = git_init_snapshot_repo(tmp_path)
 
         assert success is False
@@ -814,11 +816,12 @@ class TestGitPushFailureReporting:
         assert "Pushed to remote" in out
 
 
-def test_git_snapshot_none_name_uses_id(tmp_path):
+@pytest.mark.parametrize("name", [None, float("nan")])
+def test_git_snapshot_none_name_uses_id(tmp_path, name):
     from cja_auto_sdr.diff.git import save_git_friendly_snapshot
     from cja_auto_sdr.diff.snapshot import DataViewSnapshot
 
-    snap = DataViewSnapshot(data_view_id="dv_1", data_view_name=None, metrics=[], dimensions=[])
+    snap = DataViewSnapshot(data_view_id="dv_1", data_view_name=name, metrics=[], dimensions=[])
     files = save_git_friendly_snapshot(snap, tmp_path)
 
     assert (tmp_path / "dv_1_dv_1").is_dir()

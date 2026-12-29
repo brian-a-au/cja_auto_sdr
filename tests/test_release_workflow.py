@@ -240,6 +240,7 @@ def test_lint_runs_ruff_check_and_ruff_format_check(jobs) -> None:
     assert run == [
         "uv run --locked ruff check src/ tests/ scripts/ examples/",
         "uv run --locked ruff format --check src/ tests/ scripts/ examples/",
+        "uv run --locked python scripts/check_code_rules.py",
     ]
 
 

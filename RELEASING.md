@@ -11,11 +11,11 @@ How to cut a release of `cja-auto-sdr` and publish it to [PyPI](https://pypi.org
 1. `checks` runs on every trigger. It is the only job that installs the development packages. It does these checks:
    - Checks that the tagged commit is on `main`, and that the tag is an annotated tag whose signature GitHub verifies. GitHub rulesets cannot require a signed tag, so the workflow checks it.
    - Checks that the tag is `v` plus the version in `src/cja_auto_sdr/core/version.py`.
-   - Runs `scripts/check_version_sync.py --require-tag`. This checks the version references in the 8 tracked files, checks that the tag exists, and checks that the tag ref matches the version.
+   - Runs `scripts/check_version_sync.py --require-tag`. This checks every version reference, checks that the tag exists, and checks that the tag ref matches the version.
    - Runs `scripts/update_test_counts.py --check` and `scripts/check_pypi_readme_links.py README.md`.
    - Runs Ruff, the unit tests with the 95% coverage gate, and the integration, end-to-end, slow, and smoke tests.
 2. `build` runs after `checks`. It installs only the build backend, `hatchling`, from the lockfile group `build`, and it does not use the `setup-uv` cache. It runs `scripts/release_notes.py`, which fails when `CHANGELOG.md` has no section, or an empty section, for the version. The section becomes the GitHub release notes. Then it builds the wheel and the source package with `uv build --no-build-isolation`, writes `SHA256SUMS`, and stores the packages, the sums, and the release notes as the `dist` artifact. Nothing else runs after the build.
-3. `check-dist` runs after `build`. It checks the sums first. Then it runs `twine check` (installed from `requirements/release-check.txt`, which has a hash for each package) and the README link check on the built files, checks that the built file names match the version, and installs the wheel into a new environment to run `cja_auto_sdr --help` and `--version`.
+3. `check-dist` runs after `build`. It checks the sums first. Then it runs `twine check` (installed from `requirements/release-check.txt`, which has a hash for each package) and the README link check on the built files, checks that the built file names match the version, compares the contents of the packages with the files in git (`scripts/check_dist.py contents`), and installs the wheel into a new environment. There it runs `cja_auto_sdr --help` and `--version`, and it checks that the installed tool finds credentials in the working folder and in a profile (`scripts/check_dist.py smoke`).
 4. `publish` runs only for a tag push, and only when `build` and `check-dist` passed. It uses the `pypi` environment, which allows only release tags and has no required reviewer. It checks that `SHA256SUMS` has the hash that `build` gave as an output, checks the sums, and uploads the packages with Trusted Publishing (OIDC).
 5. `github-release` runs after `publish`. It checks the `SHA256SUMS` hash and the sums again and creates the GitHub release. The release has the `CHANGELOG.md` section as its body, and the wheel, the source package, and `SHA256SUMS` as its files.
 6. `verify-release` runs after `github-release`. It checks that the digests on PyPI equal the built files, that PyPI has a provenance for each file, and that the GitHub release holds the same files and `SHA256SUMS`. PyPI can take a short time to list a new file, so the job reads the PyPI listing up to 20 times while a built file is not listed yet. It fails at once when PyPI lists a file that was not built, or a file whose digest differs from the built file.
@@ -26,7 +26,7 @@ There are no stored API tokens. GitHub Actions makes a short-lived OIDC token, a
 
 ### 1. Open a PR with the version bump
 
-Update `src/cja_auto_sdr/core/version.py` and add a `CHANGELOG.md` section for the version. Then update the other version references. The full list is the [Version Bump Checklist](CLAUDE.md#version-bump-checklist), and `scripts/check_version_sync.py` checks all 8 files. Run these checks before you open the PR:
+Update `src/cja_auto_sdr/core/version.py` and add a `CHANGELOG.md` section for the version. Then update the other version references. The full list is the [Version Bump Checklist](CLAUDE.md#version-bump-checklist), and `scripts/check_version_sync.py` checks all of them. Run these checks before you open the PR:
 
 ```bash
 uv run python scripts/check_version_sync.py

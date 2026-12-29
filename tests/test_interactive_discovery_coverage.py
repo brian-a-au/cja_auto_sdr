@@ -27,7 +27,7 @@ import json
 import os
 import subprocess
 import sys
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -48,6 +48,7 @@ from cja_auto_sdr.generator import (
     interactive_wizard,
     show_config_status,
 )
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -376,6 +377,11 @@ class TestApplyDiscoveryFiltersAndSort:
 # ===========================================================================
 
 
+def _written(stream: MagicMock) -> str:
+    """Return the text that reached a mocked stream."""
+    return "".join(call.args[0] for call in stream.write.call_args_list)
+
+
 class TestEmitOutput:
     """Tests for _emit_output pager edge cases."""
 
@@ -386,7 +392,7 @@ class TestEmitOutput:
         mock_stdout.isatty.return_value = True
         # With term_height=0 the pager check is skipped; falls through to print
         _emit_output("line1\nline2\nline3", None, False)
-        # Should not raise
+        assert _written(mock_stdout) == "line1\nline2\nline3\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="uses a POSIX shell command as the pager")
     def test_pager_that_stays_open_is_not_stopped(self, tmp_path, capsys):
@@ -569,7 +575,7 @@ class TestRunListCommand:
         captured = capsys.readouterr()
         assert captured.out == ""
         payload = json.loads(captured.err)
-        assert payload["error"] == "Failed to connect to CJA API: 'content'"
+        assert payload["error"] == "Failed to connect to CJA API: Adobe sent an answer without the expected data"
         assert payload["error_type"] == "connectivity_error"
 
     @patch("cja_auto_sdr.generator.cjapy")
@@ -584,7 +590,7 @@ class TestRunListCommand:
         )
         assert result is False
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -592,7 +598,7 @@ class TestRunListCommand:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_attribute_error_from_fetch_is_recoverable(self, _mock_config, mock_cjapy, capsys):
         """AttributeError in fetch callback should return False with a user-facing API error."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         def _raise_attr_error(_cja, _machine_readable):
             raise AttributeError("missing getDataViews")
@@ -611,7 +617,7 @@ class TestRunListCommand:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_key_error_from_fetch_does_not_emit_api_hint(self, _mock_config, mock_cjapy, capsys):
         """Non-API KeyErrors should not print Adobe credential remediation text."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         def _raise_key_error(_cja, _machine_readable):
             raise KeyError("name")
@@ -624,7 +630,7 @@ class TestRunListCommand:
         )
         assert result is False
         out = capsys.readouterr().out
-        assert "Failed to connect to CJA API: 'name'" in out
+        assert "Failed to connect to CJA API: the expected key 'name' is missing" in out
         assert "AEP API" not in out
         assert "OAuth credentials" not in out
 
@@ -659,7 +665,7 @@ class TestInteractiveSelectDataviews:
     @patch("builtins.input", side_effect=EOFError)
     def test_eof_error_in_selection_line_9406_9409(self, _inp, _cfg, mock_cjapy, capsys):
         """Lines 9406-9409: EOFError on input → warning and return []."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -674,7 +680,7 @@ class TestInteractiveSelectDataviews:
     def test_invalid_number_line_9452_9455(self, _inp, _cfg, mock_cjapy, capsys):
         """Lines 9452-9455: non-numeric single input → error message, then continues.
         We supply a second input to break the loop."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -689,7 +695,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_valid_selections_empty_parts_line_9468_9470(self, _cfg, mock_cjapy, capsys):
         """Lines 9468-9470: all parts are empty → no valid selections message."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -714,7 +720,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_keyboard_interrupt_line_9490_9493(self, _cfg, mock_cjapy, capsys):
         """Lines 9490-9493: KeyboardInterrupt → 'Operation cancelled.' and return []."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = KeyboardInterrupt
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -727,7 +733,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_system_exit_line_9490_9493(self, _cfg, mock_cjapy, capsys):
         """Lines 9490-9493: SystemExit → 'Operation cancelled.' and return []."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = SystemExit(1)
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -740,7 +746,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_generic_exception_line_9495_9497(self, _cfg, mock_cjapy, capsys):
         """Lines 9495-9497: generic Exception → error message and return []."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = APIError("network error")
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -753,7 +759,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_error_shaped_dataview_listing_is_treated_as_failure(self, _cfg, mock_cjapy, capsys):
         """A returned error payload should fail the interactive flow instead of looking empty."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = {"statusCode": 503, "message": "backend timeout"}
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -767,14 +773,14 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_hint_stays_on_stdout_for_interactive_select(self, _cfg, mock_cjapy, capsys):
         """Hint-bearing interactive selection failures should not split streams."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = KeyError("content")
         mock_cjapy.CJA.return_value = mock_cja
 
         result = interactive_select_dataviews("config.json")
         assert result == []
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -805,7 +811,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_select_all_option(self, _cfg, mock_cjapy, capsys):
         """Selection 'all' selects every data view."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -817,7 +823,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_data_views_found(self, _cfg, mock_cjapy, capsys):
         """No data views → warning message."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = []
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -830,7 +836,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_dataframe_conversion(self, _cfg, mock_cjapy, capsys):
         """DataFrame response is converted to list of dicts."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         df = pd.DataFrame(
             [
                 {"id": "dv_df1", "name": "DF View", "owner": "Owner1"},
@@ -847,7 +853,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_non_dict_items_skipped(self, _cfg, mock_cjapy, capsys):
         """Non-dict items in the data views list are skipped; if none remain, warning."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = ["not-a-dict", 42]
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -860,7 +866,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_invalid_range_format(self, _cfg, mock_cjapy, capsys):
         """Invalid range like '1-2-3' triggers error message."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -874,7 +880,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_out_of_range_indices(self, _cfg, mock_cjapy, capsys):
         """Out of range index triggers error message."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -888,7 +894,7 @@ class TestInteractiveSelectDataviews:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_profile_banner(self, _cfg, mock_cjapy, capsys):
         """When profile is given, banner shows 'Using profile: ...'."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -912,7 +918,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_prompt_choice_eof_error_line_9550_9552(self, _cfg, mock_cjapy, capsys):
         """Lines 9550-9552: EOFError in prompt_choice → returns None → wizard cancelled."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -925,7 +931,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_prompt_choice_keyboard_interrupt_line_9550_9552(self, _cfg, mock_cjapy, capsys):
         """Lines 9550-9552: KeyboardInterrupt in prompt_choice → returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -937,7 +943,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_prompt_choice_invalid_number_line_9565_9566(self, _cfg, mock_cjapy, capsys):
         """Lines 9565-9566: non-numeric input in prompt_choice → error shown, retries."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -953,7 +959,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_prompt_yes_no_eof_error_line_9582_9584(self, _cfg, mock_cjapy, capsys):
         """Lines 9582-9584: EOFError in prompt_yes_no → returns None → cancelled."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -968,7 +974,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_prompt_yes_no_keyboard_interrupt_line_9582_9584(self, _cfg, mock_cjapy, capsys):
         """Lines 9582-9584: KeyboardInterrupt in prompt_yes_no → returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -980,7 +986,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_data_views_found_line_9628_9631(self, _cfg, mock_cjapy, capsys):
         """Lines 9628-9631: getDataViews returns empty → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = []
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -993,7 +999,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_data_views_none_line_9628_9631(self, _cfg, mock_cjapy, capsys):
         """Lines 9628-9631: getDataViews returns None → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = None
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1006,7 +1012,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_dataframe_conversion_line_9635(self, _cfg, mock_cjapy, capsys):
         """Line 9635: DataFrame conversion in wizard."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         df = pd.DataFrame(
             [
                 {"id": "dv_df1", "name": "DF View"},
@@ -1026,7 +1032,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_display_data_after_filtering_line_9646_9647(self, _cfg, mock_cjapy, capsys):
         """Lines 9646-9647: non-dict items → no display_data → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = ["not_a_dict", 42]
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1039,7 +1045,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_eof_on_data_view_selection_line_9664_9666(self, _cfg, mock_cjapy, capsys):
         """Lines 9664-9666: EOFError when selecting data view → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1051,7 +1057,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_keyboard_interrupt_on_data_view_selection_line_9664_9666(self, _cfg, mock_cjapy, capsys):
         """Lines 9664-9666: KeyboardInterrupt when selecting data view → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1063,7 +1069,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_quit_selection_line_9669_9670(self, _cfg, mock_cjapy, capsys):
         """Lines 9669-9670: quit during data view selection → None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1077,7 +1083,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_all_selection_line_9681(self, _cfg, mock_cjapy, capsys):
         """Line 9681: 'all' selects all data views."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1091,7 +1097,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_empty_part_in_comma_separated_line_9686(self, _cfg, mock_cjapy, capsys):
         """Line 9686: empty part in comma-separated selection is skipped."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1105,7 +1111,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_invalid_range_format_line_9697_9700(self, _cfg, mock_cjapy, capsys):
         """Lines 9697-9700: invalid range format → error, then continue."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1120,7 +1126,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_invalid_number_line_9704_9707(self, _cfg, mock_cjapy, capsys):
         """Lines 9704-9707: non-numeric input → error, then continue."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1134,7 +1140,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_invalid_continues_loop_line_9710(self, _cfg, mock_cjapy, capsys):
         """Line 9710: invalid input sets valid=False → continue back to selection prompt."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1147,7 +1153,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_no_valid_selections_empty_input_line_9719(self, _cfg, mock_cjapy, capsys):
         """Line 9719: no valid selections (empty string) → continues loop."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1171,7 +1177,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_generic_exception_line_9732_9734(self, _cfg, mock_cjapy, capsys):
         """Lines 9732-9734: generic Exception → error message, return None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = APIError("API down")
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1184,14 +1190,14 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_hint_stays_on_stdout_for_interactive_wizard(self, _cfg, mock_cjapy, capsys):
         """Hint-bearing wizard startup failures should keep the error and hint together."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.side_effect = KeyError("content")
         mock_cjapy.CJA.return_value = mock_cja
 
         result = interactive_wizard("config.json")
         assert result is None
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -1222,7 +1228,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_out_of_range_selection_rejected(self, _cfg, mock_cjapy, capsys):
         """Out of range selection (e.g. 99) triggers error, then valid selection."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1236,7 +1242,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_with_profile(self, _cfg, mock_cjapy, capsys):
         """Wizard shows 'Using profile: ...' when profile is given."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1250,7 +1256,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_cancel_at_format_step(self, _cfg, mock_cjapy, capsys):
         """Cancelling at format selection returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1264,7 +1270,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_cancel_at_calculated_metrics_step(self, _cfg, mock_cjapy, capsys):
         """Cancelling at calculated metrics prompt returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1277,7 +1283,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_cancel_at_derived_fields_step(self, _cfg, mock_cjapy, capsys):
         """Cancelling at derived fields prompt returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1290,7 +1296,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_cancel_at_confirmation(self, _cfg, mock_cjapy, capsys):
         """Cancelling at final confirmation returns None."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1303,7 +1309,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_reversed_range(self, _cfg, mock_cjapy, capsys):
         """Range 3-1 is auto-reversed to 1-3."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1316,7 +1322,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_star_selection(self, _cfg, mock_cjapy, capsys):
         """'*' is treated as 'all'."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1340,7 +1346,7 @@ class TestInteractiveWizard:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_wizard_range_with_non_numeric_parts(self, _cfg, mock_cjapy, capsys):
         """Range like 'a-b' triggers ValueError → invalid range."""
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_cja.getDataViews.return_value = _mock_data_views()
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1440,7 +1446,7 @@ class TestEmitOutputAdditional:
         # Output exceeding term_height
         long_text = "\n".join(f"line {i}" for i in range(10))
         _emit_output(long_text, None, False)
-        # Should not raise — falls through to print
+        assert _written(mock_stdout) == long_text + "\n"
 
     @patch("subprocess.Popen", side_effect=OSError("pager broken"))
     @patch("shutil.which", return_value="/usr/bin/less")
@@ -1452,7 +1458,7 @@ class TestEmitOutputAdditional:
         mock_term_size.return_value = MagicMock(lines=2)
         long_text = "\n".join(f"line {i}" for i in range(10))
         _emit_output(long_text, None, False)
-        # Should not raise
+        assert _written(mock_stdout) == long_text + "\n"
 
 
 # ===========================================================================
@@ -1467,7 +1473,7 @@ class TestRunListCommandAdditional:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_successful_execution(self, _cfg, mock_cjapy, capsys):
         """Happy path: fetch returns data, written to stdout."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         result = _run_list_command(
             banner_text="TEST BANNER",
@@ -1514,7 +1520,7 @@ class TestRunListCommandAdditional:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_fetch_returns_none_no_output(self, _cfg, mock_cjapy, capsys):
         """fetch_and_format returns None → no output emitted."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         result = _run_list_command(
             banner_text="TEST",
@@ -1528,7 +1534,7 @@ class TestRunListCommandAdditional:
     @patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None))
     def test_machine_readable_no_banner(self, _cfg, mock_cjapy, capsys):
         """Machine-readable mode does not print banner."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         _run_list_command(
             banner_text="SHOULD NOT APPEAR",
@@ -1545,7 +1551,7 @@ class TestRunListCommandAdditional:
     @patch("cja_auto_sdr.generator.resolve_active_profile", return_value="myprofile")
     def test_profile_shown_in_banner(self, _resolve, _cfg, mock_cjapy, capsys):
         """Active profile is displayed in banner."""
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         _run_list_command(
             banner_text="BANNER",

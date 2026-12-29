@@ -39,6 +39,7 @@ from cja_auto_sdr.core.exceptions import (
     ProfileConfigError,
     ProfileNotFoundError,
 )
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.fixture(autouse=True)
@@ -618,7 +619,7 @@ class TestInitializeCjaGenericException:
         )
         mock_resolver_class.return_value = mock_resolver
 
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
         # make_api_call_with_retry raises a TypeError — not caught by inner try/except
         # because it IS caught by inner except Exception. So let's make CJA() succeed
         # but the next step outside the inner try fails.
@@ -774,7 +775,7 @@ class TestListDataViews:
         from cja_auto_sdr.api.dataview_listing import list_data_views
         from cja_auto_sdr.core.constants import DATA_VIEW_LIST_LIMIT
 
-        cja = Mock()
+        cja = make_cja_mock()
         rows = [{"id": "dv_1"}, {"id": "dv_2"}]
         cja.getDataViews.return_value = rows
 
@@ -789,7 +790,7 @@ class TestListDataViews:
         from cja_auto_sdr.core.constants import DATA_VIEW_LIST_LIMIT
 
         rows = [{"id": f"dv_{n}"} for n in range(DATA_VIEW_LIST_LIMIT)]
-        cja = Mock()
+        cja = make_cja_mock()
         cja.getDataViews.return_value = pd.DataFrame(rows) if as_dataframe else rows
         logger = logging.getLogger("test_list_data_views")
 
@@ -806,7 +807,7 @@ class TestListDataViews:
     def test_no_warning_below_the_limit_or_for_non_listings(self, payload, caplog):
         from cja_auto_sdr.api.dataview_listing import list_data_views
 
-        cja = Mock()
+        cja = make_cja_mock()
         cja.getDataViews.return_value = payload
 
         with caplog.at_level(logging.WARNING):

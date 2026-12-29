@@ -46,6 +46,7 @@ from cja_auto_sdr.generator import (
     process_single_dataview,
     run_dry_run,
 )
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -162,7 +163,7 @@ def _configure_standard_mocks(
     mock_logger.handlers = []
     mock_setup_logging.return_value = mock_logger
 
-    mock_cja = Mock()
+    mock_cja = make_cja_mock()
     mock_init_cja.return_value = mock_cja
 
     mock_fetcher = Mock()
@@ -989,19 +990,7 @@ class TestProcessSingleDataviewMetadataWithInventory:
             {"id": "dv_test_12345", "name": "Test DV"},
         )
 
-        # Make value_counts() raise inside the metadata try block by
-        # providing a metrics DataFrame whose 'type' column blows up
-        bad_metrics = sample_metrics_df.copy()
-        bad_type_series = Mock()
-        bad_type_series.value_counts.side_effect = TypeError("boom")
-        with patch.object(bad_metrics, "__getitem__", side_effect=TypeError("boom")):
-            # Reconfigure fetcher to return the bad metrics
-            mock_fetcher = mock_fetcher_class.return_value
-            mock_fetcher.fetch_all_data.return_value = (
-                bad_metrics,
-                sample_dimensions_df,
-                {"id": "dv_test_12345", "name": "Test DV"},
-            )
+        with patch("cja_auto_sdr.generator._build_sdr_metadata_dataframe", side_effect=TypeError("boom")):
             result = process_single_dataview(
                 data_view_id="dv_test_12345",
                 config_file=mock_config_file,
@@ -1009,6 +998,8 @@ class TestProcessSingleDataviewMetadataWithInventory:
                 skip_validation=True,
             )
         assert result.success is True
+        errors = str(mock_setup_logging.return_value.error.call_args_list)
+        assert "creating metadata" in errors
 
 
 # ============================================================================
@@ -1042,18 +1033,18 @@ class TestProcessSingleDataviewLookupDataException:
         mock_logger = Mock()
         mock_logger.handlers = []
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
+
         # Return lookup_data that passes post-fetch validation (non-empty real dict)
         # but has a value that causes errors during metadata DataFrame creation.
-        # The metadata processing iterates over lookup_data items and tries to
-        # build a DataFrame; a value that errors on str() will trigger the fallback.
-        bad_value = MagicMock()
-        bad_value.__str__ = Mock(side_effect=TypeError("bad str"))
-        bad_value.__repr__ = Mock(side_effect=TypeError("bad repr"))
-        bad_lookup = {"id": "dv_test_12345", "name": "Unknown", "bad_key": bad_value}
+        class BadList(list):
+            def __iter__(self):
+                raise TypeError("bad value")
+
+        bad_lookup = {"id": "dv_test_12345", "name": "Unknown", "bad_key": BadList()}
         mock_fetcher.fetch_all_data.return_value = (sample_metrics_df, sample_dimensions_df, bad_lookup)
         mock_fetcher.get_tuner_statistics.return_value = None
         mock_fetcher_class.return_value = mock_fetcher
@@ -1077,6 +1068,7 @@ class TestProcessSingleDataviewLookupDataException:
         )
         # Even if lookup processing fails, SDR still succeeds
         assert result.success is True
+        assert "processing lookup data" in str(mock_logger.error.call_args_list)
 
 
 # ============================================================================
@@ -1170,7 +1162,7 @@ class TestProcessSingleDataviewFilenameException:
         mock_logger = Mock()
         mock_logger.handlers = []
         mock_setup_logging.return_value = mock_logger
-        mock_cja = Mock()
+        mock_cja = make_cja_mock()
         mock_init_cja.return_value = mock_cja
 
         mock_fetcher = Mock()
@@ -1825,7 +1817,7 @@ class TestRunDryRunProfileValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
             mock_retry.side_effect = [
                 [{"id": "dv_test", "name": "Test"}],  # getDataViews
@@ -1890,7 +1882,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry", side_effect=KeyError("content")),
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             result = run_dry_run(["dv_test"], "config.json", logger)
         assert result is False
         captured = capsys.readouterr()
@@ -1907,7 +1899,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry", side_effect=RuntimeError("HTTP 403 Forbidden")),
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             result = run_dry_run(["dv_test"], "config.json", logger)
         assert result is False
         captured = capsys.readouterr()
@@ -1923,7 +1915,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry", side_effect=Exception("HTTP 403 Forbidden")),
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             result = run_dry_run(["dv_test"], "config.json", logger)
         assert result is False
         captured = capsys.readouterr()
@@ -1939,7 +1931,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry", side_effect=RuntimeError("runtime boom")),
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             result = run_dry_run(["dv_test"], "config.json", logger)
         assert result is False
         captured = capsys.readouterr()
@@ -1954,7 +1946,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -1968,8 +1960,8 @@ class TestRunDryRunAPIValidation:
         # Still passes because the DV was found
         assert result is True
 
-    def test_dv_validation_missing_component_method_degrades_to_zero(self, capsys):
-        """Missing metric/dimension methods should not abort dry-run validation."""
+    def test_dv_validation_missing_component_method_is_not_counted_as_zero(self, capsys):
+        """A component that cannot be read should not abort the dry run, and it is not shown as 0."""
         logger = logging.getLogger("test_dry_run_missing_component_method")
 
         def _mock_retry_call(*_args, **kwargs):
@@ -1991,7 +1983,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.make_api_call_with_retry", side_effect=_mock_retry_call),
             patch("cja_auto_sdr.cli.commands.discovery.make_api_call_with_retry", side_effect=_mock_retry_call),
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             result = run_dry_run(["dv_partial"], "config.json", logger)
@@ -1999,7 +1991,7 @@ class TestRunDryRunAPIValidation:
         assert result is True
         captured = capsys.readouterr()
         assert "dv_partial: Partial DV" in captured.out
-        assert "Components: 0 metrics, 2 dimensions" in captured.out
+        assert "Components: N/A metrics, 2 dimensions" in captured.out
 
     def test_dv_not_found(self, capsys):
         """Lines 6636-6638: data view getDataView returns None."""
@@ -2010,7 +2002,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2032,7 +2024,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2054,7 +2046,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2076,7 +2068,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2100,7 +2092,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2128,7 +2120,7 @@ class TestRunDryRunAPIValidation:
                 side_effect=RuntimeError("HTTP 403 Forbidden"),
             ),
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2156,7 +2148,7 @@ class TestRunDryRunAPIValidation:
                 side_effect=Exception("HTTP 403 Forbidden"),
             ),
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2180,7 +2172,7 @@ class TestRunDryRunAPIValidation:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             def _mock_retry_call(*_args, **kwargs):
@@ -2280,7 +2272,7 @@ class TestProcessInventorySummaryExceptionHandlers:
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_init_cja.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test DV"}
 
@@ -2330,7 +2322,7 @@ class TestProcessInventorySummaryExceptionHandlers:
         mock_logger = Mock()
         mock_setup_logging.return_value = mock_logger
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_init_cja.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test DV"}
 
@@ -2390,7 +2382,7 @@ class TestRunDryRunKeyboardInterrupt:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [
@@ -2440,7 +2432,7 @@ class TestRunDryRunAPIReturnsNone:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cja = MagicMock()
+            mock_cja = make_cja_mock(magic=True)
             mock_cjapy.CJA.return_value = mock_cja
 
             mock_retry.side_effect = [

@@ -47,6 +47,7 @@ from cja_auto_sdr.generator import (
     write_diff_markdown_output,
     write_diff_output,
 )
+from tests.cja_mock import make_cja_mock
 
 # ==================== Helpers ====================
 
@@ -1262,13 +1263,12 @@ class TestNullSnapshotNameDisplay:
 
     def test_snapshot_created_banner(self, tmp_path, monkeypatch, capsys):
         import re
-        from unittest.mock import MagicMock
 
         import pandas as pd
 
         from cja_auto_sdr.diff.commands import handle_snapshot_command
 
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.return_value = {"id": "dv_1", "name": None, "owner": {"name": "O"}}
         cja.getMetrics.return_value = pd.DataFrame([{"id": "m1", "name": "M", "type": "int"}])
         cja.getDimensions.return_value = pd.DataFrame([{"id": "d1", "name": "D", "type": "string"}])
@@ -1309,11 +1309,10 @@ class TestDiffOutputDestinationMessage:
         return hard
 
     def _live_cja(self, monkeypatch):
-        from unittest.mock import MagicMock
 
         import pandas as pd
 
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         cja.getDataView.side_effect = lambda dv, **_k: {"id": dv, "name": "DV", "owner": {"name": "O"}}
         cja.getMetrics.return_value = pd.DataFrame([{"id": "m1", "name": "M", "type": "int", "description": "x"}])
         cja.getDimensions.return_value = pd.DataFrame([{"id": "d1", "name": "D", "type": "string"}])
@@ -1330,7 +1329,12 @@ class TestDiffOutputDestinationMessage:
         )
         err = capsys.readouterr().err
         assert code == 1
-        assert "ERROR: Cannot write --diff-output:" in err
+        if output_format == "json":
+            error = json.loads(err)
+            assert error["error_type"] == "output_error"
+            assert error["error"].startswith("Cannot write --diff-output:")
+        else:
+            assert "ERROR: Cannot write --diff-output:" in err
         assert "Failed to compare" not in err
 
     def test_diff_snapshot(self, tmp_path, monkeypatch, capsys):

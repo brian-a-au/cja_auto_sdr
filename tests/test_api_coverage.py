@@ -9,7 +9,6 @@ Covers:
 
 import logging
 import pickle
-import time
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pandas as pd
@@ -27,6 +26,7 @@ from cja_auto_sdr.api.resilience import (
 )
 from cja_auto_sdr.core.config import CircuitBreakerConfig, CircuitState
 from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, RetryableHTTPError
+from tests.cja_mock import make_cja_mock
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -189,8 +189,10 @@ class TestSharedCacheEvictLRUEmpty:
             cache.put(df, "Metrics", ["id"], ["name"], [{"sev": "LOW"}])
             # Clear access_times manually to hit line 428
             cache._access_times.clear()
-            # Now calling _evict_lru should return early at line 428
+            # Without access times, the first entry goes.
             cache._evict_lru()
+            assert cache.get_statistics()["evictions"] == 1
+            assert len(cache._cache) == 0
         finally:
             cache.shutdown()
 
@@ -374,7 +376,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_metrics_circuit_breaker_open(self):
         """CircuitBreakerOpen branch in _fetch_metrics."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -386,7 +388,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_metrics_attribute_error(self):
         """AttributeError branch in _fetch_metrics."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -397,7 +399,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_metrics_generic_exception(self):
         """Generic exception branch in _fetch_metrics."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -408,7 +410,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_metrics_returns_none(self):
         """Branch where API returns None for metrics."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -419,7 +421,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dimensions_circuit_breaker_open(self):
         """CircuitBreakerOpen branch in _fetch_dimensions."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -430,7 +432,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dimensions_attribute_error(self):
         """AttributeError branch in _fetch_dimensions."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -441,7 +443,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dimensions_generic_exception(self):
         """Generic exception branch in _fetch_dimensions."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -452,7 +454,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dimensions_returns_none(self):
         """Branch where API returns None for dimensions."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -463,7 +465,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dataview_circuit_breaker_open(self):
         """CircuitBreakerOpen branch in _fetch_dataview_info."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -475,7 +477,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dataview_generic_exception(self):
         """Generic exception branch in _fetch_dataview_info."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -487,7 +489,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_dataview_returns_empty(self):
         """Branch where API returns empty/falsy for data view info."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with patch(
             "cja_auto_sdr.api.fetch.make_api_call_with_retry",
@@ -498,7 +500,7 @@ class TestParallelAPIFetcherErrors:
 
     def test_fetch_all_data_with_errors(self):
         """fetch_all_data handles per-task exceptions gracefully."""
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = self._make_fetcher(cja)
         with (
             patch.object(fetcher, "_fetch_metrics", side_effect=RuntimeError("m")),
@@ -508,7 +510,8 @@ class TestParallelAPIFetcherErrors:
             metrics, dims, info = fetcher.fetch_all_data("dv_123")
         assert metrics.empty
         assert dims.empty
-        assert info == {}
+        assert info["lookup_failed"] is True
+        assert info["error"] == "dv"
 
     def test_get_tuner_statistics_none(self):
         """get_tuner_statistics returns None when tuner is not set."""
@@ -523,7 +526,7 @@ class TestParallelAPIFetcherErrors:
 
         logger = _make_logger()
         perf = PerformanceTracker(logger=logger)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         config = APITuningConfig(min_workers=1, max_workers=5, sample_window=1, cooldown_seconds=0)
         fetcher = ParallelAPIFetcher(
             cja=cja,
@@ -548,7 +551,7 @@ class TestParallelAPIFetcherErrors:
 
         logger = _make_logger()
         perf = PerformanceTracker(logger=logger)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         config = APITuningConfig(min_workers=1, max_workers=5, sample_window=1, cooldown_seconds=0)
         fetcher = ParallelAPIFetcher(
             cja=cja, logger=logger, perf_tracker=perf, max_workers=3, quiet=True, tuning_config=config
@@ -574,7 +577,7 @@ class TestParallelAPIFetcherErrors:
 
         logger = _make_logger()
         perf = PerformanceTracker(logger=logger)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         config = APITuningConfig(min_workers=1, max_workers=5, sample_window=1, cooldown_seconds=0)
         fetcher = ParallelAPIFetcher(
             cja=cja, logger=logger, perf_tracker=perf, max_workers=3, quiet=True, tuning_config=config
@@ -595,7 +598,7 @@ class TestParallelAPIFetcherErrors:
 
         logger = _make_logger()
         perf = PerformanceTracker(logger=logger)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         fetcher = ParallelAPIFetcher(cja=cja, logger=logger, perf_tracker=perf, max_workers=3, quiet=True)
         assert fetcher.tuner is None
         with patch("cja_auto_sdr.api.fetch.make_api_call_with_retry", return_value="data"):
@@ -610,7 +613,7 @@ class TestParallelAPIFetcherErrors:
 
         logger = _make_logger()
         perf = PerformanceTracker(logger=logger)
-        cja = MagicMock()
+        cja = make_cja_mock(magic=True)
         config = APITuningConfig(min_workers=1, max_workers=5, sample_window=1, cooldown_seconds=0)
         fetcher = ParallelAPIFetcher(
             cja=cja, logger=logger, perf_tracker=perf, max_workers=3, quiet=True, tuning_config=config
@@ -788,7 +791,6 @@ class TestCircuitBreakerDecorator:
         assert cb.state == CircuitState.OPEN
 
         # Transition to HALF_OPEN via allow_request (timeout=0 so immediate)
-        time.sleep(0.01)
         assert cb.allow_request() is True
         assert cb.state == CircuitState.HALF_OPEN
 
@@ -800,7 +802,6 @@ class TestCircuitBreakerDecorator:
         """HALF_OPEN -> CLOSED after success_threshold successes."""
         cb = CircuitBreaker(config=CircuitBreakerConfig(failure_threshold=1, timeout_seconds=0, success_threshold=2))
         cb.record_failure(RuntimeError())
-        time.sleep(0.01)
         cb.allow_request()  # Transition to HALF_OPEN
         assert cb.state == CircuitState.HALF_OPEN
 

@@ -1,11 +1,18 @@
 name: "cja_auto_sdr CodeQL configuration"
 
-# Turn off three queries from the security-and-quality suite.
+# Turn off four queries from the security-and-quality suite.
 #
 # py/cyclic-import flags modules that import each other, as aa_auto_sdr does.
 # This package has many such pairs, e.g., generator.py and the modules under
 # cli/commands. The package imports and runs with them, and the tests import
 # every module, so a cycle that failed at import time would fail the tests.
+#
+# py/unsafe-cyclic-import flags a cycle that can fail, depending on the module
+# that is imported first. It also counts imports under "if TYPE_CHECKING",
+# which never run. The strict type check needs those, e.g., generator.py names
+# a type of cli/commands/stats.py. The test
+# test_each_module_can_be_the_first_one_that_is_imported checks the same fault
+# by running it: it imports every module first in a clean state.
 #
 # py/undefined-export flags names in __all__ that the module does not define.
 # Many modules in this package, e.g., the package __init__ files and the small
@@ -26,6 +33,8 @@ name: "cja_auto_sdr CodeQL configuration"
 query-filters:
   - exclude:
       id: py/cyclic-import
+  - exclude:
+      id: py/unsafe-cyclic-import
   - exclude:
       id: py/undefined-export
   - exclude:

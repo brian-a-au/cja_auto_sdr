@@ -524,7 +524,10 @@ class TestBatchProcessorProcessBatch:
         with (
             patch("cja_auto_sdr.generator.as_completed", return_value=[mock_future]),
             patch("cja_auto_sdr.pipeline.batch.emit_diagnostic") as mock_emit_diagnostic,
+            patch("cja_auto_sdr.generator.SharedValidationCache") as mock_cache_class,
         ):
+            mock_shared_cache = mock_cache_class.return_value
+            mock_shared_cache.get_statistics.return_value = {"hits": 0, "misses": 0, "hit_rate": 0.0}
             processor = BatchProcessor(
                 config_file=mock_config_file,
                 output_dir=temp_output_dir,
@@ -532,9 +535,6 @@ class TestBatchProcessorProcessBatch:
                 enable_cache=True,
                 shared_cache=True,
             )
-            mock_shared_cache = Mock()
-            mock_shared_cache.get_statistics.return_value = {"hits": 0, "misses": 0, "hit_rate": 0.0}
-            processor._shared_cache = mock_shared_cache
 
             with pytest.raises(KeyboardInterrupt):
                 processor.process_batch(["dv_test_12345"])
@@ -619,7 +619,8 @@ class TestBatchProcessorProcessBatch:
             processor.process_batch([f"dv_{i}" for i in range(5)])
 
         assert all(f.cancel.called for f in futures)
-        fake_executor.shutdown.assert_called_once_with(wait=True, cancel_futures=True)
+        fake_executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+        fake_executor.__exit__.assert_called_once()  # the real one waits here for the running workers
         interrupt_logs = [c for c in mock_logger.warning.call_args_list if "Interrupted" in str(c)]
         assert len(interrupt_logs) == 1
 
@@ -639,7 +640,6 @@ class TestBatchProcessorProcessBatch:
 
         fake_executor = MagicMock()
         fake_executor.__enter__.return_value = fake_executor
-        fake_executor.__exit__.return_value = False
         fake_executor.submit.return_value = MagicMock()
 
         def interrupted_as_completed(fs):
@@ -651,14 +651,16 @@ class TestBatchProcessorProcessBatch:
         parent = MagicMock()
         parent.attach_mock(fake_executor.shutdown, "executor_shutdown")
         parent.attach_mock(mock_shared_cache.shutdown, "cache_shutdown")
+        # The real one waits here for the running workers.
+        fake_executor.__exit__.side_effect = lambda *_error: bool(parent.workers_have_finished()) and False
 
-        processor = BatchProcessor(
-            config_file=mock_config_file,
-            output_dir=temp_output_dir,
-            enable_cache=True,
-            shared_cache=True,
-        )
-        processor._shared_cache = mock_shared_cache
+        with patch("cja_auto_sdr.generator.SharedValidationCache", return_value=mock_shared_cache):
+            processor = BatchProcessor(
+                config_file=mock_config_file,
+                output_dir=temp_output_dir,
+                enable_cache=True,
+                shared_cache=True,
+            )
         with (
             patch("cja_auto_sdr.generator.ProcessPoolExecutor", return_value=fake_executor),
             patch("cja_auto_sdr.generator.as_completed", side_effect=interrupted_as_completed),
@@ -666,9 +668,10 @@ class TestBatchProcessorProcessBatch:
         ):
             processor.process_batch(["dv_1"])
 
-        names = [c[0] for c in parent.mock_calls if c[0] in ("executor_shutdown", "cache_shutdown")]
-        assert names == ["executor_shutdown", "cache_shutdown"]
-        assert fake_executor.shutdown.call_args.kwargs["wait"] is True
+        names = [
+            c[0] for c in parent.mock_calls if c[0] in ("executor_shutdown", "workers_have_finished", "cache_shutdown")
+        ]
+        assert names == ["executor_shutdown", "workers_have_finished", "cache_shutdown"]
 
 
 class TestBatchProcessorPrintSummary:

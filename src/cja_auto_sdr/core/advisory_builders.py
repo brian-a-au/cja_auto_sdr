@@ -17,6 +17,7 @@ from cja_auto_sdr.core.advisories import (
     AdvisorySummary,
 )
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
+from cja_auto_sdr.core.text import threshold_percent
 
 if TYPE_CHECKING:
     from cja_auto_sdr.diff.models import DiffResult
@@ -43,10 +44,10 @@ def _make_summary_block(findings: list[AdvisoryFinding]) -> dict[str, Any]:
 def _top_nonzero_drift_scores(drift_scores: dict[str, float], *, limit: int = 10) -> list[dict[str, Any]]:
     """Return the highest non-zero drift scores in stable order."""
     ranked = sorted(
-        ({"data_view_id": data_view_id, "score": score} for data_view_id, score in drift_scores.items() if score > 0),
-        key=lambda entry: (-entry["score"], entry["data_view_id"]),
+        (item for item in drift_scores.items() if item[1] > 0),
+        key=lambda item: (-item[1], item[0]),
     )
-    return ranked[:limit]
+    return [{"data_view_id": data_view_id, "score": score} for data_view_id, score in ranked[:limit]]
 
 
 def build_org_report_advisories(
@@ -108,7 +109,7 @@ def build_org_report_advisories(
                     message=(
                         f"{len(high_pairs)} data view pair(s) exceed the "
                         f"{'effective ' if configured_threshold > threshold else ''}"
-                        f"overlap threshold of {threshold:.0%}."
+                        f"overlap threshold of {threshold_percent(threshold)}%."
                     ),
                     details={
                         "pairs": pair_details,

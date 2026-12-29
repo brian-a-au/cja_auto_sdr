@@ -11,15 +11,15 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import logging
 import math
 import os
 import socket
+import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -27,13 +27,18 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from cja_auto_sdr.core.error_policies import RECOVERABLE_LOCK_METADATA_PARSE_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import JsonObject, dumps_json, load_json
 
 _logger = logging.getLogger(__name__)
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - exercised on non-POSIX only
+if sys.platform == "win32":
     fcntl = None
+else:
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - exercised on non-POSIX only
+        fcntl = None  # type: ignore[assignment]  # the module or None
 
 _FLOCK_UNSUPPORTED_ERRNOS = {
     err_no
@@ -72,7 +77,7 @@ def _write_info_path(path: Path, info: LockInfo) -> None:
     tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
     try:
-        payload = (json.dumps(info.to_dict(), sort_keys=True) + "\n").encode("utf-8")
+        payload = (dumps_json(info.to_dict(), sort_keys=True) + "\n").encode("utf-8")
         _write_all(fd, payload)
         os.fsync(fd)
     except (OSError, TypeError, ValueError):
@@ -85,7 +90,7 @@ def _write_info_path(path: Path, info: LockInfo) -> None:
         with contextlib.suppress(OSError):
             os.close(fd)
         try:
-            os.replace(tmp_path, path)
+            os.replace(tmp_path, path)  # noqa: TID251 - only the lock metadata, with its own cleanup below
         except OSError:
             with contextlib.suppress(OSError):
                 tmp_path.unlink()
@@ -97,8 +102,9 @@ def _read_info_path(path: Path) -> LockInfo | None:
         return None
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, json.JSONDecodeError):
+            data = load_json(f)
+    except (OSError, ValueError, RecursionError):
+        # ValueError covers invalid JSON, invalid UTF-8 and numbers with too many digits.
         return None
     if not isinstance(data, dict):
         return None
@@ -119,7 +125,7 @@ def _path_looks_like_json(path: Path) -> bool:
 
 def _is_path_stale_by_mtime(path: Path, stale_threshold_seconds: int) -> bool:
     try:
-        age_seconds = time.time() - path.stat().st_mtime
+        age_seconds = time.time() - path.stat().st_mtime  # noqa: TID251 - compared with a file time
     except OSError:
         return False
     return age_seconds > max(1, stale_threshold_seconds)
@@ -128,7 +134,7 @@ def _is_path_stale_by_mtime(path: Path, stale_threshold_seconds: int) -> bool:
 def _is_missing_metadata_stale(lock_path: Path, stale_threshold_seconds: int) -> bool:
     """Treat metadata-missing states as stale only after a bounded grace window."""
     try:
-        age_seconds = time.time() - lock_path.stat().st_mtime
+        age_seconds = time.time() - lock_path.stat().st_mtime  # noqa: TID251 - compared with a file time
     except OSError:
         return False
     reclaim_after_seconds = min(
@@ -161,6 +167,10 @@ class _ReadInfoOutcome:
     source_path: Path | None = None
 
 
+class LockTakenOverError(OSError):
+    """Another run took the lock between two steps of this run. No file call failed."""
+
+
 class LockBackendUnavailableError(OSError):
     """Raised when a backend exists but is unusable for the target lock path."""
 
@@ -184,45 +194,48 @@ class LockInfo:
     @classmethod
     def _parse_best_effort(
         cls,
-        parser: Callable[[dict[str, Any]], LockInfo | None],
-        data: dict[str, Any],
+        parser: Callable[[JsonObject], LockInfo | None],
+        data: JsonObject,
         *,
         parser_name: str,
     ) -> LockInfo | None:
         try:
             return parser(data)
         except RECOVERABLE_LOCK_METADATA_PARSE_EXCEPTIONS as e:
-            _logger.debug("%s lock info parse failed: %s", parser_name, e)
+            _logger.debug("%s lock info parse failed: %s", parser_name, error_text(e))
             return None
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def from_dict(cls, data: JsonObject) -> LockInfo | None:
         modern = cls._parse_best_effort(cls._from_modern_dict, data, parser_name="Modern")
         if modern is not None:
             return modern
         return cls._parse_best_effort(cls._from_legacy_dict, data, parser_name="Legacy")
 
     @classmethod
-    def _from_modern_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def _from_modern_dict(cls, data: JsonObject) -> LockInfo | None:
         try:
             pid = cls._coerce_pid(data["pid"])
             if pid is None:
+                return None
+            version = data.get("version", 1)
+            if not isinstance(version, (int, float, str)):
                 return None
             return cls(
                 lock_id=str(data["lock_id"]),
                 pid=pid,
                 host=str(data["host"]),
-                owner=str(data.get("owner", "")),
+                owner=str(data.get("owner") or ""),
                 started_at=str(data["started_at"]),
                 updated_at=str(data.get("updated_at", data["started_at"])),
                 backend=str(data.get("backend", "")),
-                version=int(data.get("version", 1)),
+                version=int(version),
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
 
     @classmethod
-    def _from_legacy_dict(cls, data: dict[str, Any]) -> LockInfo | None:
+    def _from_legacy_dict(cls, data: JsonObject) -> LockInfo | None:
         # Legacy format: {"pid": int, "timestamp": float, "started_at": str}
         # Keep compatibility for stale-lock recovery after upgrades.
         if "pid" not in data:
@@ -243,7 +256,7 @@ class LockInfo:
             lock_id=lock_id,
             pid=pid,
             host=host,
-            owner=str(data.get("owner", "")),
+            owner=str(data.get("owner") or ""),
             started_at=started_at,
             updated_at=updated_at,
             backend=backend,
@@ -251,7 +264,7 @@ class LockInfo:
         )
 
     @staticmethod
-    def _coerce_legacy_time(primary: Any, fallback_epoch: Any) -> str:
+    def _coerce_legacy_time(primary: object, fallback_epoch: object) -> str:
         if isinstance(primary, str) and primary:
             return primary
         for candidate in (primary, fallback_epoch):
@@ -260,12 +273,12 @@ class LockInfo:
                 continue
             try:
                 return datetime.fromtimestamp(epoch, UTC).isoformat()
-            except (OverflowError, OSError, ValueError):
+            except (OverflowError, OSError, ValueError):  # noqa: S112 - try the next time source
                 continue
         return _utcnow_iso()
 
     @staticmethod
-    def _coerce_legacy_epoch(value: Any) -> float | None:
+    def _coerce_legacy_epoch(value: object) -> float | None:
         if isinstance(value, bool):
             return None
         if not isinstance(value, (int, float)):
@@ -279,20 +292,21 @@ class LockInfo:
         return epoch
 
     @staticmethod
-    def _coerce_legacy_int(value: Any, *, default: int) -> int:
+    def _coerce_legacy_int(value: object, *, default: int) -> int:
         try:
             if value in (None, ""):
                 return default
-            return int(value)
+            return int(value) if isinstance(value, (int, float, str)) else default
         except (TypeError, ValueError, OverflowError):
             return default
 
     @staticmethod
-    def _coerce_pid(value: Any) -> int | None:
-        if isinstance(value, bool):
+    def _coerce_pid(value: object) -> int | None:
+        # int() turns True and 1.5 into PID 1, which is always alive.
+        if isinstance(value, (bool, float)):
             return None
         try:
-            return int(value)
+            return int(value) if isinstance(value, (int, str)) else None
         except (TypeError, ValueError, OverflowError):
             return None
 
@@ -324,7 +338,8 @@ def _is_windows_process_running(pid: int) -> bool:
     still_active = 259
     error_access_denied = 5
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    # unused-ignore: these two names exist only when mypy runs with --platform win32.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel32.GetExitCodeProcess.restype = wintypes.BOOL
@@ -334,7 +349,8 @@ def _is_windows_process_running(pid: int) -> bool:
     handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
     if not handle:
         # Access denied means the process exists but belongs to another user.
-        return ctypes.get_last_error() == error_access_denied
+        last_error: int = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
+        return last_error == error_access_denied
     try:
         exit_code = wintypes.DWORD()
         if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
@@ -345,7 +361,7 @@ def _is_windows_process_running(pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
-def _is_process_running(pid: int) -> bool:
+def is_process_running(pid: int) -> bool:
     # Metadata can be malformed; never probe process groups/special values.
     if isinstance(pid, bool):
         return False
@@ -360,7 +376,7 @@ def _is_process_running(pid: int) -> bool:
         return _is_windows_process_running(normalized_pid)
 
     try:
-        os.kill(normalized_pid, 0)
+        os.kill(normalized_pid, 0)  # noqa: TID251 - this is the helper, and Windows returned above
         return True
     except ProcessLookupError:
         return False
@@ -370,6 +386,9 @@ def _is_process_running(pid: int) -> bool:
         return False
     except OSError as e:
         return e.errno == errno.EPERM
+
+
+_is_process_running = is_process_running  # The old name, which tests import.
 
 
 def _is_fcntl_lock_active(lock_path: Path) -> bool | None:
@@ -421,7 +440,7 @@ def _is_lock_info_stale(info: LockInfo, stale_threshold_seconds: int, *, lock_pa
             # Without lock path we cannot probe flock state. Fall back to pid-liveness
             # only for same-host metadata; otherwise be conservative.
             if info.host == socket.gethostname():
-                return not _is_process_running(info.pid)
+                return not is_process_running(info.pid)
             return False
         lock_active = _is_fcntl_lock_active(lock_path)
         if lock_active is None:
@@ -435,7 +454,7 @@ def _is_lock_info_stale(info: LockInfo, stale_threshold_seconds: int, *, lock_pa
             # previous process that had the same PID.
             return True
         # Never expire a same-host non-fcntl lock while its PID is still alive.
-        return not _is_process_running(info.pid)
+        return not is_process_running(info.pid)
 
     reference = _parse_iso(info.updated_at) or _parse_iso(info.started_at)
     if reference is None:
@@ -452,7 +471,9 @@ class LockHandle(Protocol):
     """Opaque backend-specific lock handle."""
 
     lock_path: Path
+    fd: int
     lock_id: str
+    closed: bool
 
 
 class LockBackend(Protocol):
@@ -498,7 +519,7 @@ class FcntlFileLockBackend:
     def is_supported() -> bool:
         return fcntl is not None
 
-    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> _FcntlLockHandle | None:
+    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> LockHandle | None:
         result = self.acquire_result(lock_path, stale_threshold_seconds)
         if result.status == AcquireStatus.ACQUIRED and result.handle is not None:
             return result.handle
@@ -511,6 +532,9 @@ class FcntlFileLockBackend:
         for _ in range(self.acquire_attempts):
             fd, created_exclusively = self._open_lock_file(lock_path)
             if fd is None:
+                error = self._lock_file_problem(lock_path)
+                if error is not None:
+                    return AcquireResult(status=AcquireStatus.METADATA_ERROR, error=error)
                 return AcquireResult(status=AcquireStatus.CONTENDED)
 
             try:
@@ -529,6 +553,7 @@ class FcntlFileLockBackend:
                 if e.errno in _FLOCK_UNSUPPORTED_ERRNOS:
                     if created_exclusively:
                         with contextlib.suppress(OSError):
+                            # cja-rule: allow CJA037 this call made the file, and no process can hold it without flock
                             lock_path.unlink()
                         # Do not unlink sidecar metadata here: a contender may
                         # acquire/recreate immediately after path unlink.
@@ -602,7 +627,7 @@ class FcntlFileLockBackend:
                 try:
                     fd = os.open(str(lock_path), os.O_RDWR)
                     return fd, False
-                except FileNotFoundError:
+                except FileNotFoundError:  # noqa: S112 - the file went away, so the loop creates it again
                     # File disappeared between checks; retry exclusive create.
                     continue
                 except OSError:
@@ -610,6 +635,25 @@ class FcntlFileLockBackend:
             except OSError:
                 return None, False
         return None, False
+
+    @staticmethod
+    def _lock_file_problem(lock_path: Path) -> OSError | None:
+        """Return the error that stops this process from using the lock file, or None when there is none.
+
+        A file or folder without write access, or a full disk, is not a lock of another run.
+        """
+        tmp_probe = lock_path.with_name(f".{lock_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            if os.path.lexists(lock_path):
+                os.close(os.open(str(lock_path), os.O_RDWR))
+            os.close(os.open(str(tmp_probe), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            return e
+        with contextlib.suppress(OSError):
+            tmp_probe.unlink()
+        return None
 
     @staticmethod
     def _fd_matches_path(fd: int, lock_path: Path) -> bool:
@@ -633,13 +677,13 @@ class FcntlFileLockBackend:
         with contextlib.suppress(OSError):
             os.close(fd)
 
-    def release(self, handle: _FcntlLockHandle) -> None:
+    def release(self, handle: LockHandle) -> None:
         if handle.closed:
             return
         try:
             assert fcntl is not None  # For type checkers.
             fcntl.flock(handle.fd, fcntl.LOCK_UN)
-        except OSError:
+        except OSError:  # noqa: S110 - closing the file also releases the lock
             # Closing the file below also releases the lock, so a failed unlock
             # needs no action.
             pass
@@ -648,14 +692,14 @@ class FcntlFileLockBackend:
                 os.close(handle.fd)
             handle.closed = True
 
-    def write_info(self, handle: _FcntlLockHandle, info: LockInfo) -> None:
+    def write_info(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed:
             raise OSError("lock handle is closed")
         if not self._fd_matches_path(handle.fd, handle.lock_path):
-            raise OSError(errno.ESTALE, "lock path changed while writing metadata")
+            raise LockTakenOverError(errno.ESTALE, "lock path changed while writing metadata")
         _write_info_path(_metadata_path(handle.lock_path), info)
 
-    def write_failure_tombstone(self, handle: _FcntlLockHandle, info: LockInfo) -> None:
+    def write_failure_tombstone(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed or not self._fd_matches_path(handle.fd, handle.lock_path):
             return
         stale_info = LockInfo(
@@ -693,8 +737,8 @@ class FcntlFileLockBackend:
                 return _ReadInfoOutcome(info=None, state="missing", source_path=None)
             if attempt < self.metadata_read_retry_attempts:
                 time.sleep(self.metadata_read_retry_sleep_seconds)
-        source = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
-        return _ReadInfoOutcome(info=None, state="unreadable", source_path=source)
+        unreadable = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
+        return _ReadInfoOutcome(info=None, state="unreadable", source_path=unreadable)
 
 
 @dataclass
@@ -720,7 +764,7 @@ class LeaseFileLockBackend:
     release_unlink_attempts = 5
     release_unlink_retry_sleep_seconds = 0.02
 
-    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> _LeaseLockHandle | None:
+    def acquire(self, lock_path: Path, stale_threshold_seconds: int) -> LockHandle | None:
         result = self.acquire_result(lock_path, stale_threshold_seconds)
         if result.status == AcquireStatus.ACQUIRED and result.handle is not None:
             return result.handle
@@ -770,53 +814,49 @@ class LeaseFileLockBackend:
                     handle=_LeaseLockHandle(lock_path=lock_path, fd=fd, lock_id=lock_id),
                 )
             except FileExistsError:
-                path_inode = self._stat_inode(lock_path)
-                if path_inode is None:
-                    continue
-
-                info_outcome = self._read_info_with_retries(lock_path)
-                if info_outcome.info is not None:
-                    if _is_lock_info_stale(
-                        info_outcome.info,
-                        stale_threshold_seconds,
-                        lock_path=lock_path,
-                    ):
-                        if not self._safe_unlink_if_inode(lock_path, path_inode):
-                            return AcquireResult(status=AcquireStatus.CONTENDED)
-                        self._safe_unlink_sidecar_if_owned(
-                            lock_path,
-                            expected_lock_id=info_outcome.info.lock_id,
-                        )
+                with self._pinned_inode(lock_path) as path_inode:
+                    if path_inode is None:
                         continue
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
 
-                lock_active = _is_fcntl_lock_active(lock_path)
-                if lock_active is True:
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-                if info_outcome.state == "missing" and not _is_missing_metadata_stale(
-                    lock_path,
-                    stale_threshold_seconds,
-                ):
-                    # Fresh missing metadata is usually a transient bootstrap window.
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-
-                if info_outcome.state == "unreadable":
-                    stale_ref = info_outcome.source_path or _metadata_path(lock_path)
-                    if (
-                        stale_ref == lock_path
-                        and _path_looks_like_json(lock_path)
-                        and not os.path.exists(_metadata_path(lock_path))
-                    ):
-                        pass
-                    elif not _is_path_stale_by_mtime(stale_ref, stale_threshold_seconds):
+                    info_outcome = self._read_info_with_retries(lock_path)
+                    if info_outcome.info is not None:
+                        if _is_lock_info_stale(
+                            info_outcome.info,
+                            stale_threshold_seconds,
+                            lock_path=lock_path,
+                        ):
+                            if not self._remove_lock_files(lock_path, path_inode, info_outcome.info.lock_id):
+                                return AcquireResult(status=AcquireStatus.CONTENDED)
+                            continue
                         return AcquireResult(status=AcquireStatus.CONTENDED)
 
-                if not self._safe_unlink_if_inode(lock_path, path_inode):
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-                # For missing/unreadable metadata we cannot prove ownership, so
-                # sidecar cleanup is intentionally skipped to avoid deleting a
-                # just-acquired contender's metadata.
-                continue
+                    lock_active = _is_fcntl_lock_active(lock_path)
+                    if lock_active is True:
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+                    if info_outcome.state == "missing" and not _is_missing_metadata_stale(
+                        lock_path,
+                        stale_threshold_seconds,
+                    ):
+                        # Fresh missing metadata is usually a transient bootstrap window.
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+
+                    if info_outcome.state == "unreadable":
+                        stale_ref = info_outcome.source_path or _metadata_path(lock_path)
+                        if (
+                            stale_ref == lock_path
+                            and _path_looks_like_json(lock_path)
+                            and not os.path.exists(_metadata_path(lock_path))
+                        ):
+                            pass
+                        elif not _is_path_stale_by_mtime(stale_ref, stale_threshold_seconds):
+                            return AcquireResult(status=AcquireStatus.CONTENDED)
+
+                    if not self._remove_lock_files(lock_path, path_inode, None):
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+                    # For missing/unreadable metadata we cannot prove ownership, so
+                    # sidecar cleanup is intentionally skipped to avoid deleting a
+                    # just-acquired contender's metadata.
+                    continue
             except OSError as e:
                 return AcquireResult(status=AcquireStatus.METADATA_ERROR, error=e)
 
@@ -848,6 +888,7 @@ class LeaseFileLockBackend:
 
     def _read_info_with_retries(self, lock_path: Path) -> _ReadInfoOutcome:
         metadata_path = _metadata_path(lock_path)
+        legacy_candidate = False
         for attempt in range(self.unreadable_retry_attempts + 1):
             info = self.read_info(lock_path)
             if info is not None:
@@ -860,23 +901,31 @@ class LeaseFileLockBackend:
                 return _ReadInfoOutcome(info=None, state="missing", source_path=None)
             if attempt < self.unreadable_retry_attempts:
                 time.sleep(self.unreadable_retry_sleep_seconds)
-        source = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
-        return _ReadInfoOutcome(info=None, state="unreadable", source_path=source)
+        unreadable = metadata_path if os.path.exists(metadata_path) else (lock_path if legacy_candidate else None)
+        return _ReadInfoOutcome(info=None, state="unreadable", source_path=unreadable)
 
-    def release(self, handle: _LeaseLockHandle) -> None:
+    def release(self, handle: LockHandle) -> None:
         if handle.closed:
             return
 
-        with _HELD_LEASE_LOCK_IDS_GUARD:
-            _HELD_LEASE_LOCK_IDS.discard(handle.lock_id)
+        try:
+            self._remove_own_files(handle)
+        finally:
+            # Only now: a contender in this process treats an ID that is not held as stale,
+            # and it could take the lock file that this release is about to remove.
+            with _HELD_LEASE_LOCK_IDS_GUARD:
+                _HELD_LEASE_LOCK_IDS.discard(handle.lock_id)
+
+    def _remove_own_files(self, handle: LockHandle) -> None:
         held_inode = self._fstat_inode(handle.fd)
-        with contextlib.suppress(OSError):
-            os.close(handle.fd)
-        handle.closed = True
+        with self._pinned_inode(handle.lock_path):
+            with contextlib.suppress(OSError):
+                os.close(handle.fd)
+            handle.closed = True
+            if held_inode is not None:
+                self._remove_held_files(handle, held_inode)
 
-        if held_inode is None:
-            return
-
+    def _remove_held_files(self, handle: LockHandle, held_inode: tuple[int, int]) -> None:
         for attempt in range(self.release_unlink_attempts):
             path_inode = self._stat_inode(handle.lock_path)
             if path_inode is None or path_inode != held_inode:
@@ -886,8 +935,7 @@ class LeaseFileLockBackend:
             if lock_info is not None and lock_info.lock_id != handle.lock_id:
                 return
 
-            if self._safe_unlink_if_inode(handle.lock_path, held_inode):
-                self._safe_unlink_sidecar_if_owned(handle.lock_path, expected_lock_id=handle.lock_id)
+            if self._remove_lock_files(handle.lock_path, held_inode, handle.lock_id):
                 return
             if attempt < self.release_unlink_attempts - 1:
                 time.sleep(self.release_unlink_retry_sleep_seconds)
@@ -896,7 +944,7 @@ class LeaseFileLockBackend:
         # file-handle contention), write stale metadata so contenders can recover.
         self._write_stale_tombstone(handle.lock_path, handle.lock_id, held_inode)
 
-    def write_info(self, handle: _LeaseLockHandle, info: LockInfo) -> None:
+    def write_info(self, handle: LockHandle, info: LockInfo) -> None:
         if handle.closed:
             raise OSError("lock handle is closed")
         held_inode = self._fstat_inode(handle.fd)
@@ -904,10 +952,10 @@ class LeaseFileLockBackend:
             raise OSError(errno.ESTALE, "lock handle is no longer valid")
         current_inode = self._stat_inode(handle.lock_path)
         if current_inode != held_inode:
-            raise OSError(errno.ESTALE, "lock path changed while writing metadata")
+            raise LockTakenOverError(errno.ESTALE, "lock path changed while writing metadata")
         existing = self.read_info(handle.lock_path)
         if existing is not None and existing.lock_id != handle.lock_id:
-            raise OSError(errno.EPERM, "lock metadata ownership changed")
+            raise LockTakenOverError(errno.EPERM, "lock metadata ownership changed")
         _write_info_path(_metadata_path(handle.lock_path), info)
 
     def read_info(self, lock_path: Path) -> LockInfo | None:
@@ -920,6 +968,7 @@ class LeaseFileLockBackend:
     @staticmethod
     def _safe_unlink(lock_path: Path) -> bool:
         try:
+            # cja-rule: allow CJA037 the caller has checked that this process owns the lock
             lock_path.unlink()
             return True
         except FileNotFoundError:
@@ -934,6 +983,45 @@ class LeaseFileLockBackend:
         if current != expected_inode:
             return False
         return self._safe_unlink(lock_path)
+
+    def _remove_lock_files(self, lock_path: Path, expected_inode: tuple[int, int], lock_id: str | None) -> bool:
+        """Remove a stale or released lock file, and before it the metadata if they belong to *lock_id*.
+
+        The flock keeps other runs away in between. Without it, a run that takes the lock after a check
+        and before the unlink keeps a lock on a removed file, and two runs hold the lock. The metadata go
+        first, because the next run can write its own as soon as the lock file is gone.
+        """
+
+        def remove() -> bool:
+            no_metadata = (
+                lock_id is not None
+                and self._stat_inode(lock_path) == expected_inode
+                and self._safe_unlink_sidecar_if_owned(lock_path, expected_lock_id=lock_id)
+            )
+            removed = self._safe_unlink_if_inode(lock_path, expected_inode)
+            if not removed and no_metadata and lock_id is not None:
+                # A lock file without metadata looks like a run that starts, so say that it is free.
+                self._write_stale_tombstone(lock_path, lock_id, expected_inode)
+            return removed
+
+        if fcntl is None:
+            return remove()
+        try:
+            fd = os.open(str(lock_path), os.O_RDWR)
+        except OSError:
+            return remove()
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        except OSError:
+            # A file system without flock has only the inode check.
+            return remove()
+        else:
+            return remove()
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(fd)
 
     def _safe_unlink_sidecar_if_owned(self, lock_path: Path, *, expected_lock_id: str) -> bool:
         """Best-effort sidecar cleanup guarded against new-owner races."""
@@ -953,6 +1041,24 @@ class LeaseFileLockBackend:
             return False
 
         return self._safe_unlink_if_inode(metadata_path, inode_after)
+
+    @contextlib.contextmanager
+    def _pinned_inode(self, lock_path: Path) -> Iterator[tuple[int, int] | None]:
+        """Give the inode of the lock file, or None if there is no file. No other file gets it inside the block.
+
+        Linux gives the number of a removed file to the next new file. A run that looked at a stale lock could
+        then take the new lock of another run for the stale one and remove it. An open file keeps its number.
+        """
+        fd = None
+        if fcntl is not None:  # Windows does not use a number twice, and it cannot remove an open file.
+            with contextlib.suppress(OSError):
+                fd = os.open(str(lock_path), os.O_RDONLY)
+        try:
+            yield self._stat_inode(lock_path) if fd is None else self._fstat_inode(fd)
+        finally:
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
 
     @staticmethod
     def _fstat_inode(fd: int) -> tuple[int, int] | None:

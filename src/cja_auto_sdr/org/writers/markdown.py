@@ -5,10 +5,9 @@ Renders OrgReportResult as a GitHub-flavored Markdown document.
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.core.constants import effective_governance_overlap_threshold
 from cja_auto_sdr.core.json_io import write_text_atomic_compatible
@@ -29,6 +28,9 @@ from cja_auto_sdr.org.writers.trending import (
     _render_trending_markdown as _render_trending_markdown_impl,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
+
 _format_recommendation_context_entries = make_override_proxy(
     __name__,
     "_format_recommendation_context_entries",
@@ -46,7 +48,7 @@ _render_trending_markdown = make_override_proxy(
 )
 
 
-def escape_markdown_table_cell(value: Any) -> str:
+def escape_markdown_table_cell(value: str) -> str:
     """Escape a Markdown cell (imported lazily to avoid re-entering the output package at load)."""
     from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _escape
 
@@ -57,7 +59,7 @@ def write_org_report_markdown(
     result: OrgReportResult,
     output_path: Path | None,
     output_dir: str,
-    logger: logging.Logger,
+    logger: AnyLogger,
     trending: OrgReportTrending | None = None,
 ) -> str:
     """Write org report as GitHub-flavored markdown.
@@ -218,6 +220,7 @@ def write_org_report_markdown(
             lines.append("")
 
     # Similarity Matrix
+    # cja-rule: allow CJA006 the section needs at least one pair
     if result.similarity_pairs:
         lines.append("## High Overlap Pairs")
         lines.append("")

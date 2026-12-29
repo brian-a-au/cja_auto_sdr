@@ -8,26 +8,27 @@ generator.py both import from here instead of maintaining mirrored copies.
 
 from __future__ import annotations
 
-import json
-import logging
 import re
 import shutil
 import sys
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from numbers import Integral
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, TypeVar
 
 import pandas as pd
 
 from cja_auto_sdr.api.client import _normalize_dataview_listing_payload_or_raise
 from cja_auto_sdr.api.dataview_listing import list_data_views
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.colors import ConsoleColors
 from cja_auto_sdr.core.discovery_exceptions import (
     is_dataview_lookup_not_found_error as _is_inaccessible_dataview_lookup_error_core,
 )
+from cja_auto_sdr.core.discovery_exceptions import is_service_failure_payload, payload_error_text
 from cja_auto_sdr.core.discovery_normalization import (
     extract_owner_name as _extract_owner_name_normalized,
 )
@@ -62,6 +63,15 @@ from cja_auto_sdr.core.discovery_payloads import (
     count_component_items_or_na as _count_component_items_or_na_from_assessment,
 )
 from cja_auto_sdr.core.error_policies import RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import APIError, error_text
+from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.logging import redact_text
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.api_types import ComponentPayload, DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ---------------------------------------------------------------------------
 # Exception classes
@@ -96,7 +106,7 @@ _NUMERIC_SORT_VALUE_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
 # ---------------------------------------------------------------------------
 
 
-def _normalize_optional_text(value: Any, *, default: str = "") -> str:
+def _normalize_optional_text(value: object, *, default: str = "") -> str:
     """Normalize optional display values, handling None/NaN and whitespace."""
     return _normalize_display_text(
         value,
@@ -105,7 +115,7 @@ def _normalize_optional_text(value: Any, *, default: str = "") -> str:
     )
 
 
-def _extract_owner_name(owner_data: Any) -> str:
+def _extract_owner_name(owner_data: object) -> str:
     """Extract a displayable owner name from an API owner object.
 
     The owner field varies across CJA API endpoints:
@@ -116,12 +126,12 @@ def _extract_owner_name(owner_data: Any) -> str:
     return _extract_owner_name_normalized(owner_data, default="N/A")
 
 
-def _extract_owner_name_from_record(record: dict[str, Any]) -> str:
+def _extract_owner_name_from_record(record: Mapping[str, Any]) -> str:
     """Extract owner name from record-level owner aliases used by CJA endpoints."""
     return _extract_owner_name_from_record_normalized(record, default="N/A")
 
 
-def _extract_timestamp_from_record(record: dict[str, Any], field: str) -> str:
+def _extract_timestamp_from_record(record: Mapping[str, Any], field: str) -> str:
     """Extract created/modified timestamps from common CJA field aliases."""
     aliases_by_field = {
         "created": ("created", "createdDate", "createdAt", "created_date"),
@@ -135,19 +145,19 @@ def _extract_timestamp_from_record(record: dict[str, Any], field: str) -> str:
     return ""
 
 
-def _to_searchable_text(value: Any) -> str:
+def _to_searchable_text(value: object) -> str:
     """Convert nested values to text for filter/exclude matching."""
     if value is None:
         return ""
     if isinstance(value, (str, int, float, bool)):
         return str(value)
     try:
-        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+        return dumps_json(value, ensure_ascii=False, sort_keys=True)
     except TypeError:
         return str(value)
 
 
-def _searchable_values(value: Any) -> list[str]:
+def _searchable_values(value: object) -> list[str]:
     """Return the text of each value to match, so key names inside nested data do not match."""
     if isinstance(value, dict):
         return [text for nested in value.values() for text in _searchable_values(nested)]
@@ -161,7 +171,7 @@ def _searchable_values(value: Any) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _to_numeric_sort_value(value: Any) -> float | None:
+def _to_numeric_sort_value(value: object) -> float | None:
     """Convert a sortable value to float when it is numerically representable."""
     if value is None or isinstance(value, bool):
         return None
@@ -186,7 +196,7 @@ def _to_numeric_sort_value(value: Any) -> float | None:
     return None
 
 
-def _is_missing_sort_value(value: Any) -> bool:
+def _is_missing_sort_value(value: object) -> bool:
     """Return True for values that should be sorted after concrete values."""
     if value is None:
         return True
@@ -220,7 +230,74 @@ def _validate_discovery_query_inputs(
         raise DiscoveryArgumentError("--limit cannot be negative")
 
 
-def _warn_unknown_sort_field(sort_field: str, rows: list[dict[str, Any]], *, is_machine_readable: bool) -> None:
+# Rows as they are printed. Their text is ready to show: a name from the API can be null or NaN,
+# and mypy reports it when such a value gets into a row before it was normalized. mypy also reports a
+# row that lacks a field.
+_RowT = TypeVar("_RowT", bound=Mapping[str, object])
+
+
+class _DataViewRow(TypedDict):
+    id: str
+    name: str
+    owner: str
+
+
+class _ComponentRow(TypedDict):
+    id: str
+    name: str
+    description: str
+    owner: str
+
+
+class _DimensionRow(_ComponentRow):
+    type: str
+
+
+class _MetricRow(_DimensionRow):
+    precision: int
+
+
+class _SegmentRow(_ComponentRow):
+    approved: bool | None
+    tags: list[str]
+    created: str
+    modified: str
+
+
+class _CalculatedMetricRow(_SegmentRow):
+    type: str
+    polarity: str
+    precision: int
+
+
+class _DatasetRow(TypedDict):
+    id: str
+    name: str
+    connectionMetadata: NotRequired[dict[str, Any]]
+
+
+class _ConnectionRow(TypedDict):
+    id: str
+    name: str
+    owner: str
+    datasets: list[_DatasetRow]
+
+
+class _ConnectionRef(TypedDict):
+    id: str
+    name: str | None
+
+
+class _DataViewDatasetsRow(TypedDict):
+    id: str
+    name: str
+    connection: _ConnectionRef
+    datasets: list[_DatasetRow]
+
+
+def _warn_unknown_sort_field(
+    sort_field: str, rows: Sequence[Mapping[str, object]], *, is_machine_readable: bool
+) -> None:
     """Warn on stderr when no row has the field given with --sort."""
     available_fields = list(dict.fromkeys(field for row in rows for field in row))
     if not available_fields or sort_field in available_fields:
@@ -231,13 +308,13 @@ def _warn_unknown_sort_field(sort_field: str, rows: list[dict[str, Any]], *, is_
     )
     if is_machine_readable:
         # stderr holds only JSON in the machine-readable modes.
-        print(json.dumps({"warning": message, "warning_type": "unknown_sort_field"}), file=sys.stderr)
+        print(dumps_json({"warning": message, "warning_type": "unknown_sort_field"}), file=sys.stderr)
         return
     print(ConsoleColors.warning(f"Warning: {message}"), file=sys.stderr)
 
 
 def _apply_discovery_filters_and_sort(
-    rows: list[dict[str, Any]],
+    rows: list[_RowT],
     *,
     filter_pattern: str | None = None,
     exclude_pattern: str | None = None,
@@ -246,7 +323,7 @@ def _apply_discovery_filters_and_sort(
     searchable_fields: list[str] | None = None,
     default_sort_field: str = "name",
     is_machine_readable: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[_RowT]:
     """Apply filter/exclude/sort/limit to discovery rows.
 
     ``is_machine_readable`` only sets the form of the warning for an unknown sort field.
@@ -295,8 +372,8 @@ def _apply_discovery_filters_and_sort(
         _to_numeric_sort_value(value) is not None for value in non_missing_values
     )
 
-    concrete_rows: list[tuple[float | str, dict[str, Any]]] = []
-    missing_rows: list[dict[str, Any]] = []
+    concrete_rows: list[tuple[float | str, _RowT]] = []
+    missing_rows: list[_RowT] = []
     for row in filtered_rows:
         raw_value = row.get(sort_field)
         if _is_missing_sort_value(raw_value):
@@ -331,10 +408,10 @@ def _is_machine_readable_output(output_format: str | None, output_file: str | No
     return output_format in ("json", "csv") or output_file in ("-", "stdout")
 
 
-def _format_discovery_json(payload: dict) -> str:
+def _format_discovery_json(payload: dict[str, Any]) -> str:
     """Format discovery payloads with a discovery-specific contract label."""
     try:
-        return json.dumps(payload, indent=2, allow_nan=False)
+        return dumps_json(payload, indent=2, reject_non_finite=True)
     except ValueError as exc:
         raise DiscoveryOutputContractError(
             "Discovery output contains non-JSON-compliant values",
@@ -350,11 +427,12 @@ def _emit_discovery_error(
     human_to_stderr: bool = False,
 ) -> None:
     """Emit discovery/inspection errors in machine or human-readable form."""
+    message = redact_text(message)
     if is_machine_readable:
         payload: dict[str, Any] = {"error": message, "error_type": error_type}
         if additional_fields:
             payload.update(additional_fields)
-        print(json.dumps(payload, allow_nan=False), file=sys.stderr)
+        print(dumps_json(payload, reject_non_finite=True), file=sys.stderr)
         return
 
     stream = sys.stderr if human_to_stderr else sys.stdout
@@ -389,7 +467,7 @@ def _emit_json_output(
     from cja_auto_sdr.generator import _emit_output
 
     try:
-        serialized_payload = json.dumps(payload, indent=2, allow_nan=False)
+        serialized_payload = dumps_json(payload, indent=2, reject_non_finite=True)
     except ValueError as exc:
         _emit_output_contract_error(
             f"{contract_label} contains non-JSON-compliant values",
@@ -425,7 +503,7 @@ def _resolve_discovery_output_format(raw_format: str | None, *, output_to_stdout
 
 
 def _assess_dataview_lookup(
-    raw_payload: Any,
+    raw_payload: object,
     *,
     data_view_id: str,
     require_expected_id: bool = True,
@@ -436,11 +514,11 @@ def _assess_dataview_lookup(
 
 
 def _coerce_valid_dataview_lookup_payload(
-    raw_payload: Any,
+    raw_payload: object,
     *,
     data_view_id: str,
     require_expected_id: bool = True,
-) -> tuple[dict[str, Any] | None, str, str]:
+) -> tuple[DataViewPayload | None, str, str]:
     """Return a validated lookup payload or structured failure metadata."""
     assessment = _assess_dataview_lookup(
         raw_payload,
@@ -452,9 +530,10 @@ def _coerce_valid_dataview_lookup_payload(
     return None, assessment.reason, assessment.raw_type
 
 
-def _fetch_dataview_lookup_payload(cja: Any, data_view_id: str) -> Any:
+def _fetch_dataview_lookup_payload(cja: cjapy.CJA, data_view_id: str) -> object:
     """Call getDataView and normalize inaccessible lookup failures to not_found."""
     try:
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         return cja.getDataView(data_view_id)
     except (
         Exception
@@ -466,17 +545,19 @@ def _fetch_dataview_lookup_payload(cja: Any, data_view_id: str) -> Any:
         raise
 
 
-def _require_accessible_dataview(cja: Any, data_view_id: str) -> dict[str, Any]:
+def _require_accessible_dataview(cja: cjapy.CJA, data_view_id: str) -> DataViewPayload:
     """Fetch a data view and raise DiscoveryNotFoundError when inaccessible/invalid."""
     raw_payload = _fetch_dataview_lookup_payload(cja, data_view_id)
 
-    payload, _, _ = _coerce_valid_dataview_lookup_payload(raw_payload, data_view_id=data_view_id)
+    payload, reason, _ = _coerce_valid_dataview_lookup_payload(raw_payload, data_view_id=data_view_id)
     if payload is None:
+        if is_service_failure_payload(raw_payload):
+            raise APIError(f"Lookup of data view '{data_view_id}' failed ({reason}): {payload_error_text(raw_payload)}")
         raise DiscoveryNotFoundError(f"Data view '{data_view_id}' not found")
     return payload
 
 
-def _normalize_describe_dataview_metadata(raw_dv: dict[str, Any], *, default_id: str) -> dict[str, str]:
+def _normalize_describe_dataview_metadata(raw_dv: DataViewPayload, *, default_id: str) -> dict[str, str]:
     """Normalize describe_dataview metadata fields for safe display/serialization."""
     connection_id = _pick_first_present_text(
         (
@@ -500,7 +581,7 @@ def _normalize_describe_dataview_metadata(raw_dv: dict[str, Any], *, default_id:
     }
 
 
-def _resolve_dataview_name(cja: Any, data_view_id: str, *, preferred_name: str | None = None) -> str:
+def _resolve_dataview_name(cja: cjapy.CJA, data_view_id: str, *, preferred_name: str | None = None) -> str:
     """Look up a canonical data view display name with safe fallback behavior."""
     raw_dv = _require_accessible_dataview(cja, data_view_id)
     normalized_name = _normalize_optional_text(raw_dv.get("name"), default="")
@@ -522,9 +603,9 @@ RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS: tuple[type[Exception], ...] = (
 class _ComponentFetchSpec:
     """Describe how to fetch one component collection for a data view."""
 
-    method_name: str
+    method_name: Literal["getMetrics", "getDimensions", "getSegments", "getCalculatedMetrics"]
     data_view_arg_name: str | None = None
-    kwargs: dict[str, str | bool] = field(default_factory=dict)
+    kwargs: dict[str, Any] = field(default_factory=dict)
 
 
 _METRICS_COMPONENT_FETCH_SPEC = _ComponentFetchSpec(
@@ -553,7 +634,7 @@ _CALCULATED_METRICS_COMPONENT_FETCH_SPEC = _ComponentFetchSpec(
 _VALIDATED_COMPONENT_BY_METHOD: dict[str, str] = {"getMetrics": "metrics", "getDimensions": "dimensions"}
 
 
-def _fetch_component_payload(cja: Any, data_view_id: str, fetch_spec: _ComponentFetchSpec) -> Any:
+def _fetch_component_payload(cja: cjapy.CJA, data_view_id: str, fetch_spec: _ComponentFetchSpec) -> object:
     """Invoke a component-list API call using a declarative fetch spec."""
     fetch_method = getattr(cja, fetch_spec.method_name, None)
     if not callable(fetch_method):
@@ -576,13 +657,17 @@ def _fetch_component_payload(cja: Any, data_view_id: str, fetch_spec: _Component
 
 
 def _normalize_component_records_or_raise(
-    raw_payload: Any,
+    raw_payload: object,
     *,
     component_label: str,
     data_view_id: str,
-) -> list[dict[str, Any]]:
+) -> list[ComponentPayload]:
     """Normalize component payloads to dict rows or fail on error-shaped responses."""
     assessment = _assess_component_payload(raw_payload)
+    if is_service_failure_payload(raw_payload):
+        raise APIError(
+            f"Failed to retrieve {component_label} for data view '{data_view_id}': {payload_error_text(raw_payload)}"
+        )
     if assessment.kind is _PayloadKind.ERROR:
         raise DiscoveryNotFoundError(f"Failed to retrieve {component_label} for data view '{data_view_id}'")
     if assessment.kind is _PayloadKind.INVALID:
@@ -592,7 +677,9 @@ def _normalize_component_records_or_raise(
     return assessment.rows
 
 
-def _count_component_items_for_fetch_spec(cja: Any, data_view_id: str, fetch_spec: _ComponentFetchSpec) -> int | str:
+def _count_component_items_for_fetch_spec(
+    cja: cjapy.CJA, data_view_id: str, fetch_spec: _ComponentFetchSpec
+) -> int | str:
     """Return a component count for one fetch spec, falling back to 'N/A' on runtime failures."""
     return _count_component_items_for_fetch_spec_best_effort(
         cja,
@@ -604,23 +691,20 @@ def _count_component_items_for_fetch_spec(cja: Any, data_view_id: str, fetch_spe
 
 
 def _count_component_items_for_fetch_spec_best_effort(
-    cja: Any,
+    cja: cjapy.CJA,
     data_view_id: str,
     fetch_spec: _ComponentFetchSpec,
     *,
     fallback_value: int | str,
     use_retry: bool,
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> int | str:
     """Fetch one component payload and degrade failures to a caller-provided fallback value."""
     component_label = fetch_spec.method_name
     try:
         if use_retry:
             payload = make_api_call_with_retry(
-                _fetch_component_payload,
-                cja,
-                data_view_id,
-                fetch_spec,
+                partial(_fetch_component_payload, cja, data_view_id, fetch_spec),
                 logger=logger,
                 operation_name=f"{component_label}({data_view_id})",
             )
@@ -634,27 +718,29 @@ def _count_component_items_for_fetch_spec_best_effort(
             logger.debug("Could not fetch %s count for %s: non-countable payload", component_label, data_view_id)
     except RECOVERABLE_OPTIONAL_COMPONENT_COUNT_EXCEPTIONS as e:  # Intentional best-effort boundary
         if logger:
-            logger.debug("Could not fetch %s count for %s: %s", component_label, data_view_id, e, exc_info=True)
+            logger.debug(
+                "Could not fetch %s count for %s: %s", component_label, data_view_id, error_text(e), exc_info=True
+            )
     return fallback_value
 
 
 def _count_component_items_for_fetch_spec_with_retry(
-    cja: Any,
+    cja: cjapy.CJA,
     data_view_id: str,
     fetch_spec: _ComponentFetchSpec,
     *,
-    logger: logging.Logger,
-) -> int:
-    """Return component count via retry-aware fetches, degrading non-fatal issues to zero."""
-    count = _count_component_items_for_fetch_spec_best_effort(
+    logger: AnyLogger,
+    fallback_value: int | str = 0,
+) -> int | str:
+    """Return component count via retry-aware fetches, degrading non-fatal issues to ``fallback_value``."""
+    return _count_component_items_for_fetch_spec_best_effort(
         cja,
         data_view_id,
         fetch_spec,
-        fallback_value=0,
+        fallback_value=fallback_value,
         use_retry=True,
         logger=logger,
     )
-    return count if isinstance(count, int) else 0
 
 
 def _build_component_list_fetcher(
@@ -671,16 +757,16 @@ def _build_component_list_fetcher(
     component_json_key: str,
     empty_csv_header: str,
     fetch_spec: _ComponentFetchSpec,
-    display_row_builder: Callable[[dict[str, Any]], dict[str, Any]],
+    display_row_builder: Callable[[ComponentPayload], _RowT],
     searchable_fields: list[str],
     csv_columns: list[str],
     table_columns: list[str],
     table_labels: list[str],
-    table_row_transform: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
-) -> Callable:
+    table_row_transform: Callable[[Sequence[Mapping[str, object]]], list[dict[str, object]]] | None = None,
+) -> Callable[..., Any]:
     """Return a shared fetch-and-format callback for list-* inspection commands."""
 
-    def _inner(cja: Any, is_machine_readable: bool) -> str | None:
+    def _inner(cja: cjapy.CJA, is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv, _format_as_table
 
@@ -728,7 +814,9 @@ def _build_component_list_fetcher(
                 }
             )
 
-        tabular_data = table_row_transform(display_data) if table_row_transform else display_data
+        tabular_data: Sequence[Mapping[str, object]] = (
+            table_row_transform(display_data) if table_row_transform else display_data
+        )
         if output_format == "csv":
             return _format_as_csv(csv_columns, tabular_data)
         return _format_as_table(
@@ -741,15 +829,7 @@ def _build_component_list_fetcher(
     return _inner
 
 
-def _normalize_component_text_fields(item: dict[str, Any], *, defaults: dict[str, str]) -> dict[str, str]:
-    """Normalize a component row's text fields with per-field defaults."""
-    return {
-        field_name: _normalize_optional_text(item.get(field_name), default=default_value)
-        for field_name, default_value in defaults.items()
-    }
-
-
-def _normalize_optional_component_int(value: Any, *, default: int = 0) -> int:
+def _normalize_optional_component_int(value: object, *, default: int = 0) -> int:
     """Normalize optional integer-ish component values for strict JSON output."""
     if _is_missing_discovery_value(value, treat_blank_string=True, treat_null_like_strings=True):
         return default
@@ -772,7 +852,7 @@ def _normalize_optional_component_int(value: Any, *, default: int = 0) -> int:
     return default
 
 
-def _approved_display(value: Any) -> str:
+def _approved_display(value: object) -> str:
     """Convert an approved flag to a display string."""
     if value is None:
         return "N/A"
@@ -781,14 +861,14 @@ def _approved_display(value: Any) -> str:
     return str(value)
 
 
-def _tags_display(tags: Any) -> str:
+def _tags_display(tags: object) -> str:
     """Render already-normalized tag lists for table/csv output."""
     if not isinstance(tags, list):
         return ""
     return ", ".join(tag for tag in tags if isinstance(tag, str))
 
 
-def _format_governance_rows_for_tabular(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _format_governance_rows_for_tabular(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     """Convert governance fields into table/csv-friendly strings."""
     return [
         {
@@ -800,79 +880,75 @@ def _format_governance_rows_for_tabular(rows: list[dict[str, Any]]) -> list[dict
     ]
 
 
-def _build_metric_display_row(item: dict[str, Any]) -> dict[str, Any]:
-    """Normalize one metrics-list row for output."""
+def _normalize_component_text_fields(item: ComponentPayload, *, defaults: dict[str, str]) -> dict[str, str]:
+    """Normalize a component row's text fields with per-field defaults."""
     return {
-        **_normalize_component_text_fields(
-            item,
-            defaults={
-                "id": "N/A",
-                "name": "N/A",
-                "type": "N/A",
-                "description": "",
-            },
-        ),
+        field_name: _normalize_optional_text(item.get(field_name), default=default_value)
+        for field_name, default_value in defaults.items()
+    }
+
+
+def _build_metric_display_row(item: ComponentPayload) -> _MetricRow:
+    """Normalize one metrics-list row for output."""
+    text = _normalize_component_text_fields(
+        item, defaults={"id": "N/A", "name": "N/A", "type": "N/A", "description": ""}
+    )
+    return {
+        "id": text["id"],
+        "name": text["name"],
+        "type": text["type"],
+        "description": text["description"],
         "owner": _extract_owner_name_from_record(item),
         "precision": _normalize_optional_component_int(item.get("precision"), default=0),
     }
 
 
-def _build_dimension_display_row(item: dict[str, Any]) -> dict[str, Any]:
+def _build_dimension_display_row(item: ComponentPayload) -> _DimensionRow:
     """Normalize one dimensions-list row for output."""
+    text = _normalize_component_text_fields(
+        item, defaults={"id": "N/A", "name": "N/A", "type": "N/A", "description": ""}
+    )
     return {
-        **_normalize_component_text_fields(
-            item,
-            defaults={
-                "id": "N/A",
-                "name": "N/A",
-                "type": "N/A",
-                "description": "",
-            },
-        ),
+        "id": text["id"],
+        "name": text["name"],
+        "type": text["type"],
+        "description": text["description"],
         "owner": _extract_owner_name_from_record(item),
     }
 
 
-def _build_segment_display_row(item: dict[str, Any]) -> dict[str, Any]:
+def _build_segment_display_row(item: ComponentPayload) -> _SegmentRow:
     """Normalize one segments-list row for output."""
-    tags = _extract_tags_normalized(item.get("tags"))
     approved_raw = item.get("approved")
+    text = _normalize_component_text_fields(item, defaults={"id": "N/A", "name": "N/A", "description": ""})
     return {
-        **_normalize_component_text_fields(
-            item,
-            defaults={
-                "id": "N/A",
-                "name": "N/A",
-                "description": "",
-            },
-        ),
+        "id": text["id"],
+        "name": text["name"],
+        "description": text["description"],
         "owner": _extract_owner_name_from_record(item),
         "approved": approved_raw if isinstance(approved_raw, bool) else None,
-        "tags": tags,
+        "tags": _extract_tags_normalized(item.get("tags")),
         "created": _extract_timestamp_from_record(item, "created"),
         "modified": _extract_timestamp_from_record(item, "modified"),
     }
 
 
-def _build_calculated_metric_display_row(item: dict[str, Any]) -> dict[str, Any]:
+def _build_calculated_metric_display_row(item: ComponentPayload) -> _CalculatedMetricRow:
     """Normalize one calculated-metrics row for output."""
-    tags = _extract_tags_normalized(item.get("tags"))
     approved_raw = item.get("approved")
+    text = _normalize_component_text_fields(
+        item, defaults={"id": "N/A", "name": "N/A", "description": "", "type": "", "polarity": ""}
+    )
     return {
-        **_normalize_component_text_fields(
-            item,
-            defaults={
-                "id": "N/A",
-                "name": "N/A",
-                "description": "",
-                "type": "",
-                "polarity": "",
-            },
-        ),
+        "id": text["id"],
+        "name": text["name"],
+        "description": text["description"],
+        "type": text["type"],
+        "polarity": text["polarity"],
         "owner": _extract_owner_name_from_record(item),
         "precision": _normalize_optional_component_int(item.get("precision"), default=0),
         "approved": approved_raw if isinstance(approved_raw, bool) else None,
-        "tags": tags,
+        "tags": _extract_tags_normalized(item.get("tags")),
         "created": _extract_timestamp_from_record(item, "created"),
         "modified": _extract_timestamp_from_record(item, "modified"),
     }
@@ -891,7 +967,7 @@ _DATASET_DISCOVERY_CONNECTION_EXPANSION = (
 _DATASET_DISCOVERY_SCHEMA_EXPANSION = "dataSets,schemaInfo"
 
 
-def _normalize_dataset_metadata_text(value: Any) -> str | object | None:
+def _normalize_dataset_metadata_text(value: object) -> str | object | None:
     """Normalize an optional API text field without collapsing null or empty."""
     if value is None:
         return None
@@ -900,7 +976,7 @@ def _normalize_dataset_metadata_text(value: Any) -> str | object | None:
     return _DATASET_METADATA_MISSING
 
 
-def _normalize_dataset_metadata_bool(value: Any) -> bool | object | None:
+def _normalize_dataset_metadata_bool(value: object) -> bool | object | None:
     """Normalize an optional API boolean without coercing truthy values."""
     if value is None:
         return None
@@ -909,7 +985,7 @@ def _normalize_dataset_metadata_bool(value: Any) -> bool | object | None:
     return _DATASET_METADATA_MISSING
 
 
-def _normalize_dataset_metadata_int(value: Any) -> int | object | None:
+def _normalize_dataset_metadata_int(value: object) -> int | object | None:
     """Normalize an optional API integer without accepting booleans or floats."""
     if value is None:
         return None
@@ -918,7 +994,7 @@ def _normalize_dataset_metadata_int(value: Any) -> int | object | None:
     return _DATASET_METADATA_MISSING
 
 
-def _normalize_lookup_parent_fields(value: Any) -> str | list[str | None] | object | None:
+def _normalize_lookup_parent_fields(value: object) -> str | list[str | None] | object | None:
     """Accept the documented string form and observed list-shaped parent fields."""
     if value is None:
         return None
@@ -935,7 +1011,7 @@ def _normalized_dataset_metadata_field(
     record: dict[str, Any],
     source_key: str,
     normalizer: Callable[[Any], Any],
-) -> Any:
+) -> object:
     """Return a normalized allowlisted field or the internal missing sentinel."""
     if source_key not in record:
         return _DATASET_METADATA_MISSING
@@ -943,7 +1019,7 @@ def _normalized_dataset_metadata_field(
 
 
 def _normalize_allowlisted_object(
-    value: Any,
+    value: object,
     fields: tuple[tuple[str, str, Callable[[Any], Any]], ...],
 ) -> dict[str, Any] | object | None:
     """Normalize a nested Adobe object through an explicit field allowlist."""
@@ -989,17 +1065,17 @@ _DATA_SOURCE_FIELDS = (
 )
 
 
-def _normalize_schema_info(value: Any) -> dict[str, Any] | object | None:
+def _normalize_schema_info(value: object) -> dict[str, Any] | object | None:
     """Normalize the allowlisted schemaInfo object."""
     return _normalize_allowlisted_object(value, _SCHEMA_FIELDS)
 
 
-def _normalize_backfill_summary(value: Any) -> dict[str, Any] | object | None:
+def _normalize_backfill_summary(value: object) -> dict[str, Any] | object | None:
     """Normalize the allowlisted backfillSummary object."""
     return _normalize_allowlisted_object(value, _BACKFILL_SUMMARY_FIELDS)
 
 
-def _normalize_data_source_type(value: Any) -> dict[str, Any] | object | None:
+def _normalize_data_source_type(value: object) -> dict[str, Any] | object | None:
     """Normalize the allowlisted dataSourceType object."""
     return _normalize_allowlisted_object(value, _DATA_SOURCE_FIELDS)
 
@@ -1078,7 +1154,7 @@ def _extract_dataset_connection_metadata(dataset: dict[str, Any]) -> dict[str, A
     return metadata
 
 
-def _extract_dataset_info(dataset: Any, *, include_connection_metadata: bool = False) -> dict:
+def _extract_dataset_info(dataset: object, *, include_connection_metadata: bool = False) -> _DatasetRow:
     """
     Resilient parser for dataset objects from connection API responses.
 
@@ -1126,7 +1202,7 @@ def _extract_dataset_info(dataset: Any, *, include_connection_metadata: bool = F
         treat_null_like_strings=True,
     )
 
-    result: dict[str, Any] = {"id": ds_id, "name": ds_name}
+    result: _DatasetRow = {"id": ds_id, "name": ds_name}
     if include_connection_metadata:
         connection_metadata = _extract_dataset_connection_metadata(dataset)
         if connection_metadata:
@@ -1134,7 +1210,7 @@ def _extract_dataset_info(dataset: Any, *, include_connection_metadata: bool = F
     return result
 
 
-def _dataset_needs_schema_hydration(dataset: Any) -> bool:
+def _dataset_needs_schema_hydration(dataset: object) -> bool:
     """Return whether a dataset can gain valid schemaInfo from a detail response."""
     if not isinstance(dataset, dict) or _extract_dataset_info(dataset)["id"] == "N/A":
         return False
@@ -1145,7 +1221,7 @@ def _dataset_needs_schema_hydration(dataset: Any) -> bool:
 
 def _merge_dataset_schema_info(
     raw_datasets: list[Any],
-    connection_detail: Any,
+    connection_detail: object,
     *,
     expected_connection_id: str,
 ) -> list[Any]:
@@ -1190,7 +1266,7 @@ def _merge_dataset_schema_info(
     return merged_datasets if changed else raw_datasets
 
 
-def _extract_connections_list(raw_connections: Any) -> list:
+def _extract_connections_list(raw_connections: object) -> list[Any]:
     """Extract the connection list from a raw getConnections API response."""
     if isinstance(raw_connections, dict):
         connections = raw_connections.get("content", raw_connections.get("result", []))
@@ -1217,13 +1293,13 @@ def _fetch_dataviews(
     limit: int | None = None,
     sort_expression: str | None = None,
     quiet: bool = False,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_dataviews.
 
     ``quiet`` drops the usage hints after the table.
     """
 
-    def _inner(cja: Any, is_machine_readable: bool) -> str | None:
+    def _inner(cja: cjapy.CJA, is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv, _format_as_table
 
@@ -1240,11 +1316,11 @@ def _fetch_dataviews(
         if not normalized_dvs:
             if is_machine_readable:
                 if output_format == "json":
-                    return json.dumps({"dataViews": [], "count": 0}, indent=2)
+                    return dumps_json({"dataViews": [], "count": 0}, indent=2)
                 return "id,name,owner\n"
             return "\nNo data views found or no access to any data views.\n"
 
-        display_data = []
+        display_data: list[_DataViewRow] = []
         for dv in normalized_dvs:
             if isinstance(dv, dict):
                 dv_id = _normalize_optional_text(dv.get("id"), default="N/A")
@@ -1298,10 +1374,10 @@ def _fetch_dataviews(
 def _fetch_describe_dataview(
     data_view_id: str,
     output_format: str,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for describe_dataview."""
 
-    def _inner(cja: Any, _is_machine_readable: bool) -> str | None:
+    def _inner(cja: cjapy.CJA, _is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv
 
@@ -1442,7 +1518,7 @@ def _fetch_metrics_list(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_metrics."""
     return _build_component_list_fetcher(
         data_view_id=data_view_id,
@@ -1473,7 +1549,7 @@ def _fetch_dimensions_list(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_dimensions."""
     return _build_component_list_fetcher(
         data_view_id=data_view_id,
@@ -1504,7 +1580,7 @@ def _fetch_segments_list(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_segments."""
     return _build_component_list_fetcher(
         data_view_id=data_view_id,
@@ -1536,7 +1612,7 @@ def _fetch_calculated_metrics_list(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_calculated_metrics."""
     return _build_component_list_fetcher(
         data_view_id=data_view_id,
@@ -1578,25 +1654,26 @@ def _fetch_connections(
     exclude_pattern: str | None = None,
     limit: int | None = None,
     sort_expression: str | None = None,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_connections."""
 
-    def _inner(cja: Any, is_machine_readable: bool) -> str | None:
+    def _inner(cja: cjapy.CJA, is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv
 
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         raw_connections = cja.getConnections(output="raw", expansion="name,ownerFullName,dataSets")
         connections = _extract_connections_list(raw_connections)
 
         if not connections:
             # Check whether data views reference connections we can't see
             # (the GET /connections API requires product-admin privileges).
-            available_dvs = list_data_views(cja)
+            listing = list_data_views(cja)
             available_dvs = (
                 []
-                if available_dvs is None
+                if listing is None
                 else _normalize_dataview_listing_payload_or_raise(
-                    available_dvs,
+                    listing,
                     operation="getDataViews (list_connections fallback)",
                 )
             )
@@ -1605,7 +1682,7 @@ def _fetch_connections(
             for dv in available_dvs or []:
                 if not isinstance(dv, dict):
                     continue
-                pid = dv.get("parentDataGroupId")
+                pid = api_text(dv.get("parentDataGroupId"))
                 if not _is_missing_discovery_value(pid, treat_blank_string=True, treat_null_like_strings=True):
                     conn_ids_from_dvs[pid] = conn_ids_from_dvs.get(pid, 0) + 1
 
@@ -1616,7 +1693,7 @@ def _fetch_connections(
                     "Connection details are unavailable. Showing connection IDs derived\n"
                     "from data views instead."
                 )
-                derived = [
+                derived: list[dict[str, Any]] = [
                     {"id": cid, "name": None, "owner": None, "datasets": [], "dataview_count": cnt}
                     for cid, cnt in sorted(conn_ids_from_dvs.items())
                 ]
@@ -1672,7 +1749,7 @@ def _fetch_connections(
                 return "connection_id,connection_name,owner,dataset_id,dataset_name\n"
             return "\nNo connections found or no access to any connections.\n"
 
-        display_data = []
+        display_data: list[_ConnectionRow] = []
         for conn in connections:
             if not isinstance(conn, dict):
                 continue
@@ -1710,7 +1787,7 @@ def _fetch_connections(
             return _format_discovery_json({"connections": display_data, "count": len(display_data)})
         if output_format == "csv":
             # Flatten nested datasets: one CSV row per dataset
-            flat_rows: list[dict] = []
+            flat_rows: list[dict[str, str]] = []
             for conn in display_data:
                 if conn["datasets"]:
                     flat_rows.extend(
@@ -1737,7 +1814,7 @@ def _fetch_connections(
                 ["connection_id", "connection_name", "owner", "dataset_id", "dataset_name"],
                 flat_rows,
             )
-        lines: list[str] = []
+        lines = []
         lines.append("")
         lines.append(f"Found {len(display_data)} accessible connection(s):")
         lines.append("")
@@ -1763,10 +1840,10 @@ def _fetch_datasets(
     limit: int | None = None,
     sort_expression: str | None = None,
     quiet: bool = False,
-) -> Callable:
+) -> Callable[..., Any]:
     """Return a fetch_and_format callback for list_datasets. ``quiet`` drops the progress lines."""
 
-    def _inner(cja: Any, is_machine_readable: bool) -> str | None:
+    def _inner(cja: cjapy.CJA, is_machine_readable: bool) -> str | None:
         # Local imports to avoid circular dependency: generator -> discovery -> generator
         from cja_auto_sdr.generator import _format_as_csv
 
@@ -1779,8 +1856,9 @@ def _fetch_datasets(
             if include_connection_metadata
             else _DATASET_DISCOVERY_BASE_EXPANSION
         )
+        # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
         raw_connections = cja.getConnections(output="raw", expansion=connection_expansion)
-        conn_map: dict = {}  # connection_id -> {name, datasets}
+        conn_map: dict[str, dict[str, Any]] = {}  # connection_id -> {name, datasets}
         raw_datasets_by_connection: dict[str, list[Any]] = {}
         for conn in _extract_connections_list(raw_connections):
             if not isinstance(conn, dict):
@@ -1794,7 +1872,7 @@ def _fetch_datasets(
                 _extract_dataset_info(ds, include_connection_metadata=include_connection_metadata)
                 for ds in raw_datasets
             ]
-            conn_info = {
+            conn_info: dict[str, Any] = {
                 "name": conn_name,
                 "datasets": [{"id": ds["id"], "name": ds["name"]} for ds in datasets],
             }
@@ -1804,12 +1882,12 @@ def _fetch_datasets(
             conn_map[conn_id] = conn_info
 
         # Step 2: Fetch all data views
-        available_dvs = list_data_views(cja)
+        listing = list_data_views(cja)
         available_dvs = (
             []
-            if available_dvs is None
+            if listing is None
             else _normalize_dataview_listing_payload_or_raise(
-                available_dvs,
+                listing,
                 operation="getDataViews (list_datasets)",
             )
         )
@@ -1827,7 +1905,7 @@ def _fetch_datasets(
             for dv in available_dvs or []:
                 if not isinstance(dv, dict):
                     continue
-                pid = dv.get("parentDataGroupId")
+                pid = api_text(dv.get("parentDataGroupId"))
                 if not _is_missing_discovery_value(pid, treat_blank_string=True, treat_null_like_strings=True):
                     _no_conn_details = True
                     break
@@ -1835,7 +1913,7 @@ def _fetch_datasets(
         # Step 3: Build output records using parentDataGroupId
         if show_progress:
             print(f"Processing {len(available_dvs)} data view(s)...")
-        display_data = []
+        display_data: list[_DataViewDatasetsRow] = []
         for i, dv in enumerate(available_dvs):
             if not isinstance(dv, dict):
                 continue
@@ -1845,22 +1923,22 @@ def _fetch_datasets(
             if show_progress and sys.stdout.isatty():
                 print(f"  [{i + 1}/{len(available_dvs)}] {dv_name}...", end="\r")
 
-            parent_conn_id = dv.get("parentDataGroupId")
-            # DataFrame-backed records can carry missing values as NaN/NA.
-            # Normalize to None so machine-readable output emits "N/A", not NaN.
+            # DataFrame-backed records can carry missing values as NaN/NA. They become ""
+            # here, so machine-readable output emits "N/A", not NaN.
+            parent_conn_id = api_text(dv.get("parentDataGroupId"))
             if _is_missing_discovery_value(parent_conn_id, treat_blank_string=True, treat_null_like_strings=True):
-                parent_conn_id = None
+                parent_conn_id = ""
 
-            conn_info = conn_map.get(parent_conn_id) if parent_conn_id else None
-            conn_name = conn_info.get("name", "N/A") if conn_info else None
-            datasets = conn_info.get("datasets", []) if conn_info else []
+            parent_info = conn_map.get(parent_conn_id) if parent_conn_id else None
+            parent_name = (parent_info.get("name") or "N/A") if parent_info else None
+            parent_datasets = parent_info.get("datasets", []) if parent_info else []
 
             display_data.append(
                 {
                     "id": dv_id,
                     "name": dv_name,
-                    "connection": {"id": parent_conn_id or "N/A", "name": conn_name},
-                    "datasets": datasets,
+                    "connection": {"id": parent_conn_id or "N/A", "name": parent_name},
+                    "datasets": parent_datasets,
                 },
             )
 
@@ -1885,21 +1963,21 @@ def _fetch_datasets(
                 if not isinstance(connection, dict):
                     continue
                 connection_id = connection.get("id")
-                raw_datasets = raw_datasets_by_connection.get(connection_id, [])
                 if (
                     isinstance(connection_id, str)
                     and connection_id in conn_map
-                    and any(_dataset_needs_schema_hydration(dataset) for dataset in raw_datasets)
+                    and any(map(_dataset_needs_schema_hydration, raw_datasets_by_connection.get(connection_id, [])))
                 ):
                     connection_ids_to_hydrate.append(connection_id)
 
             for connection_id in dict.fromkeys(connection_ids_to_hydrate):
                 try:
+                    # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and discovery reads the error answer itself
                     connection_detail = cja.getConnection(
                         connectionId=connection_id.removeprefix("dg_"),
                         expansion=_DATASET_DISCOVERY_SCHEMA_EXPANSION,
                     )
-                except RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS:  # Intentional best-effort boundary
+                except RECOVERABLE_OPTIONAL_ENRICHMENT_EXCEPTIONS:  # noqa: S112 - optional details; the rows stay as listed
                     continue
                 raw_datasets = raw_datasets_by_connection[connection_id]
                 merged_datasets = _merge_dataset_schema_info(
@@ -1935,7 +2013,7 @@ def _fetch_datasets(
                 for entry in display_data
             ]
 
-        result_payload: dict = {"dataViews": result_data, "count": len(result_data)}
+        result_payload: dict[str, Any] = {"dataViews": result_data, "count": len(result_data)}
         if _no_conn_details:
             result_payload["warning"] = _CONN_PERM_WARNING.replace("\n", " ")
 
@@ -1943,7 +2021,7 @@ def _fetch_datasets(
             return _format_discovery_json(result_payload)
         if output_format == "csv":
             # Flatten nested datasets: one CSV row per dataset per data view
-            flat_rows: list[dict] = []
+            flat_rows: list[dict[str, str]] = []
             for entry in display_data:
                 conn_id = entry["connection"]["id"]
                 conn_name_val = entry["connection"]["name"] or ""

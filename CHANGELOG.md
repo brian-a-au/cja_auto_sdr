@@ -9,6 +9,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Every option that a command does not use now gives a warning on stderr.** Version 3.18.0 did this for a few options, such as `--git-commit` with `--diff`. Now each command knows which options it uses, and a warning names the others, for example `Warning: --workers has no effect with --list-snapshots.` An option that needs another one, such as `--cache-size` without `--enable-cache`, and an option with an empty value also give a warning. The exit code does not change. In the JSON modes the warning is one JSON line on stderr. See [Options That a Command Does Not Use](docs/CLI_REFERENCE.md#options-that-a-command-does-not-use).
+- **`--push-to-notion`, `--notion-repair-database`, `--notion-prune-orphans` and `--watch` can no longer be combined with another command.** Some pairs, such as `--push-to-notion` with `--compare-with-prev`, ran only the other command and exited 0, so the publish was lost without a message. These pairs now exit 1.
+- **Whole numbers above 2147483647 are now a usage error (exit 2).** `--cache-max-age` with a larger number ended in a traceback in the log.
+
+### Fixed
+
+- **A format that a command does not support** was ignored without a message by `--stats`, `--inventory-summary`, `--list-snapshots`, `--prune-snapshots` and the three org report snapshot commands, for example with `--format html`. They now print a warning that names the supported formats.
+- **`--org-report --output FILE` without a file format** wrote no file and gave no message. It now prints a warning that names the formats that write a file.
+- **`--show-config --output x.json` and `--profile-list --output x.json`** changed the output to JSON because of the file name, although `--output` has no effect there. The format now stays as it is, and the warning is still printed.
+- **`--org-report-keep-since` with a negative period**, such as `-1d`, deleted every org report snapshot that the retention rules can delete. It is now an error (exit 1).
+- **`--org-verbose` never changed the org report.** The help now says so, and the option gives a warning.
+- **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
+- **`--stats` with the same data view twice** counted it twice in the totals and fetched it twice. It now counts each data view once and prints a warning.
+- **Messages about the formats of `--output -` name the formats that work.** The list and snapshot commands named `console` and `table`, the diff commands did not name `console`, and `--inventory-summary` named `console`, which it rejects.
+- **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
+- **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
+- **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
+- **Ctrl+C, SIGTERM and a closed pipe no longer end in a Python traceback:** Ctrl+C now prints `Interrupted.` and exits 130, as the documentation says. SIGTERM exits 143, and the worker processes of a batch run stop too. Before, they stayed alive. A command whose reader closes the pipe early, for example `cja_auto_sdr --exit-codes | head -1`, stops without a message.
+- **A batch that stops at a failure now names the data views that it did not process.** Before, the data views that still waited were missing from the output, and nothing said so. The batch summary lists them, and with JSON errors each one gets a line on stderr with `"error_type": "not_processed"`.
+- **Ctrl+C right after the start of a batch now cancels the data views that wait.** When it arrived while the batch still filled its queue, all data views ran to the end.
+- **Ctrl+C could hang on Python 3.11 and 3.12** when it arrived in the moment in which the tool wrote a log line. The threads that still ran then waited for ever, for example in an org report.
+- **On Linux, two org reports could hold the same lock:** a run that stopped for a moment while it checked an old lock could remove the new lock of another run. Linux gives the number of a removed file to the next new file, and the tool took the two files for one.
+- **More failures now follow the documented JSON error line:** with `--format json`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. `--stats` now also writes the reason of each failed row to stderr.
+- **A service failure is no longer reported as `not_found`:** when Adobe answered a data view lookup with HTTP 401, 429 or 500, or with a page that is not JSON, the discovery commands said that the data view does not exist. The error type is now `connectivity_error`. Diff, snapshot and inventory summary runs accepted such a page as a data view with the name `Unknown`. They now fail.
+- **An org report whose data view list cannot be read now says so:** before, it said that no data views matched the criteria.
+- **A dry run no longer shows a component count of 0 when the components could not be read:** it now shows `N/A` and a warning, and it no longer says that all validations passed. The summary of an `--inventory-only` run shows `N/A` in the same case.
+- **A full disk no longer destroys the old output file:** the tool now makes sure that the new content fits before it overwrites a file. The error message names the file.
+- **`--prune-snapshots` with an `--output` file in a folder that cannot be written no longer deletes snapshots:** it now checks the folder first and exits 1.
+- **`--prune-snapshots` no longer stops with a traceback** when the folder holds a snapshot file whose data view ID is not a text. It skips that file.
+- **`--profile-import` for a profile that already exists now writes its message to stderr.**
+- **Progress bars no longer appear in logs:** they are shown only when the stream is a terminal.
+- **Names in Markdown reports are escaped everywhere:** a name with a `<`, a link or a backtick could change the page, for example in the headings of a diff report, in the pull request comment and in the GitHub step summary. Such a name is now shown as it is.
+- **Data quality issues name each item:** items without a name were listed as `nan`. They are now listed with their ID.
+- **A large Notion page is sent in smaller requests,** because Notion refuses a request that is too large.
+- **Text that an Excel cell cannot hold is cut with a mark:** a cell holds 32,767 characters. A longer text, for example a long description, was cut without a sign. It now ends with `…` in every Excel report.
+- **A data view without an owner no longer gets the owner `None` in a snapshot.**
+- **The inventories show functions that this version does not know:** a new Adobe function inside a calculated metric, a segment or a derived field was left out, and the references inside it were lost. The function name is now listed, and its references are kept. `--ignore-fields` for references covers them too. A segment summary now says how many conditions it does not show.
+- **An unusual tag name or polarity no longer stops an inventory:** when the API sends a number or a list there, the value is shown as text.
+- **`--org-report --use-cache` gives the same report as a run without the cache:** with `--no-component-types` the cached report still counted the types of the components.
+- **`--profile-add` no longer shows the client secret while you type it** when Python cannot hide the text, e.g. when no terminal is available. It now stops and tells you to use `--profile-import`. This check existed before, but it never took effect.
+- **A JSON file that is not UTF-8 text, or that holds a very long number, now gives a clear error in every place that reads one.** Profile files, lock files, the config file check and `--push-to-notion` still ended in a traceback for some of these files.
+- **An error or Ctrl+C now leaves the old file as it was** for the `--output` file of the discovery commands and `--stats`, the quality report, the sample config, the CSV files of the org report and of a diff, and the files that `--git-commit` writes. Before, the old file could be left empty or half written.
+- **A name that is null no longer breaks an output or shows as `None`.** This applies to the list of old components in the org report, the dry run, the check of a data view, and the messages about skipped components.
+- **The same input now gives the same output each time** in the message about unknown config fields, the valid types of `--show-only`, the interactive selection of data views and the drift scores.
+- **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
+- **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
+- **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
+- **An error message no longer shows only a key such as `'content'`.** When Adobe answers with an error, every message now says what the answer was, e.g. `Adobe answered with HTTP 403: ...`. When the answer is not known, it says that Adobe sent an answer without the expected data. Tokens and secrets in the answer stay hidden.
+- **`--push-to-notion` without a connection to Notion no longer ends in a traceback.** Every command that publishes to Notion now says that the Notion API did not answer, and tells you to check the network connection.
+- **A file that could not go to stdout is now named:** with `--output -` or `--agent-mode` and a format such as Excel, the run wrote a file, and no message said where. Batch, single SDR and diff runs now write one line for each file to stderr, as text or as `{"output_file": ...}`. A diff in the terminal also names its files. With `--quiet` nothing is printed, as before.
+- **An SDR run that fails late keeps its finished files in the run summary:** after an unexpected error or a Notion failure, `output_files` was empty, although the files were on the disk.
+- **A name that several data views have now gives a JSON error line in the diff and snapshot modes** when errors are JSON. It has `error_type: ambiguous_name` and the list of matching IDs. The error about `--output` with `--inventory-summary` and several data views is now JSON too.
+- **`--stats` no longer says that no valid data views were found when the credentials cannot be used.** It now shows the credential error.
+- **Data view arguments that a command ignores are now named in a warning,** e.g. the second ID in `--list-metrics ID ANOTHER_ID` or an ID after `--org-report`.
+- **A failed advisory summary is now a warning** and no longer only a log line at the level DEBUG. The same applies to a profile whose organization ID cannot be read in `--profile-list`.
+- **`--stats` now says why the metrics or dimensions of a data view could not be read,** e.g. the status and the message of the answer from Adobe. Before, it only said that it failed.
+- **`Data view validation failed` now has the reason** in the last message of an SDR run and in the run summary, e.g. the text of the answer from Adobe.
+- **A part that could not be read is no longer counted as 0 in more places:** with `--allow-partial`, the Markdown report said `Total Dimensions: 0 items` for a request that failed. That line is now left out. When metrics or dimensions could not be read and no derived field was found, the derived field inventory now has the status `failed` and not `completed`.
+- **The Markdown report no longer counts a notice as an item:** an inventory with no derived fields said `Total Derived Fields: 1 items`.
+- **The similarity advisory no longer rounds the overlap threshold up:** for a threshold of 56.6% it said 57%.
+- **A long data view name in the Top Drift list of the trending report now ends with `...`** when it is cut.
+- **The calculated metrics inventory reads the creation date also from the key `createDate`,** as the segments inventory does.
+- **Values that pandas marks as missing (`NA` and `NaT`) are written as `null` in JSON,** and they are shown as empty dates and owners. Before, they stopped the JSON output or showed as text.
+- **A definition with an unexpected type no longer stops a whole inventory.** The item is skipped with a warning, as for other invalid definitions.
+- **`--watch` reports a failed sign-in like every other command:** the message now has the color of an error, and no secret from an exception text can appear in it.
+- **A JSON file with thousands of open brackets now gives the error for a damaged file.** Before, it could end in a traceback.
+- **A character that the output cannot show no longer stops a run:** on Windows, a pipe or a file that takes the output often has an encoding with no check mark and no arrow. A batch run then ended in a traceback and exit 1 after all files were written, `--profile-add` ended in a traceback, and each such log line printed one. The tool now writes the character as an escape, such as `\u2713`. A JSON document on stdout stays valid and keeps every name.
+- **`--org-report --quiet` on Windows no longer prints the line `lock_backend_fallback`.** Windows has no `fcntl`, so the other lock is the normal one there. The line is now a log record of the level DEBUG.
+
 ## [3.18.0] - 2026-12-24
 
 ### Changed

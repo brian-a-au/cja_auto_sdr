@@ -11,6 +11,8 @@ import re
 import sys
 from typing import TYPE_CHECKING, ClassVar
 
+from cja_auto_sdr.core.exceptions import error_text
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -62,7 +64,7 @@ class ConsoleColors:
     @classmethod
     def _detect_default_enabled(cls) -> bool:
         """Detect whether ANSI colors should be enabled by default."""
-        return sys.stdout.isatty() and (os.name != "nt" or os.environ.get("TERM"))
+        return sys.stdout.isatty() and (os.name != "nt" or bool(os.environ.get("TERM")))
 
     @classmethod
     def configure(cls, no_color: bool = False) -> bool:
@@ -228,7 +230,7 @@ def format_file_size(size_bytes: int) -> str:
     Returns:
         Human-readable string (e.g., "1.5 MB", "256 KB", "42 B")
     """
-    size = size_bytes
+    size: float = size_bytes
     for unit in ["B", "KB", "MB", "GB"]:
         if size < 1024:
             return f"{size:.1f} {unit}" if unit != "B" else f"{size} {unit}"
@@ -264,19 +266,19 @@ def open_file_in_default_app(file_path: str | Path) -> bool:
         if system == "Darwin":  # macOS
             subprocess.run(["open", file_path], check=True)
         elif system == "Windows":
-            os.startfile(file_path)  # type: ignore[attr-defined]
+            os.startfile(file_path)  # type: ignore[attr-defined, unused-ignore]  # exists on Windows only
         else:  # Linux and others
             subprocess.run(["xdg-open", file_path], check=True)
         return True
     except RECOVERABLE_OPEN_FILE_EXCEPTIONS as e:
-        logger.debug(f"Failed to open file with default app: {file_path} - {e}")
+        logger.debug(f"Failed to open file with default app: {file_path} - {error_text(e)}")
         # Fallback to webbrowser for HTML files
         if file_path.endswith(".html"):
             try:
                 webbrowser.open(f"file://{os.path.abspath(file_path)}")
                 return True
             except RECOVERABLE_OPEN_FILE_EXCEPTIONS as e2:
-                logger.debug(f"Fallback webbrowser.open also failed: {e2}")
+                logger.debug(f"Fallback webbrowser.open also failed: {error_text(e2)}")
         return False
 
 
@@ -296,5 +298,5 @@ def _format_error_msg(operation: str, item_type: str | None = None, error: Excep
     if item_type:
         msg += f" for {item_type}"
     if error:
-        msg += f": {error!s}"
+        msg += f": {error_text(error)}"
     return msg

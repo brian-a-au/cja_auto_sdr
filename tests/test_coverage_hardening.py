@@ -847,11 +847,11 @@ class TestAcceptsInlineOptionValue:
 class TestPromptForSelectionKeyboardInterrupt:
     """Lines 58-60: KeyboardInterrupt during input returns None."""
 
-    def test_keyboard_interrupt_returns_none(self) -> None:
+    def test_no_prompt_without_a_terminal(self) -> None:
         from cja_auto_sdr.cli.interactive import prompt_for_selection
 
         options = [("id1", "Option 1"), ("id2", "Option 2")]
-        with patch("builtins.input", side_effect=KeyboardInterrupt):
+        with patch("builtins.input", side_effect=AssertionError("asked without a terminal")):
             result = prompt_for_selection(options, "Pick one:")
         assert result is None
 

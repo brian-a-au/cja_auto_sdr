@@ -26,6 +26,7 @@ from tqdm import tqdm
 from cja_auto_sdr.api.client import _normalize_dataview_listing_payload_or_raise
 from cja_auto_sdr.api.dataview_listing import list_data_views
 from cja_auto_sdr.api.fetch import ComponentFetchFailure, fetch_component_payload
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.constants import (
     DEFAULT_ORG_REPORT_WORKERS,
     GOVERNANCE_MAX_OVERLAP_THRESHOLD,
@@ -37,6 +38,8 @@ from cja_auto_sdr.core.discovery_payloads import (
     assess_dataview_lookup_payload,
 )
 from cja_auto_sdr.core.exceptions import LockOwnershipLostError
+from cja_auto_sdr.core.logging import release_abandoned_log_locks
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.inventory.utils import extract_owner
 from cja_auto_sdr.org.models import (
     ComponentDistribution,
@@ -53,6 +56,10 @@ from cja_auto_sdr.org.snapshot_utils import sorted_snapshot_strings
 if TYPE_CHECKING:
     import cjapy
 
+    from cja_auto_sdr.core.api_types import DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
+
+from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.org.cache import OrgReportCache, OrgReportLock
 
 # The only component fields the org report reads besides the default ``id`` and
@@ -104,12 +111,17 @@ class _PairwiseJaccard(Mapping[tuple[int, int], float]):
             yield (i, j), shared / union if union > 0 else 0.0, shared, union
 
 
-def _with_listing_name(summary: DataViewSummary, listing_row: dict[str, Any]) -> DataViewSummary:
+def _with_listing_name(summary: DataViewSummary, listing_row: DataViewPayload) -> DataViewSummary:
     """Return ``summary`` with the current listing name; cached component data stays as is."""
     name = listing_row.get("name")
     if isinstance(name, str) and name and name != summary.data_view_name:
         return replace(summary, data_view_name=name)
     return summary
+
+
+def _listing_modified(dv: DataViewPayload) -> str | None:
+    """Return the modification time of a listing row, or None when it has none."""
+    return api_text(dv.get("modified")) or api_text(dv.get("modifiedDate")) or None
 
 
 class OrgComponentAnalyzer:
@@ -136,7 +148,7 @@ class OrgComponentAnalyzer:
         self,
         cja: cjapy.CJA,
         config: OrgReportConfig,
-        logger: logging.Logger,
+        logger: AnyLogger,
         org_id: str = "unknown",
         cache: OrgReportCache | None = None,
     ):
@@ -147,6 +159,8 @@ class OrgComponentAnalyzer:
         self.cache = cache
         self._thread_local = threading.local()
         self._active_lock: OrgReportLock | None = None
+        self.listing_error: Exception | None = None
+        """Why the list of data views could not be read. None after a successful listing."""
         self._lock_runtime_state = OrgReportLockRuntimeState(
             stale_threshold_seconds=self.config.lock_stale_threshold_seconds
         )
@@ -201,7 +215,7 @@ class OrgComponentAnalyzer:
         self._lock_runtime_state.ownership_lost = True
 
     @staticmethod
-    def _normalize_lock_info_text(value: Any) -> str | None:
+    def _normalize_lock_info_text(value: object) -> str | None:
         if value is None:
             return None
         text = str(value).strip()
@@ -229,11 +243,11 @@ class OrgComponentAnalyzer:
         return None
 
     @classmethod
-    def _normalize_lock_info_pid(cls, value: Any) -> int | None:
+    def _normalize_lock_info_pid(cls, value: object) -> int | None:
         return cls._normalize_lock_info_int(value)
 
     @classmethod
-    def _normalize_lock_info_version(cls, value: Any) -> int | None:
+    def _normalize_lock_info_version(cls, value: object) -> int | None:
         return cls._normalize_lock_info_int(value)
 
     @classmethod
@@ -277,7 +291,7 @@ class OrgComponentAnalyzer:
         return host_identity or owner_identity
 
     @classmethod
-    def _extract_contention_lock_info(cls, lock_info: Any) -> tuple[int | None, str | None, str | None, str | None]:
+    def _extract_contention_lock_info(cls, lock_info: object) -> tuple[int | None, str | None, str | None, str | None]:
         """Normalize holder metadata with legacy-aware host/owner precedence."""
         if not isinstance(lock_info, Mapping):
             return None, None, None, None
@@ -332,6 +346,14 @@ class OrgComponentAnalyzer:
             # Try to acquire the lock before starting
             with lock:
                 if not lock.acquired:
+                    if isinstance(error := lock.acquire_error, OSError):
+                        # For example a full disk. No other run is there, so the user must not wait for one.
+                        self._record_lock_runtime_state(acquired=False, contention=False, backend=lock.backend_name)
+                        raise OSError(
+                            error.errno,
+                            f"Cannot write the lock file ({error.strerror or error})",
+                            str(lock.lock_file),
+                        ) from error
                     lock_info = lock.get_lock_info()
                     holder_pid, started_at, holder_owner, lock_backend = self._extract_contention_lock_info(lock_info)
                     self._record_lock_runtime_state(
@@ -379,8 +401,8 @@ class OrgComponentAnalyzer:
         for future in futures:
             try:
                 future.cancel()
-            except Exception as e:  # Intentional: best-effort cancellation should not fail analysis shutdown.
-                logging.getLogger(__name__).debug("Best-effort future cancel failed: %s", e)
+            except Exception as e:  # noqa: BLE001 - best-effort cancellation should not fail analysis shutdown.
+                logging.getLogger(__name__).debug("Best-effort future cancel failed: %s", error_text(e))
                 continue
 
     @staticmethod
@@ -393,7 +415,7 @@ class OrgComponentAnalyzer:
         ``DataViewSummary.normalized_error_reason`` and is the canonical
         accessor that all output writers should use.
         """
-        normalized = " ".join(str(error).split())
+        normalized = " ".join(error_text(error).split())
         return normalized or type(error).__name__
 
     def _run_analysis_impl(self) -> OrgReportResult:
@@ -409,7 +431,8 @@ class OrgComponentAnalyzer:
         self._assert_lock_healthy()
 
         if not data_views:
-            self.logger.warning("No data views found matching criteria")
+            if self.listing_error is None:
+                self.logger.warning("No data views found matching criteria")
             checks, violations = self._evaluate_governance_thresholds(
                 None,
                 ComponentDistribution(),
@@ -590,7 +613,7 @@ class OrgComponentAnalyzer:
             stale_components=stale_components,
         )
 
-    def _validate_regex_pattern(self, pattern: str, name: str) -> re.Pattern | None:
+    def _validate_regex_pattern(self, pattern: str, name: str) -> re.Pattern[str] | None:
         """Validate and compile a regex pattern with basic ReDoS protection.
 
         Args:
@@ -622,12 +645,12 @@ class OrgComponentAnalyzer:
             return None
 
     @staticmethod
-    def _data_view_name(dv: dict[str, Any], default: str = "") -> str:
+    def _data_view_name(dv: DataViewPayload, default: str = "") -> str:
         """Return the data view name, or ``default`` when it is missing, null, or NaN."""
         name = dv.get("name")
         return name if isinstance(name, str) else default
 
-    def _list_and_filter_data_views(self) -> tuple[list[dict[str, Any]], bool, int]:
+    def _list_and_filter_data_views(self) -> tuple[list[DataViewPayload], bool, int]:
         """List all data views and apply filter/exclude/sample patterns.
 
         Returns:
@@ -637,16 +660,17 @@ class OrgComponentAnalyzer:
             raise ValueError("--sample must be at least 1")
 
         try:
-            all_data_views = list_data_views(self.cja, self.logger)
-        except Exception as e:  # Intentional: API boundary, return empty result to preserve command resilience.
-            self.logger.error("Failed to list data views: %s", e)
+            listing = list_data_views(self.cja, self.logger)
+        except Exception as e:  # API boundary. The caller reads listing_error.
+            self.logger.debug("Failed to list data views: %s", error_text(e), exc_info=True)
+            self.listing_error = e
             return [], False, 0
 
-        if all_data_views is None:
+        if listing is None:
             return [], False, 0
 
         all_data_views = _normalize_dataview_listing_payload_or_raise(
-            all_data_views,
+            listing,
             operation="getDataViews (org-report)",
         )
         if not all_data_views:
@@ -692,7 +716,7 @@ class OrgComponentAnalyzer:
 
         return filtered, is_sampled, total_available
 
-    def _stratified_sample(self, data_views: list[dict[str, Any]], sample_size: int) -> list[dict[str, Any]]:
+    def _stratified_sample(self, data_views: list[DataViewPayload], sample_size: int) -> list[DataViewPayload]:
         """Stratified sampling by data view name prefix.
 
         Groups data views by common prefix and samples proportionally from each group.
@@ -707,7 +731,7 @@ class OrgComponentAnalyzer:
         random.seed(self.config.sample_seed)
 
         # Group by prefix (first word or chars before common separators)
-        groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        groups: dict[str, list[DataViewPayload]] = defaultdict(list)
         for dv in data_views:
             name = self._data_view_name(dv)
             # Extract prefix: first word or chars before - _ or space
@@ -740,7 +764,7 @@ class OrgComponentAnalyzer:
 
         return sampled
 
-    def _fetch_all_data_views(self, data_views: list[dict[str, Any]]) -> list[DataViewSummary]:
+    def _fetch_all_data_views(self, data_views: list[DataViewPayload]) -> list[DataViewSummary]:
         """Fetch components for all data views in parallel.
 
         Uses cache when enabled to avoid redundant API calls.
@@ -752,7 +776,7 @@ class OrgComponentAnalyzer:
             List of DataViewSummary objects
         """
         summaries = []
-        to_fetch = []
+        to_fetch: list[DataViewPayload] = []
         cache_hits = 0
         cache_stale = 0
 
@@ -777,7 +801,7 @@ class OrgComponentAnalyzer:
                     "include_component_types": self.config.include_component_types,
                 }
                 for dv in data_views:
-                    dv_id = dv.get("id", "")
+                    dv_id = api_text(dv.get("id"))
                     cached = self.cache.get(dv_id, self.config.cache_max_age_hours, required_flags=required_flags)
                     if cached:
                         summaries.append(_with_listing_name(cached, dv))
@@ -796,11 +820,11 @@ class OrgComponentAnalyzer:
         pending_cache: list[DataViewSummary] = []
         # Bind validation evidence to the listing that scheduled these fetches,
         # independently of optional metadata enrichment from getDataView().
-        validation_modified_by_id = {dv.get("id", ""): dv.get("modified") or dv.get("modifiedDate") for dv in to_fetch}
+        validation_modified_by_id = {api_text(dv.get("id")): _listing_modified(dv) for dv in to_fetch}
 
         # Use explicit executor lifecycle so lock-loss can fail closed immediately.
         executor = ThreadPoolExecutor(max_workers=min(DEFAULT_ORG_REPORT_WORKERS, len(to_fetch)))
-        futures: dict[Any, dict[str, Any]] = {}
+        futures: dict[Any, DataViewPayload] = {}
         lock_lost = False
         interrupted = False
         try:
@@ -813,7 +837,7 @@ class OrgComponentAnalyzer:
                 unit="dv",
                 bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
                 leave=True,
-                disable=self.config.quiet,  # Suppress progress bar in quiet mode
+                disable=self.config.quiet or None,  # None: no bar when the stream is not a terminal
             ) as pbar:
                 remaining = set(futures)
                 while remaining:
@@ -845,18 +869,20 @@ class OrgComponentAnalyzer:
                                 pending_cache.append(summary)
 
                             if summary.has_error:
-                                pbar.set_postfix_str(f"✗ {(self._data_view_name(dv) or str(dv.get('id', '?')))[:20]}")
+                                pbar.set_postfix_str(
+                                    f"✗ {cut_text(self._data_view_name(dv) or str(dv.get('id', '?')), 20)}"
+                                )
                             else:
                                 pbar.set_postfix_str(f"✓ {summary.metric_count}m/{summary.dimension_count}d")
                         except LockOwnershipLostError:
                             raise
                         except (
-                            Exception
-                        ) as e:  # Intentional: per-data-view failures are isolated into summary error rows.
+                            Exception  # noqa: BLE001 - per-data-view failures are isolated into summary error rows.
+                        ) as e:
                             error_msg = self._normalize_exception_message(e)
                             summaries.append(
                                 DataViewSummary(
-                                    data_view_id=dv.get("id", "unknown"),
+                                    data_view_id=api_text(dv.get("id"), "unknown"),
                                     data_view_name=self._data_view_name(dv, "Unknown"),
                                     error=error_msg,
                                 ),
@@ -866,6 +892,7 @@ class OrgComponentAnalyzer:
         except BaseException as exc:  # Intentional: any exit (incl. KeyboardInterrupt) must cancel queued fetches.
             interrupted = True
             lock_lost = isinstance(exc, LockOwnershipLostError)
+            release_abandoned_log_locks()
             self._cancel_futures_best_effort(futures)
             raise
         finally:
@@ -895,7 +922,7 @@ class OrgComponentAnalyzer:
     @staticmethod
     def _order_summaries_by_listing(
         summaries: list[DataViewSummary],
-        data_views: list[dict[str, Any]],
+        data_views: list[DataViewPayload],
     ) -> list[DataViewSummary]:
         """Order summaries by data view listing position (unlisted IDs last, by ID).
 
@@ -904,7 +931,7 @@ class OrgComponentAnalyzer:
         """
         position: dict[str, int] = {}
         for index, dv in enumerate(data_views):
-            position.setdefault(dv.get("id", ""), index)
+            position.setdefault(api_text(dv.get("id")), index)
         unlisted = len(position)
         return sorted(
             summaries,
@@ -914,7 +941,7 @@ class OrgComponentAnalyzer:
             ),
         )
 
-    def _get_thread_client(self):
+    def _get_thread_client(self) -> cjapy.CJA:
         if not self.config.cja_per_thread:
             return self.cja
 
@@ -938,7 +965,7 @@ class OrgComponentAnalyzer:
         validation), so callers fall back to the per-data-view lookup.
         """
 
-        def _present(value: Any) -> Any:
+        def _present(value: object) -> object:
             # DataFrame-sourced rows use NaN for missing values.
             if value is None or (isinstance(value, float) and math.isnan(value)):
                 return None
@@ -954,7 +981,7 @@ class OrgComponentAnalyzer:
         return owner, owner_id, created, modified, description
 
     def _fetch_component_summary(
-        self, cja: Any, component: str, dv_id: str
+        self, cja: cjapy.CJA, component: str, dv_id: str
     ) -> tuple[set[str], dict[str, str] | None, int, int]:
         """Fetch one component kind ("metrics" or "dimensions") for a data view.
 
@@ -999,7 +1026,7 @@ class OrgComponentAnalyzer:
                 standard_count = len(df) - derived_count
         return ids, names, standard_count, derived_count
 
-    def _fetch_data_view_components(self, dv: dict[str, Any]) -> DataViewSummary:
+    def _fetch_data_view_components(self, dv: DataViewPayload) -> DataViewSummary:
         """Fetch metrics and dimensions for a single data view.
 
         Args:
@@ -1008,7 +1035,7 @@ class OrgComponentAnalyzer:
         Returns:
             DataViewSummary with component IDs (and names if include_names=True)
         """
-        dv_id = dv.get("id", "")
+        dv_id = api_text(dv.get("id"))
         dv_name = self._data_view_name(dv, "Unknown")
         start_time = time.monotonic()
 
@@ -1041,9 +1068,10 @@ class OrgComponentAnalyzer:
             elif self.config.include_metadata:
                 metadata_lookup_failed = True
                 try:
+                    # cja-rule: allow CJA001 the details are optional, and the code below reads the error answer
                     raw_dv_details = cja.getDataView(dv_id)
-                except Exception as e:  # Intentional: metadata enrichment is optional and best-effort only.
-                    self.logger.warning("Metadata fetch raised for %s: %s", dv_id, e)
+                except Exception as e:  # noqa: BLE001 - metadata enrichment is optional and best-effort only.
+                    self.logger.warning("Metadata fetch raised for %s: %s", dv_id, error_text(e))
                     raw_dv_details = None
 
                 if raw_dv_details is not None:
@@ -1053,13 +1081,14 @@ class OrgComponentAnalyzer:
                         and metadata_assessment.kind is PayloadKind.ERROR
                         and metadata_assessment.reason in TOLERATED_LEGACY_LOOKUP_REASONS
                     )
-                    if metadata_assessment.is_valid or tolerated_legacy_metadata:
+                    dv_details = metadata_assessment.payload or raw_dv_details
+                    if isinstance(dv_details, dict) and (metadata_assessment.is_valid or tolerated_legacy_metadata):
                         metadata_lookup_failed = False
-                        dv_details = metadata_assessment.payload or raw_dv_details
                         owner, owner_id = extract_owner(dv_details.get("owner"))
                         created = dv_details.get("created") or dv_details.get("createdDate")
                         modified = dv_details.get("modified") or dv_details.get("modifiedDate")
-                        description = dv_details.get("description", "")
+                        raw_description = dv_details.get("description")
+                        description = None if raw_description is None else str(raw_description)
                         has_description = bool(description and description.strip())
                     else:
                         self.logger.warning(
@@ -1076,7 +1105,7 @@ class OrgComponentAnalyzer:
                 dimension_ids=dimension_ids,
                 metric_count=len(metric_ids),
                 dimension_count=len(dimension_ids),
-                status=dv.get("status", "active"),
+                status=api_text(dv.get("status"), "active"),
                 fetch_duration=time.monotonic() - start_time,
                 metric_names=metric_names,
                 dimension_names=dimension_names,
@@ -1093,7 +1122,7 @@ class OrgComponentAnalyzer:
                 metadata_lookup_failed=metadata_lookup_failed,
             )
 
-        except Exception as e:  # Intentional: preserve per-data-view resilience by returning an error summary.
+        except Exception as e:  # noqa: BLE001 - preserve per-data-view resilience by returning an error summary.
             error_msg = self._normalize_exception_message(e)
             return DataViewSummary(
                 data_view_id=dv_id,
@@ -1236,7 +1265,7 @@ class OrgComponentAnalyzer:
             core_threshold_count = max(1, math.ceil(round(total_dvs * self.config.core_threshold, 9)))
 
         # Common threshold: 25% of DVs, but at least 2 to avoid overlap with isolated
-        common_threshold_count = max(2, math.ceil(total_dvs * 0.25))
+        common_threshold_count = max(2, math.ceil(total_dvs / 4))
 
         distribution = ComponentDistribution()
 
@@ -1272,7 +1301,7 @@ class OrgComponentAnalyzer:
 
         return distribution
 
-    def _compute_pairwise_jaccard(self, summaries: list[DataViewSummary]) -> tuple:
+    def _compute_pairwise_jaccard(self, summaries: list[DataViewSummary]) -> tuple[Any, ...]:
         """Compute all pairwise Jaccard similarities between valid data views.
 
         Returns the valid summaries list and a compact mapping of (i, j) index pairs
@@ -1333,7 +1362,7 @@ class OrgComponentAnalyzer:
     def _compute_similarity_matrix(
         self,
         summaries: list[DataViewSummary],
-        precomputed: tuple | None = None,
+        precomputed: tuple[Any, ...] | None = None,
     ) -> list[SimilarityPair]:
         """Compute pairwise Jaccard similarity between data views.
 
@@ -1420,7 +1449,7 @@ class OrgComponentAnalyzer:
     def _compute_clusters(
         self,
         summaries: list[DataViewSummary],
-        precomputed: tuple | None = None,
+        precomputed: tuple[Any, ...] | None = None,
     ) -> list[DataViewCluster] | None:
         """Compute hierarchical clusters of related data views.
 
@@ -1468,8 +1497,8 @@ class OrgComponentAnalyzer:
         # Perform hierarchical clustering
         try:
             Z = linkage(condensed_dist, method=self.config.cluster_method)
-        except Exception as e:  # Intentional: clustering is optional and should never fail the full org report.
-            self.logger.warning("Clustering failed: %s", e)
+        except Exception as e:  # noqa: BLE001 - clustering is optional and should never fail the full org report.
+            self.logger.warning("Clustering failed: %s", error_text(e))
             return None
 
         # Cut the tree at a fixed distance threshold of 0.5 (50% dissimilarity)
@@ -1479,7 +1508,8 @@ class OrgComponentAnalyzer:
         # Build cluster objects
         cluster_members: dict[int, list[int]] = defaultdict(list)
         for idx, label in enumerate(labels):
-            cluster_members[label].append(idx)
+            # fcluster labels are numpy int32, which json cannot serialize.
+            cluster_members[int(label)].append(idx)
 
         clusters = []
         for cluster_id, member_indices in cluster_members.items():
@@ -1506,8 +1536,7 @@ class OrgComponentAnalyzer:
 
             clusters.append(
                 DataViewCluster(
-                    # fcluster labels are numpy int32, which json cannot serialize.
-                    cluster_id=int(cluster_id),
+                    cluster_id=cluster_id,
                     cluster_name=cluster_name,
                     data_view_ids=dv_ids,
                     data_view_names=dv_names,
@@ -1565,7 +1594,7 @@ class OrgComponentAnalyzer:
         Args:
             summaries: Data view summaries
             index: Component index
-            distribution: Component distribution
+            _distribution: Component distribution
             similarity_pairs: Similarity matrix results
 
         Returns:
@@ -1685,22 +1714,23 @@ class OrgComponentAnalyzer:
                     modified_date = datetime.fromisoformat(summary.modified)
                     if modified_date.tzinfo is None:
                         modified_date = modified_date.replace(tzinfo=UTC)
-                    if modified_date < six_months_ago:
-                        recommendations.append(
-                            {
-                                "type": "stale_data_view",
-                                "severity": "low",
-                                "data_view": summary.data_view_id,
-                                "data_view_name": summary.data_view_name,
-                                "modified": summary.modified,
-                                "reason": f"Data view not modified since {summary.modified[:10]}. "
-                                "Consider reviewing if still needed or if updates are required.",
-                            },
-                        )
                 except (ValueError, TypeError):
                     # The modified value is not an ISO date string, so its age is unknown
                     # and this data view gets no stale recommendation.
-                    pass
+                    modified_date = None
+                # Outside of the try block: a mistake in the comparison must not look like an unknown age.
+                if modified_date is not None and modified_date < six_months_ago:
+                    recommendations.append(
+                        {
+                            "type": "stale_data_view",
+                            "severity": "low",
+                            "data_view": summary.data_view_id,
+                            "data_view_name": summary.data_view_name,
+                            "modified": summary.modified,
+                            "reason": f"Data view not modified since {summary.modified[:10]}. "
+                            "Consider reviewing if still needed or if updates are required.",
+                        },
+                    )
 
             # Missing descriptions (unknown, not missing, where the metadata lookup failed)
             successful_summaries = [s for s in summaries if not s.has_error and not s.metadata_lookup_failed]
@@ -1812,7 +1842,7 @@ class OrgComponentAnalyzer:
                 "reason": "no_components" if isolated_pct is None else None,
             }
             checks.append(check)
-            if check["status"] == "fail":
+            if isolated_pct is not None and check["status"] == "fail":
                 violations.append(
                     {
                         "type": "isolated_threshold_exceeded",
@@ -1840,7 +1870,7 @@ class OrgComponentAnalyzer:
         Returns:
             Dict with naming audit results
         """
-        audit = {
+        audit: dict[str, Any] = {
             "total_components": len(component_index),
             "case_styles": {"snake_case": 0, "camelCase": 0, "PascalCase": 0, "other": 0},
             "prefix_groups": {},
@@ -1999,8 +2029,8 @@ class OrgComponentAnalyzer:
 
     def _validate_cache_entries(
         self,
-        data_views: list[dict[str, Any]],
-    ) -> tuple[list[dict[str, Any]], list[DataViewSummary], int, int]:
+        data_views: list[DataViewPayload],
+    ) -> tuple[list[DataViewPayload], list[DataViewSummary], int, int]:
         """Validate cached entries using modification timestamps from getDataViews() response.
 
         This uses a batch approach - the modification timestamps are already available
@@ -2015,7 +2045,7 @@ class OrgComponentAnalyzer:
         if not self.cache:
             return data_views, [], 0, 0
 
-        to_fetch = []
+        to_fetch: list[DataViewPayload] = []
         valid_summaries = []
         valid_count = 0
         stale_count = 0
@@ -2027,10 +2057,10 @@ class OrgComponentAnalyzer:
         }
 
         for dv in data_views:
-            dv_id = dv.get("id", "")
+            dv_id = api_text(dv.get("id"))
 
             # Listing evidence and hydration share one full entry validation.
-            current_modified = dv.get("modified") or dv.get("modifiedDate")
+            current_modified = _listing_modified(dv)
             age_valid, cached = self.cache._lookup_validated(
                 dv_id,
                 self.config.cache_max_age_hours,

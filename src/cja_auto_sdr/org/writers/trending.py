@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.org.models import (
     OrgReportTrending,
     TrendingDelta,
@@ -33,21 +34,22 @@ def _format_trending_timestamp_short(ts: str) -> str:
 
 
 def _build_trending_metric_rows(
-    records: list[TrendingSnapshot] | list[TrendingDelta],
+    records: Sequence[TrendingSnapshot | TrendingDelta],
     *,
     delta: bool,
 ) -> list[tuple[str, list[int]]]:
     """Return standard trending metric rows for snapshots or period deltas."""
-    metric_rows: list[tuple[str, list[int]]] = []
-    for label, snapshot_attr, delta_attr in _TRENDING_METRIC_SPECS:
-        if delta:
-            values = [getattr(record, delta_attr) for record in records]
-        elif snapshot_attr == "data_view_count":
-            values = [_snapshot_effective_data_view_count(record) for record in records]
-        else:
-            values = [getattr(record, snapshot_attr) for record in records]
-        metric_rows.append((label, values))
-    return metric_rows
+
+    def value(record: TrendingSnapshot | TrendingDelta, snapshot_attr: str, delta_attr: str) -> int:
+        if not delta and snapshot_attr == "data_view_count" and isinstance(record, TrendingSnapshot):
+            return _snapshot_effective_data_view_count(record)
+        number: int = getattr(record, delta_attr if delta else snapshot_attr)
+        return number
+
+    return [
+        (label, [value(record, snapshot_attr, delta_attr) for record in records])
+        for label, snapshot_attr, delta_attr in _TRENDING_METRIC_SPECS
+    ]
 
 
 def _trending_snapshot_metric_rows(
@@ -145,7 +147,7 @@ def _render_markdown_trending_table(
     return lines
 
 
-def _escape_markdown_table_cell(value: Any) -> str:
+def _escape_markdown_table_cell(value: str) -> str:
     """Escape Markdown table cell content without changing readable text."""
     # Imported lazily: importing cja_auto_sdr.output at module load re-enters this
     # package through output/__init__ while generator is still importing.
@@ -325,7 +327,7 @@ def _render_trending_console(trending: OrgReportTrending) -> str:
         lines.append("Top Drift:")
         for entry in _ranked_drift_entries(trending, limit=10):
             label = _format_trending_dv_label(entry["data_view_id"], entry["data_view_name"])
-            lines.append(f"  \u25b8 {label:<40.40s} {entry['drift_score']:.2f}")
+            lines.append(f"  \u25b8 {cut_text(label, 40):<40s} {entry['drift_score']:.2f}")
 
     return "\n".join(lines)
 

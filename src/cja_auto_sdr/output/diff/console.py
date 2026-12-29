@@ -8,6 +8,7 @@ Extracted from generator.py. Provides:
 from __future__ import annotations
 
 import textwrap
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.diff.models import ChangeType, DiffResult
 from cja_auto_sdr.output.diff.common import (
@@ -19,9 +20,12 @@ from cja_auto_sdr.output.diff.common import (
     _get_inventory_change_detail,
 )
 
+if TYPE_CHECKING:
+    from cja_auto_sdr.diff.models import ComponentDiff
+
 
 def _format_side_by_side(
-    diff,
+    diff: ComponentDiff,
     source_label: str,
     target_label: str,
     col_width: int = 35,
@@ -305,11 +309,11 @@ def write_diff_console_output(
             lines.append("")
             lines.append(ANSIColors.bold(f"CALCULATED METRICS ({len(calc_changes)} changes)", c))
             if calc_changes:
-                for diff in calc_changes:
-                    colored_symbol = _get_colored_symbol(diff.change_type, c)
-                    lines.append(f'  [{colored_symbol}] {diff.id} "{_display_name(diff.name)}"')
-                    if diff.change_type == ChangeType.MODIFIED and diff.changed_fields:
-                        detail = _get_inventory_change_detail(diff)
+                for item in calc_changes:
+                    colored_symbol = _get_colored_symbol(item.change_type, c)
+                    lines.append(f'  [{colored_symbol}] {item.id} "{_display_name(item.name)}"')
+                    if item.change_type == ChangeType.MODIFIED and item.changed_fields:
+                        detail = _get_inventory_change_detail(item)
                         if detail:
                             lines.append(f"      {detail}")
             else:
@@ -321,11 +325,11 @@ def write_diff_console_output(
             lines.append("")
             lines.append(ANSIColors.bold(f"SEGMENTS ({len(seg_changes)} changes)", c))
             if seg_changes:
-                for diff in seg_changes:
-                    colored_symbol = _get_colored_symbol(diff.change_type, c)
-                    lines.append(f'  [{colored_symbol}] {diff.id} "{_display_name(diff.name)}"')
-                    if diff.change_type == ChangeType.MODIFIED and diff.changed_fields:
-                        detail = _get_inventory_change_detail(diff)
+                for item in seg_changes:
+                    colored_symbol = _get_colored_symbol(item.change_type, c)
+                    lines.append(f'  [{colored_symbol}] {item.id} "{_display_name(item.name)}"')
+                    if item.change_type == ChangeType.MODIFIED and item.changed_fields:
+                        detail = _get_inventory_change_detail(item)
                         if detail:
                             lines.append(f"      {detail}")
             else:

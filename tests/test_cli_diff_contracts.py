@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.cja_mock import make_cja_mock
+
 
 @pytest.mark.parametrize(("flags", "expected_exit"), [([], 0), (["--extended-fields"], 2)])
 def test_offline_derived_definition_cli(tmp_path, monkeypatch, capsys, flags, expected_exit):
@@ -182,7 +184,7 @@ class TestListCommandFactories:
         """The inner callback must return str | None."""
         from cja_auto_sdr.cli.commands.list import _fetch_connections
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getConnections.return_value = []
         mock_cja.getDataViews.return_value = []
 
@@ -193,7 +195,7 @@ class TestListCommandFactories:
     def test_fetch_dataviews_callback_returns_str_or_none_for_empty(self) -> None:
         from cja_auto_sdr.cli.commands.list import _fetch_dataviews
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = []
 
         cb = _fetch_dataviews(output_format="json")
@@ -203,7 +205,7 @@ class TestListCommandFactories:
     def test_fetch_datasets_callback_returns_str_or_none_for_empty(self) -> None:
         from cja_auto_sdr.cli.commands.list import _fetch_datasets
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getConnections.return_value = []
         mock_cja.getDataViews.return_value = []
 
@@ -214,7 +216,7 @@ class TestListCommandFactories:
     def test_fetch_connections_callback_returns_str_for_data(self) -> None:
         from cja_auto_sdr.cli.commands.list import _fetch_connections
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getConnections.return_value = [
             {"id": "conn1", "name": "My Conn", "ownerFullName": "Alice", "dataSets": []}
         ]
@@ -226,7 +228,7 @@ class TestListCommandFactories:
     def test_fetch_dataviews_callback_returns_str_for_data(self) -> None:
         from cja_auto_sdr.cli.commands.list import _fetch_dataviews
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1", "name": "My DV", "owner": {"imsUserId": "u1"}}]
 
         cb = _fetch_dataviews(output_format="json")
@@ -725,7 +727,7 @@ class TestDiffGitSignatures:
 
         # Only run this test if git is actually available
         try:
-            subprocess.run(["git", "--version"], capture_output=True, timeout=5, check=True)
+            subprocess.run(["git", "--version"], capture_output=True, timeout=30, check=True)
         except (FileNotFoundError, subprocess.SubprocessError):
             pytest.skip("git not available in test environment")
 
@@ -1210,7 +1212,7 @@ def test_compare_snapshots_stdout_non_json_warns(tmp_path, monkeypatch, capsys):
     code = _run_main(monkeypatch, ["--compare-snapshots", a, b, "--format", "markdown", "--output", "-"])
     assert code == 0
     assert (
-        "Warning: --output - is only supported with --format json for diff commands; "
+        "Warning: --output - is only supported with --format json or --format console for diff commands; "
         "writing markdown output to a file instead."
     ) in capsys.readouterr().err
     assert list(tmp_path.glob("diff_*.md"))

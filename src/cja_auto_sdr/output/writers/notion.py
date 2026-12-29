@@ -16,12 +16,17 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 import pandas as pd
 
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import dumps_json
+from cja_auto_sdr.core.pools import cancel_on_error
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.notion_registry import (
     add_orphaned_page_id,
@@ -31,6 +36,10 @@ from cja_auto_sdr.output.notion_registry import (
 )
 
 if TYPE_CHECKING:
+    from notion_client import Client
+
+    from cja_auto_sdr.core.logging import AnyLogger
+    from cja_auto_sdr.output.notion_database import SchemaRepairResult
     from cja_auto_sdr.output.sdr.coverage import SdrCoverage
 
 __all__ = [
@@ -86,6 +95,11 @@ _MAX_TEXT_CHARS = 2000
 # sibling tables under the same heading.
 _MAX_TABLE_DATA_ROWS = 99
 
+# Notion refuses a request with more than 1,000 blocks in total, where each table row is a
+# block, and a request of more than 500 KB. The byte limit here leaves room for the envelope.
+_MAX_REQUEST_BLOCKS = 1000
+_MAX_REQUEST_BYTES = 450_000
+
 # Concurrent block-deletes on update. Notion's API does not support bulk
 # delete, so an N-block page costs N round-trips. Keep the pool small to stay
 # well clear of Notion's per-integration rate limit (~3 rps default).
@@ -120,11 +134,12 @@ class NotionAPIError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _rich_text(content: str) -> list[dict]:
-    return [{"type": "text", "text": {"content": str(content)[:2000]}}]
+def _rich_text(content: object) -> list[dict[str, Any]]:
+    """Return one Notion rich text object. Text over the Notion limit is cut with a mark."""
+    return [{"type": "text", "text": {"content": cut_text(str(content), _MAX_TEXT_CHARS)}}]
 
 
-def _heading2_block(content: str) -> dict:
+def _heading2_block(content: str) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "heading_2",
@@ -132,11 +147,11 @@ def _heading2_block(content: str) -> dict:
     }
 
 
-def _divider_block() -> dict:
+def _divider_block() -> dict[str, Any]:
     return {"object": "block", "type": "divider", "divider": {}}
 
 
-def _paragraph_block(content: str) -> dict:
+def _paragraph_block(content: str) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "paragraph",
@@ -144,38 +159,36 @@ def _paragraph_block(content: str) -> dict:
     }
 
 
-def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict:
-    if len(content) > _MAX_TEXT_CHARS:
-        content = content[: _MAX_TEXT_CHARS - 1] + "…"
+def _callout_block(content: str, emoji: str = "📋", color: str = "default") -> dict[str, Any]:
     return {
         "object": "block",
         "type": "callout",
         "callout": {
-            "rich_text": _rich_text(content),
+            "rich_text": _rich_text(cut_text(content, _MAX_TEXT_CHARS, "…")),
             "icon": {"type": "emoji", "emoji": emoji},
             "color": color,
         },
     }
 
 
-def _table_row_block(cells: list[str]) -> dict:
+def _table_row_block(cells: list[str]) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "table_row",
         "table_row": {
-            "cells": [[{"type": "text", "text": {"content": str(c)[:2000]}}] for c in cells],
+            "cells": [_rich_text(cell) for cell in cells],
         },
     }
 
 
-def _table_block(df: pd.DataFrame) -> dict | None:
+def _table_block(df: pd.DataFrame) -> dict[str, Any] | None:
     cols = list(df.columns)
     # Notion rejects table blocks with table_width == 0. A DataFrame with no
     # columns has nothing to render — return None and let the caller skip it.
     if not cols:
         return None
     rows = [_table_row_block(cols)]
-    for _, row in df.iterrows():
+    for _, row in df.iterrows():  # type: ignore[deprecated]  # itertuples would print whole numbers in another way
         values = [row[c] for c in cols]
         rows.append(_table_row_block(["" if _is_missing(value) else str(value) for value in values]))
     return {
@@ -198,14 +211,14 @@ def _is_missing(val: object) -> bool:
 def _has_value(val: object) -> bool:
     if not pd.api.types.is_scalar(val):
         return bool(val)
-    return bool(val) and not pd.isna(val)
+    return bool(val) and not _is_missing(val)
 
 
-def _section_blocks(section_name: str, df: pd.DataFrame) -> list[dict]:
+def _section_blocks(section_name: str, df: pd.DataFrame | None) -> list[dict[str, Any]]:
     if df is None or df.empty or not list(df.columns):
         return []
     icon = _SECTION_ICONS.get(section_name, "📄")
-    blocks: list[dict] = [_heading2_block(f"{icon} {section_name}")]
+    blocks: list[dict[str, Any]] = [_heading2_block(f"{icon} {section_name}")]
     # Split sections larger than the per-table cap into sibling tables under
     # the same heading so each table stays within Notion's 100-children limit.
     for start in range(0, len(df), _MAX_TABLE_DATA_ROWS):
@@ -220,12 +233,12 @@ def _section_blocks(section_name: str, df: pd.DataFrame) -> list[dict]:
     return blocks
 
 
-def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
+def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict[str, Any]]:
     if dq_df is None or dq_df.empty:
         return []
     blocks = []
     columns = sorted(dq_df.columns, key=lambda col: col in _DQ_LONG_COLUMNS)
-    for _, row in dq_df.iterrows():
+    for _, row in dq_df.iterrows():  # type: ignore[deprecated]  # the column names are not valid tuple names
         severity = str(row.get("Severity", "INFO")).upper()
         emoji = _DQ_SEVERITY_ICONS.get(severity, "ℹ️")
         parts = [f"[{severity}]"]
@@ -238,7 +251,7 @@ def _dq_callout_blocks(dq_df: pd.DataFrame) -> list[dict]:
     return blocks
 
 
-def _metadata_callout_block(metadata_dict: dict) -> dict:
+def _metadata_callout_block(metadata_dict: dict[str, Any]) -> dict[str, Any]:
     priority_keys = [
         "Data View Name",
         "Data View ID",
@@ -252,12 +265,12 @@ def _metadata_callout_block(metadata_dict: dict) -> dict:
 
 def build_sdr_blocks(
     data_dict: dict[str, pd.DataFrame],
-    metadata_dict: dict,
-) -> list[dict]:
+    metadata_dict: dict[str, Any],
+) -> list[dict[str, Any]]:
     from cja_auto_sdr.output.sdr import to_display_frame
 
     data_dict = {name: (to_display_frame(df) if df is not None else df) for name, df in data_dict.items()}
-    blocks: list[dict] = [_metadata_callout_block(metadata_dict), _divider_block()]
+    blocks: list[dict[str, Any]] = [_metadata_callout_block(metadata_dict), _divider_block()]
     blocks.extend(_section_blocks("Coverage", data_dict.get("Coverage")))
 
     dq_df = data_dict.get("Data Quality")
@@ -285,6 +298,10 @@ def build_sdr_blocks(
 # ---------------------------------------------------------------------------
 
 
+@overload
+def resolve_notion_credentials(*, require_parent: Literal[True] = ...) -> tuple[str, str]: ...
+@overload
+def resolve_notion_credentials(*, require_parent: bool) -> tuple[str, str | None]: ...
 def resolve_notion_credentials(*, require_parent: bool = True) -> tuple[str, str | None]:
     """Return (NOTION_TOKEN, NOTION_PARENT_PAGE_ID) from the environment, else from ``.env``.
 
@@ -313,7 +330,7 @@ def resolve_notion_credentials(*, require_parent: bool = True) -> tuple[str, str
     return token, parent_page_id
 
 
-def _require_notion_client():
+def _require_notion_client() -> type[Client]:
     """Return notion_client.Client class.
 
     Raises NotionDependencyError if the optional extra is not installed.
@@ -328,7 +345,7 @@ def _require_notion_client():
         ) from exc
 
 
-def _build_client(client_cls, token):
+def _build_client(client_cls: type[Client], token: str) -> Client:
     """Construct a Notion client with an explicit API version pin.
 
     ``log_level`` is raised to ERROR so the SDK's per-request-fail WARNING
@@ -366,17 +383,25 @@ def _extract_retry_after_seconds(err: Exception) -> float | None:
         return None
 
 
+_NO_ANSWER_ERROR_NAMES = frozenset({"RequestTimeoutError", "TransportError"})
+"""Names of the base classes for "no answer came": the time limit of notion_client, and httpx connection errors."""
+_NOTION_API_ERROR_NAMES = frozenset({"APIResponseError", "HTTPResponseError"}) | _NO_ANSWER_ERROR_NAMES
+
+
+def _has_base_named(err: Exception, names: frozenset[str]) -> bool:
+    """Compare class names, so notion_client does not have to be importable when this module loads."""
+    return any(c.__name__ in names for c in type(err).__mro__)
+
+
 def _is_notion_api_error(err: Exception) -> bool:
-    """Best-effort check for a notion_client APIResponseError without forcing import."""
-    if err.__class__.__name__ in {"APIResponseError", "HTTPResponseError"}:
-        return True
-    # Walk the MRO by class name so we don't depend on notion_client being
-    # importable at module-load time.
-    return any(c.__name__ in {"APIResponseError", "HTTPResponseError"} for c in type(err).__mro__)
+    """Whether a call to Notion failed: an error answer, or no answer at all."""
+    return _has_base_named(err, _NOTION_API_ERROR_NAMES)
 
 
 def _friendly_notion_error_message(err: Exception) -> str:
     """Map a Notion API error to a friendly, actionable message."""
+    if _has_base_named(err, _NO_ANSWER_ERROR_NAMES):
+        return f"The Notion API did not answer: {error_text(err)}. Check the network connection and try again."
     code = _extract_api_error_code(err)
     if code in {"unauthorized", "restricted_resource"}:
         return (
@@ -394,11 +419,11 @@ def _friendly_notion_error_message(err: Exception) -> str:
     if code == "rate_limited":
         return "Notion API rate limit exceeded after retries. Try again later or reduce concurrency."
     if code == "validation_error":
-        return f"Notion API rejected the payload: {err}"
-    return f"Notion API call failed ({code or 'unknown error'}): {err}"
+        return f"Notion API rejected the payload: {error_text(err)}"
+    return f"Notion API call failed ({code or 'unknown error'}): {error_text(err)}"
 
 
-def _call_with_rate_limit_retry(func, *args, **kwargs):
+def _call_with_rate_limit_retry(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
     """Invoke a Notion SDK call, retrying with backoff on 429 rate-limit errors.
 
     Non-rate-limit API errors are re-raised immediately for the caller to map
@@ -424,7 +449,7 @@ def _call_with_rate_limit_retry(func, *args, **kwargs):
     raise last_exc
 
 
-def _list_all_child_block_ids(client: Any, page_id: str) -> list[str]:
+def _list_all_child_block_ids(client: Client, page_id: str) -> list[str]:
     """Return every direct child block ID of ``page_id`` across all pages.
 
     Collect first, delete second: cursors returned by Notion are content-based,
@@ -450,7 +475,7 @@ def _list_all_child_block_ids(client: Any, page_id: str) -> list[str]:
     return block_ids
 
 
-def _clear_page_blocks(client: Any, page_id: str) -> None:
+def _clear_page_blocks(client: Client, page_id: str) -> None:
     """Delete all child blocks from a Notion page (no bulk-clear API exists).
 
     Listing and deletion are split into two phases so the pagination cursor
@@ -468,7 +493,7 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
         _delete_one(block_ids[0])
         return
 
-    with ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT) as pool:
+    with cancel_on_error(ThreadPoolExecutor(max_workers=_DELETE_WORKER_COUNT)) as pool:
         futures = [pool.submit(_delete_one, bid) for bid in block_ids]
         for fut in as_completed(futures):
             # Re-raise the first delete failure; remaining futures complete
@@ -476,27 +501,47 @@ def _clear_page_blocks(client: Any, page_id: str) -> None:
             fut.result()
 
 
+def _block_batches(blocks: list[dict[str, Any]], batch_size: int) -> Iterator[list[dict[str, Any]]]:
+    """Split *blocks* so that each batch stays under the limits of one Notion request.
+
+    A table counts with all its rows. A block that is over a limit alone gets its own batch.
+    """
+    batch: list[dict[str, Any]] = []
+    count = size = 0
+    for block in blocks:
+        block_count = 1 + len(block.get(block["type"], {}).get("children", ()))
+        block_size = len(dumps_json(block, ensure_ascii=False).encode("utf-8"))
+        if batch and (
+            len(batch) >= batch_size
+            or count + block_count > _MAX_REQUEST_BLOCKS
+            or size + block_size > _MAX_REQUEST_BYTES
+        ):
+            yield batch
+            batch, count, size = [], 0, 0
+        batch.append(block)
+        count += block_count
+        size += block_size
+    if batch:
+        yield batch
+
+
 def _append_blocks(
-    client: Any,
+    client: Client,
     page_id: str,
-    blocks: list[dict],
+    blocks: list[dict[str, Any]],
     batch_size: int = 100,
 ) -> None:
-    """Append blocks to a Notion page in batches (API limit: 100 per call)."""
-    for i in range(0, len(blocks), batch_size):
-        _call_with_rate_limit_retry(
-            client.blocks.children.append,
-            block_id=page_id,
-            children=blocks[i : i + batch_size],
-        )
+    """Append blocks to a Notion page in batches (API limits: blocks per call, blocks in total, bytes)."""
+    for batch in _block_batches(blocks, batch_size):
+        _call_with_rate_limit_retry(client.blocks.children.append, block_id=page_id, children=batch)
 
 
 def create_or_update_page(
-    client: Any,
+    client: Client,
     parent_page_id: str,
     page_title: str,
     data_view_id: str,
-    blocks: list[dict],
+    blocks: list[dict[str, Any]],
     registry_path: Path,
     *,
     force_new: bool = False,
@@ -520,9 +565,9 @@ def create_or_update_page(
     page = _call_with_rate_limit_retry(
         client.pages.create,
         parent={"page_id": parent_page_id},
-        properties={"title": [{"type": "text", "text": {"content": page_title}}]},
+        properties={"title": _rich_text(page_title)},
     )
-    page_id = page["id"]
+    page_id = str(page["id"])
     # Record the page before uploading content so a partial upload is retried
     # in place on the next run rather than leaving an untracked duplicate.
     store_page_id(registry_path, data_view_id, page_id)
@@ -542,7 +587,7 @@ def write_notion_output(
     metadata_dict: dict[str, Any],
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     *,
     force_new: bool = False,
     database_id: str | None = None,
@@ -653,14 +698,14 @@ def write_notion_output(
     return f"notion://pages/{page_id}"
 
 
-def _archive_page(client: Any, page_id: str) -> None:
+def _archive_page(client: Client, page_id: str) -> None:
     """Archive (trash) a Notion page. Reversible from Notion's trash."""
     _call_with_rate_limit_retry(client.pages.update, page_id=page_id, archived=True)
 
 
 def prune_notion_orphans(
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     *,
     dry_run: bool = False,
 ) -> tuple[int, int]:
@@ -720,10 +765,10 @@ def prune_notion_orphans(
 
 def repair_notion_database(
     database_id: str | None,
-    logger: logging.Logger,
+    logger: AnyLogger,
     *,
     dry_run: bool = False,
-):
+) -> SchemaRepairResult:
     """Reconcile an existing registry database with the canonical schema.
 
     The database id may be passed explicitly or resolved from NOTION_DATABASE_ID

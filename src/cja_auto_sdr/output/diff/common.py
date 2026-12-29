@@ -79,20 +79,20 @@ def _display_name(value: object) -> str:
     try:
         if pd.isna(value):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     return str(value)
 
 
-def _format_diff_value(val: Any, truncate: bool = True, max_len: int = 30) -> str:
+def _format_diff_value(val: object, truncate: bool = True, max_len: int = 30) -> str:
     """Format a value for diff display, handling None and NaN."""
     if val is None:
         return "(empty)"
     try:
         if pd.isna(val):
             return "(empty)"
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         pass
     result = str(val)
@@ -219,7 +219,7 @@ def detect_breaking_changes(diff_result: DiffResult) -> list[dict[str, Any]]:
                     "component_name": diff.name,
                     "change_type": "removed",
                     "severity": "high",
-                    "description": f"Component '{diff.name}' was removed",
+                    "description": f"Component '{_display_name(diff.name)}' was removed",
                 },
             )
 

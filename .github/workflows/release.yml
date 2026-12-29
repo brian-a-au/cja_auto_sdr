@@ -155,6 +155,12 @@ jobs:
         run: |
           uv run --locked ruff check src/ tests/ scripts/ examples/
           uv run --locked ruff format --check src/ tests/ scripts/ examples/
+          uv run --locked python scripts/check_code_rules.py
+
+      - name: Type check
+        run: |
+          uv run --locked mypy
+          uv run --locked mypy --platform win32 --cache-dir .mypy_cache/win32
 
       - name: Unit tests (95% coverage gate)
         # Keep the whole-package --cov=cja_auto_sdr form; dotted module paths break numpy imports.
@@ -281,6 +287,9 @@ jobs:
             exit 1
           fi
 
+      - name: Compare the contents of the packages with the tracked files
+        run: uv run --no-project python scripts/check_dist.py contents dist/packages/*.whl dist/packages/*.tar.gz
+
       - name: Smoke installed wheel
         # A new environment with only the wheel and its dependencies, run from
         # outside the checkout so nothing is imported from the source tree.
@@ -298,6 +307,9 @@ jobs:
             exit 1
           fi
           "$smoke/bin/python" -m cja_auto_sdr --help > /dev/null
+
+      - name: Run the installed tool from an empty folder
+        run: uv run --no-project python scripts/check_dist.py smoke "$RUNNER_TEMP/wheel-smoke/bin/python"
 
 
   publish:

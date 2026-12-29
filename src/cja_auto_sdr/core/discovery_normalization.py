@@ -13,7 +13,7 @@ _OWNER_ALIAS_FIELDS = ("ownerFullName", "ownerName", "owner_name", "owner_full_n
 _TAG_NAME_FIELDS = ("name", "label", "title", "id")
 
 
-def _is_na_like(value: Any) -> bool:
+def _is_na_like(value: object) -> bool:
     """Return True when pandas recognizes the value as missing."""
     try:
         is_na = pd.isna(value)
@@ -31,7 +31,7 @@ def _is_na_like(value: Any) -> bool:
 
 
 def is_missing_value(
-    value: Any,
+    value: object,
     *,
     treat_blank_string: bool = False,
     treat_null_like_strings: bool = False,
@@ -51,7 +51,7 @@ def is_missing_value(
 
 
 def normalize_display_text(
-    value: Any,
+    value: object,
     *,
     default: str = "",
     treat_null_like_strings: bool = False,
@@ -74,7 +74,7 @@ def pick_first_present_value(
     *,
     treat_blank_string: bool = True,
     treat_null_like_strings: bool = False,
-) -> Any | None:
+) -> object | None:
     """Return the first non-missing candidate value."""
     for candidate in candidates:
         if is_missing_value(
@@ -83,7 +83,8 @@ def pick_first_present_value(
             treat_null_like_strings=treat_null_like_strings,
         ):
             continue
-        return candidate
+        present: object = candidate
+        return present
     return None
 
 
@@ -109,7 +110,7 @@ def pick_first_present_text(
 
 
 def extract_owner_name(
-    owner_data: Any,
+    owner_data: object,
     *,
     default: str = "N/A",
 ) -> str:
@@ -152,7 +153,8 @@ def extract_owner_name_from_record(
     return default
 
 
-def extract_tags(tags_data: Any) -> list[str]:
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
+def extract_tags(tags_data: object) -> list[str]:
     """Extract normalized tag names from API tags payloads."""
     if is_missing_value(tags_data):
         return []

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Hashable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
 import pandas as pd
@@ -15,6 +15,12 @@ from tqdm import tqdm
 from cja_auto_sdr.api.cache import ValidationCache
 from cja_auto_sdr.core.colors import _format_error_msg
 from cja_auto_sdr.core.constants import DEFAULT_VALIDATION_WORKERS, QUALITY_SEVERITY_ORDER, TQDM_BAR_FORMAT
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.pools import cancel_on_error
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.api.cache import SharedValidationCache
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # Stable, versioned rule identities. A rule's meaning change bumps the ``.vN`` suffix.
 QUALITY_RULE_IDS: Final[dict[str, str]] = {
@@ -61,11 +67,30 @@ def _invalid_id_mask(ids: pd.Series) -> pd.Series:
     return ids.isna() | blank
 
 
-def _ids_for_mask(df: pd.DataFrame, mask: Any) -> list[object]:
+def _ids_for_mask(df: pd.DataFrame, mask: pd.Series) -> list[object]:
     """Return raw id values for the masked rows (empty when there is no id column)."""
     if "id" not in df.columns:
         return []
-    return df.loc[mask, "id"].tolist()
+    ids: list[object] = df.loc[mask, "id"].tolist()
+    return ids
+
+
+def _item_labels(df: pd.DataFrame, mask: pd.Series[bool]) -> str:
+    """Return the names of the masked rows as one text. A row without a name is shown with its ID."""
+    if "name" not in df.columns:
+        return ""
+    rows = df.loc[mask]
+    names = rows["name"].tolist()
+    ids = rows["id"].tolist() if "id" in df.columns else names
+    labels = []
+    for name, item_id in zip(names, ids, strict=True):
+        label = next((value for value in (name, item_id) if not _is_missing(value)), "Unknown")
+        labels.append(str(label))
+    return ", ".join(labels)
+
+
+def _is_missing(value: object) -> bool:
+    return pd.api.types.is_scalar(value) and bool(pd.isna(value))
 
 
 def _missing_description_mask(descriptions: pd.Series) -> pd.Series:
@@ -81,12 +106,12 @@ class DataQualityChecker:
 
     def __init__(
         self,
-        logger: logging.Logger,
-        validation_cache: ValidationCache | None = None,
+        logger: AnyLogger,
+        validation_cache: ValidationCache | SharedValidationCache | None = None,
         quiet: bool = False,
         log_high_severity_issues: bool = True,
     ):
-        self.issues = []
+        self.issues: list[dict[str, Any]] = []
         self.logger = logger
         self.validation_cache = validation_cache  # Optional cache for performance
         self._issues_lock = threading.Lock()  # Thread safety for parallel validation
@@ -150,7 +175,7 @@ class DataQualityChecker:
             self.logger.warning("DQ Issue [%s] - %s: %s", severity, item_type, description)
         return issue
 
-    def check_duplicates(self, df: pd.DataFrame, item_type: str):
+    def check_duplicates(self, df: pd.DataFrame, item_type: str) -> None:
         """Check for duplicate names in metrics or dimensions"""
         try:
             if df.empty:
@@ -178,7 +203,7 @@ class DataQualityChecker:
         except (KeyError, TypeError, AttributeError, ValueError) as e:
             self.logger.error(_format_error_msg("checking duplicates", item_type, e))
 
-    def check_required_fields(self, df: pd.DataFrame, item_type: str, required_fields: list[str]):
+    def check_required_fields(self, df: pd.DataFrame, item_type: str, required_fields: list[str]) -> None:
         """Validate that required fields are present"""
         try:
             if df.empty:
@@ -199,7 +224,7 @@ class DataQualityChecker:
         except (TypeError, AttributeError) as e:
             self.logger.error(_format_error_msg("checking required fields", item_type, e))
 
-    def check_null_values(self, df: pd.DataFrame, item_type: str, critical_fields: list[str]):
+    def check_null_values(self, df: pd.DataFrame, item_type: str, critical_fields: list[str]) -> None:
         """Check for null values in critical fields"""
         try:
             if df.empty:
@@ -211,8 +236,7 @@ class DataQualityChecker:
                     null_mask = df[field].isna()
                     null_count = null_mask.sum()
                     if null_count > 0:
-                        null_items = df.loc[null_mask, "name"].tolist() if "name" in df.columns else []
-                        item_names = ", ".join(str(x) for x in null_items)
+                        item_names = _item_labels(df, null_mask)
                         self.add_issue(
                             severity="MEDIUM",
                             category="Null Values",
@@ -226,7 +250,7 @@ class DataQualityChecker:
         except (KeyError, TypeError, AttributeError, ValueError) as e:
             self.logger.error(_format_error_msg("checking null values", item_type, e))
 
-    def check_missing_descriptions(self, df: pd.DataFrame, item_type: str):
+    def check_missing_descriptions(self, df: pd.DataFrame, item_type: str) -> None:
         """Check for items without descriptions"""
         try:
             if df.empty:
@@ -240,21 +264,21 @@ class DataQualityChecker:
             missing_desc = _missing_description_mask(df["description"])
             missing_desc_count = missing_desc.sum()
             if missing_desc_count > 0:
-                item_names = df.loc[missing_desc, "name"].tolist() if "name" in df.columns else []
+                item_names = _item_labels(df, missing_desc)
                 self.add_issue(
                     severity="LOW",
                     category="Missing Descriptions",
                     item_type=item_type,
                     item_name=f"{missing_desc_count} items",
                     description=f"{missing_desc_count} items without descriptions",
-                    details=f"Items: {', '.join(str(x) for x in item_names)}",
+                    details=f"Items: {item_names}",
                     component_ids=_ids_for_mask(df, missing_desc),
                     occurrences=int(missing_desc_count),
                 )
         except (KeyError, TypeError, AttributeError, ValueError) as e:
             self.logger.error(_format_error_msg("checking descriptions", item_type, e))
 
-    def check_empty_dataframe(self, df: pd.DataFrame, item_type: str):
+    def check_empty_dataframe(self, df: pd.DataFrame, item_type: str) -> None:
         """Check if dataframe is empty"""
         try:
             if df.empty:
@@ -269,7 +293,7 @@ class DataQualityChecker:
         except (AttributeError, TypeError) as e:
             self.logger.error(_format_error_msg("checking if dataframe is empty", item_type, e))
 
-    def check_id_validity(self, df: pd.DataFrame, item_type: str):
+    def check_id_validity(self, df: pd.DataFrame, item_type: str) -> None:
         """Check for missing or invalid IDs"""
         try:
             if df.empty:
@@ -301,7 +325,7 @@ class DataQualityChecker:
         item_type: str,
         required_fields: list[str],
         critical_fields: list[str],
-    ):
+    ) -> None:
         """
         Combine vectorized checks, exiting early for empty data or missing required fields.
 
@@ -374,10 +398,10 @@ class DataQualityChecker:
             if "name" in df.columns:
                 duplicates = df["name"].value_counts()
                 duplicates = duplicates[duplicates > 1]
-                ids_by_name = (
-                    df[df["name"].isin(duplicates.index)].groupby("name", sort=False)["id"].agg(list)
+                ids_by_name: dict[Hashable, list[object]] = (
+                    df[df["name"].isin(duplicates.index)].groupby("name", sort=False)["id"].agg(list).to_dict()
                     if len(duplicates) and "id" in df.columns
-                    else None
+                    else {}
                 )
                 for name, count in duplicates.items():
                     _record_issue(
@@ -386,7 +410,7 @@ class DataQualityChecker:
                         item_name=str(name),
                         description=f"Duplicate name found {count} times",
                         details=f"This {item_type.lower()} name appears {count} times in the data view",
-                        component_ids=ids_by_name.loc[name] if ids_by_name is not None else [],
+                        component_ids=ids_by_name.get(name, []),
                         occurrences=int(count),
                     )
 
@@ -397,10 +421,8 @@ class DataQualityChecker:
                 # of re-scanning each flagged column.
                 null_mask = df[available_critical_fields].isna()
                 null_counts = null_mask.sum()
-                has_name_column = "name" in df.columns
                 for field, null_count in null_counts[null_counts > 0].items():
-                    null_items = df.loc[null_mask[field], "name"].tolist() if has_name_column else []
-                    item_names = ", ".join(str(x) for x in null_items)
+                    item_names = _item_labels(df, null_mask[field])
                     _record_issue(
                         severity="MEDIUM",
                         category="Null Values",
@@ -416,13 +438,13 @@ class DataQualityChecker:
                 missing_desc = _missing_description_mask(df["description"])
                 missing_desc_count = missing_desc.sum()
                 if missing_desc_count > 0:
-                    item_names = df.loc[missing_desc, "name"].tolist() if "name" in df.columns else []
+                    item_names = _item_labels(df, missing_desc)
                     _record_issue(
                         severity="LOW",
                         category="Missing Descriptions",
                         item_name=f"{missing_desc_count} items",
                         description=f"{missing_desc_count} items without descriptions",
-                        details=f"Items: {', '.join(str(x) for x in item_names)}",
+                        details=f"Items: {item_names}",
                         component_ids=_ids_for_mask(df, missing_desc),
                         occurrences=int(missing_desc_count),
                     )
@@ -462,7 +484,7 @@ class DataQualityChecker:
         max_workers: int = DEFAULT_VALIDATION_WORKERS,
         include_metrics: bool = True,
         include_dimensions: bool = True,
-    ):
+    ) -> None:
         """
         Run validation checks in parallel for metrics and dimensions.
 
@@ -489,7 +511,7 @@ class DataQualityChecker:
                 )
 
             failures: list[tuple[str, Exception]] = []
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            with cancel_on_error(ThreadPoolExecutor(max_workers=max_workers)) as executor:
                 future_to_name = {executor.submit(task): name for name, task in tasks.items()}
 
                 with tqdm(
@@ -498,7 +520,7 @@ class DataQualityChecker:
                     unit="check",
                     bar_format=TQDM_BAR_FORMAT,
                     leave=False,
-                    disable=self.quiet,
+                    disable=self.quiet or None,  # None: no bar when the stream is not a terminal
                 ) as pbar:
                     for future in as_completed(future_to_name):
                         task_name = future_to_name[future]
@@ -509,7 +531,7 @@ class DataQualityChecker:
                         except Exception as e:  # Intentional: Future result collection must handle any worker exception
                             failures.append((task_name, e))
                             pbar.set_postfix_str(f"\u2717 {task_name}", refresh=True)
-                            self.logger.error("\u2717 %s validation failed: %s", task_name.capitalize(), e)
+                            self.logger.error("\u2717 %s validation failed: %s", task_name.capitalize(), error_text(e))
                             self.logger.exception("Full error details:")
                         pbar.update(1)
 
@@ -587,8 +609,8 @@ class DataQualityChecker:
 
             return df
         except (
-            Exception
-        ) as e:  # Intentional: DataFrame construction from heterogeneous issue dicts can fail in many ways
+            Exception  # noqa: BLE001 - DataFrame construction from heterogeneous issue dicts can fail in many ways
+        ) as e:
             self.logger.error(_format_error_msg("creating issues dataframe", error=e))
             return pd.DataFrame(
                 {
@@ -597,7 +619,7 @@ class DataQualityChecker:
                     "Type": ["Processing"],
                     "Item Name": ["N/A"],
                     "Issue": ["Error generating data quality report"],
-                    "Details": [str(e)],
+                    "Details": [error_text(e)],
                     "Rule ID": [None],
                     "Component IDs": [[]],
                     "Occurrences": [0],
@@ -605,7 +627,7 @@ class DataQualityChecker:
                 },
             )
 
-    def log_summary(self):
+    def log_summary(self) -> None:
         """Log aggregated summary of data quality issues for performance"""
         if not self.issues:
             self.logger.info("\u2713 No data quality issues found")

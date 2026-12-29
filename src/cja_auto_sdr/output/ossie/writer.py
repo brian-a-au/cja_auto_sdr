@@ -7,16 +7,20 @@ semantic model and ``<base>.ossie.portability.json`` is the portability report.
 from __future__ import annotations
 
 import dataclasses
-import json
-import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from cja_auto_sdr.core.json_io import write_text_atomic_compatible
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import dumps_json, write_text_atomic_compatible
 from cja_auto_sdr.core.version import __version__
 from cja_auto_sdr.output.ossie.builder import build_ossie_documents
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = ["OSSIE_MODEL_SUFFIX", "OSSIE_REPORT_SUFFIX", "serialize_ossie_json", "write_ossie_output"]
 
@@ -37,10 +41,10 @@ def serialize_ossie_json(document: Mapping[str, Any]) -> str:
     NaN and Infinity are rejected (``allow_nan=False``), so they can never
     reach a file. A YAML parser reads the result as it is.
     """
-    return json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    return dumps_json(document, sort_keys=True, indent=2, ensure_ascii=False, reject_non_finite=True) + "\n"
 
 
-def _frame_records(frame: Any) -> list[dict[str, Any]] | None:
+def _frame_records(frame: pd.DataFrame | None) -> list[dict[str, Any]] | None:
     """Return the rows of a component frame as strict, native JSON data.
 
     ``None`` means the run leaves this kind of component out.
@@ -51,10 +55,12 @@ def _frame_records(frame: Any) -> list[dict[str, Any]] | None:
         return []
     from cja_auto_sdr.output.sdr import to_native_json
 
-    return to_native_json(frame.to_dict(orient="records"))
+    return [
+        {str(key): to_native_json(value) for key, value in record.items()} for record in frame.to_dict(orient="records")
+    ]
 
 
-def _inventory_records(inventory: Any, attribute: str) -> list[dict[str, Any]] | None:
+def _inventory_records(inventory: object, attribute: str) -> list[dict[str, Any]] | None:
     if inventory is None:
         return None
     return [dataclasses.asdict(record) for record in getattr(inventory, attribute, None) or []]
@@ -64,11 +70,11 @@ def write_ossie_output(
     *,
     data_view_id: str,
     data_view: Mapping[str, Any] | None,
-    metrics: Any,
-    dimensions: Any,
+    metrics: pd.DataFrame | None,
+    dimensions: pd.DataFrame | None,
     base_filename: str,
     output_dir: str | Path,
-    logger: logging.Logger,
+    logger: AnyLogger,
     inventory_objects: Mapping[str, Any] | None = None,
     inventory_statuses: Mapping[str, str] | None = None,
 ) -> list[str]:
@@ -134,5 +140,5 @@ def write_ossie_output(
         logger.error("Check disk space and path validity")
         raise
     except (TypeError, ValueError) as error:
-        logger.error("Ossie serialization error: %s", error)
+        logger.error("Ossie serialization error: %s", error_text(error))
         raise

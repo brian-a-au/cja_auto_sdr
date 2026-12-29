@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cja_auto_sdr.api.resilience import ErrorMessageHelper
 from cja_auto_sdr.core.constants import (
@@ -13,6 +13,11 @@ from cja_auto_sdr.core.constants import (
     CREDENTIAL_FIELDS,
     JWT_DEPRECATED_FIELDS,
 )
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import load_json
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 
 class ConfigValidator:
@@ -119,7 +124,7 @@ class ConfigValidator:
         return True, None
 
     @classmethod
-    def validate_all(cls, credentials: dict[str, str], logger: logging.Logger) -> list[str]:
+    def validate_all(cls, credentials: dict[str, str], logger: AnyLogger) -> list[str]:
         """
         Run all validations and return list of issues.
 
@@ -134,22 +139,22 @@ class ConfigValidator:
 
         # Validate ORG_ID
         if "org_id" in credentials:
-            valid, error = cls.validate_org_id(credentials["org_id"])
-            if not valid:
+            _valid, error = cls.validate_org_id(credentials["org_id"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
         # Validate CLIENT_ID
         if "client_id" in credentials:
-            valid, error = cls.validate_client_id(credentials["client_id"])
-            if not valid:
+            _valid, error = cls.validate_client_id(credentials["client_id"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
         # Validate SECRET
         if "secret" in credentials:
-            valid, error = cls.validate_secret(credentials["secret"])
-            if not valid:
+            _valid, error = cls.validate_secret(credentials["secret"])
+            if error is not None:
                 issues.append(error)
                 logger.warning("Configuration issue: %s", error)
 
@@ -165,7 +170,7 @@ class ConfigValidator:
 
 def validate_credentials(
     credentials: dict[str, str],
-    logger: logging.Logger,
+    logger: AnyLogger,
     strict: bool = False,
     source: str = "unknown",
 ) -> tuple[bool, list[str]]:
@@ -206,7 +211,7 @@ def validate_credentials(
     # Filter credentials to known fields only
     unknown_fields = set(credentials.keys()) - CREDENTIAL_FIELDS["all"]
     if unknown_fields:
-        logger.debug("Ignoring unknown fields from %s: %s", source, ", ".join(unknown_fields))
+        logger.debug("Ignoring unknown fields from %s: %s", source, ", ".join(sorted(unknown_fields)))
 
     is_valid = (
         not issues
@@ -221,7 +226,7 @@ def validate_credentials(
     return is_valid, issues
 
 
-def validate_config_file(config_file: str | Path, logger: logging.Logger) -> bool:
+def validate_config_file(config_file: str | Path, logger: AnyLogger) -> bool:
     """
     Validate configuration file exists and has required structure.
 
@@ -264,11 +269,13 @@ def validate_config_file(config_file: str | Path, logger: logging.Logger) -> boo
         # Validate JSON structure
         try:
             with open(config_path, encoding="utf-8") as f:
-                config_data = json.load(f)
-        except json.JSONDecodeError as e:
+                config_data = load_json(f)
+        except ValueError as e:  # Bad JSON, a file that is not UTF-8, or a number with too many digits.
             error_msg = ErrorMessageHelper.get_config_error_message(
                 "invalid_json",
-                details=f"Line {e.lineno}, Column {e.colno}: {e.msg}",
+                details=f"Line {e.lineno}, Column {e.colno}: {e.msg}"
+                if isinstance(e, json.JSONDecodeError)
+                else str(e),
             )
             logger.error("\n" + error_msg)
             return False
@@ -282,18 +289,21 @@ def validate_config_file(config_file: str | Path, logger: logging.Logger) -> boo
         for field_name, field_info in CONFIG_SCHEMA["base_required_fields"].items():
             if field_name not in config_data:
                 validation_errors.append(f"Missing required field: '{field_name}' ({field_info['description']})")
-            elif not isinstance(config_data[field_name], field_info["type"]):
+                continue
+            value = config_data[field_name]
+            if not isinstance(value, field_info["type"]):
                 validation_errors.append(
                     f"Invalid type for '{field_name}': expected {field_info['type'].__name__}, "
-                    f"got {type(config_data[field_name]).__name__}",
+                    f"got {type(value).__name__}",
                 )
-            elif not config_data[field_name] or (
-                isinstance(config_data[field_name], str) and not config_data[field_name].strip()
-            ):
+            elif not value or (isinstance(value, str) and not value.strip()):
                 validation_errors.append(f"Empty value for required field: '{field_name}'")
 
         # OAuth Server-to-Server auth - warn if scopes not provided
-        if "scopes" not in config_data or not config_data.get("scopes", "").strip():
+        scopes = config_data.get("scopes")
+        if scopes is not None and not isinstance(scopes, str):
+            validation_errors.append(f"Invalid type for 'scopes': expected str, got {type(scopes).__name__}")
+        elif not scopes or not scopes.strip():
             validation_warnings.append(
                 "OAuth Server-to-Server auth: 'scopes' field not set. "
                 "Copy scopes from your Adobe Developer Console project.",
@@ -327,7 +337,9 @@ def validate_config_file(config_file: str | Path, logger: logging.Logger) -> boo
         )  # Include deprecated fields as "known"
         unknown_fields = set(config_data.keys()) - known_fields
         if unknown_fields:
-            validation_warnings.append(f"Unknown fields in config (possible typos): {', '.join(unknown_fields)}")
+            validation_warnings.append(
+                f"Unknown fields in config (possible typos): {', '.join(sorted(unknown_fields))}"
+            )
 
         # Report validation results
         if validation_errors:
@@ -364,5 +376,5 @@ def validate_config_file(config_file: str | Path, logger: logging.Logger) -> boo
         logger.error("Check file permissions for the configuration file")
         return False
     except (OSError, AttributeError, TypeError, ValueError) as e:
-        logger.error("Unexpected error validating config file (%s): %s", type(e).__name__, e)
+        logger.error("Unexpected error validating config file (%s): %s", type(error_text(e)).__name__, error_text(e))
         return False

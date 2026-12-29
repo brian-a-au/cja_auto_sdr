@@ -7,20 +7,35 @@ from __future__ import annotations
 import sys
 import time
 import uuid
+from concurrent.futures import Future
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
+from cja_auto_sdr.core.error_output import errors_as_json, report_error, report_failed_result
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.lazy import LazyModule
 from cja_auto_sdr.core.logging import emit_diagnostic
+from cja_auto_sdr.core.pools import cancel_on_error, interrupts_held_back
+from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.pipeline.models import BatchConfig
 
 __all__ = ["BatchProcessor"]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.pipeline.models import ProcessingResult
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 class BatchProcessor:
@@ -70,7 +85,6 @@ class BatchProcessor:
         batch_config: BatchConfig | None = None,
         log_to_stderr: bool = False,
     ):
-        generator = _generator_module()
 
         if batch_config is None:
             batch_config = BatchConfig(
@@ -157,11 +171,6 @@ class BatchProcessor:
         self.logger = generator.with_log_context(base_logger, run_mode="batch", batch_id=self.batch_id)
         self.logger.info("Batch ID: %s", self.batch_id)
 
-        self._shared_cache = None
-        if self.shared_cache_enabled and self.enable_cache and not self.skip_validation:
-            self._shared_cache = generator.SharedValidationCache(max_size=self.cache_size, ttl_seconds=self.cache_ttl)
-            self.logger.info("[%s] Shared validation cache enabled (max_size=%s)", self.batch_id, self.cache_size)
-
         try:
             Path(self.output_dir).mkdir(parents=True, exist_ok=True)
         except PermissionError as e:
@@ -175,9 +184,14 @@ class BatchProcessor:
                 "Verify the path is valid and the disk has available space.",
             ) from e
 
+        # Last, because the cache is a process of its own, and only process_batch() ends it.
+        self._shared_cache = None
+        if self.shared_cache_enabled and self.enable_cache and not self.skip_validation:
+            self._shared_cache = generator.SharedValidationCache(max_size=self.cache_size, ttl_seconds=self.cache_ttl)
+            self.logger.info("[%s] Shared validation cache enabled (max_size=%s)", self.batch_id, self.cache_size)
+
     def process_batch(self, data_view_ids: list[str]) -> dict[str, Any]:
         """Process multiple data views in parallel."""
-        generator = _generator_module()
 
         self.logger.info("=" * generator.BANNER_WIDTH)
         self.logger.info("[%s] BATCH PROCESSING START", self.batch_id)
@@ -190,7 +204,13 @@ class BatchProcessor:
         self.logger.info("=" * generator.BANNER_WIDTH)
 
         batch_start_time = time.monotonic()
-        results = {"successful": [], "failed": [], "total": len(data_view_ids), "total_duration": 0}
+        results: dict[str, Any] = {
+            "successful": [],
+            "failed": [],
+            "not_processed": [],  # IDs of the data views that a stop after a failure took out of the queue
+            "total": len(data_view_ids),
+            "total_duration": 0,
+        }
 
         worker_args = [
             generator.WorkerArgs(
@@ -234,19 +254,21 @@ class BatchProcessor:
         ]
 
         try:
-            with generator.ProcessPoolExecutor(max_workers=self.workers) as executor:
-                future_to_dv = {
-                    executor.submit(generator.process_single_dataview_worker, wa): wa.data_view_id for wa in worker_args
-                }
+            with cancel_on_error(generator.ProcessPoolExecutor(max_workers=self.workers)) as executor:
+                with interrupts_held_back():  # submit() starts the worker processes.
+                    future_to_dv = {
+                        executor.submit(generator.process_single_dataview_worker, wa): wa.data_view_id
+                        for wa in worker_args
+                    }
 
                 with generator.tqdm(
                     total=len(data_view_ids),
                     desc="Processing data views",
                     unit="view",
                     bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",
-                    disable=self.quiet,
+                    disable=self.quiet or None,  # None: no bar when the stream is not a terminal
                 ) as pbar:
-                    handled: set = set()
+                    handled: set[Future[ProcessingResult]] = set()
                     stop_warned: list[bool] = []
 
                     def _warn_stop(message: str) -> None:
@@ -255,7 +277,7 @@ class BatchProcessor:
                             stop_warned.append(True)
                             self.logger.warning(message, self.batch_id)
 
-                    def _record(future) -> bool:
+                    def _record(future: Future[ProcessingResult]) -> bool:
                         """Record one finished future; return True when the batch should stop."""
                         handled.add(future)
                         dv_id = future_to_dv[future]
@@ -264,12 +286,12 @@ class BatchProcessor:
 
                             if result.success:
                                 results["successful"].append(result)
-                                pbar.set_postfix_str(f"✓ {dv_id[:20]}", refresh=True)
+                                pbar.set_postfix_str(f"✓ {cut_text(dv_id, 20)}", refresh=True)
                                 self.logger.info("[%s] ✓ %s: SUCCESS (%.1fs)", self.batch_id, dv_id, result.duration)
                                 return False
 
                             results["failed"].append(result)
-                            pbar.set_postfix_str(f"✗ {dv_id[:20]}", refresh=True)
+                            pbar.set_postfix_str(f"✗ {cut_text(dv_id, 20)}", refresh=True)
                             self.logger.error("[%s] ✗ %s: FAILED - %s", self.batch_id, dv_id, result.error_message)
 
                             if not self.continue_on_error:
@@ -282,7 +304,7 @@ class BatchProcessor:
                         except Exception as e:  # Intentional: batch worker resilience boundary
                             is_expected = isinstance(e, generator.RECOVERABLE_BATCH_WORKER_EXCEPTIONS)
                             prefix = "EXCEPTION" if is_expected else "UNEXPECTED EXCEPTION"
-                            self.logger.error("[%s] ✗ %s: %s - %s", self.batch_id, dv_id, prefix, e)
+                            self.logger.error("[%s] ✗ %s: %s - %s", self.batch_id, dv_id, prefix, error_text(e))
                             if not is_expected:
                                 self.logger.debug("Unexpected batch worker error", exc_info=True)
                             results["failed"].append(
@@ -291,7 +313,7 @@ class BatchProcessor:
                                     data_view_name="Unknown",
                                     success=False,
                                     duration=0,
-                                    error_message=str(e),
+                                    error_message=error_text(e),
                                     failure_code=generator.FAILURE_CODE_BATCH_WORKER_EXCEPTION,
                                     failure_reason=f"batch_worker_exception:{type(e).__name__}",
                                 ),
@@ -308,6 +330,7 @@ class BatchProcessor:
                         Blocks on running workers like the executor's own ``with`` exit would.
                         """
                         cancelled = {f: f.cancel() for f in future_to_dv}
+                        results["not_processed"] = [future_to_dv[f] for f in future_to_dv if cancelled[f]]
                         for f in [
                             f for f, was_cancelled in cancelled.items() if not was_cancelled and f not in handled
                         ]:
@@ -325,8 +348,7 @@ class BatchProcessor:
                         self.logger.warning("[%s] Interrupted - cancelling remaining tasks...", self.batch_id)
                         for pending in future_to_dv:
                             pending.cancel()
-                        executor.shutdown(wait=True, cancel_futures=True)
-                        raise
+                        raise  # cancel_on_error() then waits for the workers that still run.
         finally:
             if self._shared_cache is not None:
                 cache_stats = self._shared_cache.get_statistics()
@@ -356,7 +378,6 @@ class BatchProcessor:
 
     def print_summary(self, results: dict[str, Any]) -> None:
         """Print detailed batch processing summary with color-coded output."""
-        generator = _generator_module()
 
         total = results["total"]
         successful_count = len(results["successful"])
@@ -427,7 +448,11 @@ class BatchProcessor:
             _say()
             self.logger.info("")
 
-        if results["failed"]:
+        if results["failed"] and errors_as_json():
+            for result in results["failed"]:
+                report_failed_result(result)
+
+        if results["failed"] and not (self.quiet and errors_as_json()):
             print(generator.ConsoleColors.error("Failed Data Views:"), file=failure_stream)
             self.logger.info("Failed Data Views:")
             for result in results["failed"]:
@@ -436,6 +461,19 @@ class BatchProcessor:
                 self.logger.info("  ✗ %-20s  %s", result.data_view_id, result.error_message)
             _say()
             self.logger.info("")
+
+        not_processed = results.get("not_processed", [])
+        if not_processed:
+            reason = "not processed, because the batch stopped at a failure"
+            self.logger.warning("[%s] %s: %s", self.batch_id, reason, ", ".join(not_processed))
+            if errors_as_json():
+                for dv_id in not_processed:
+                    report_error(f"{dv_id} - {reason}", error_type="not_processed", data_view_id=dv_id)
+            if not (self.quiet and errors_as_json()):
+                print(generator.ConsoleColors.warning(f"Data views {reason}:"), file=failure_stream)
+                for dv_id in not_processed:
+                    print(f"  - {dv_id}", file=failure_stream)
+                _say()
 
         _say("=" * generator.BANNER_WIDTH)
         self.logger.info("=" * generator.BANNER_WIDTH)

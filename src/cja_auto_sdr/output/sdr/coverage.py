@@ -196,7 +196,7 @@ def _skip_reason(detail: str) -> str:
     return text
 
 
-def _status_field(status: Any, name: str) -> str:
+def _status_field(status: object, name: str) -> str:
     value = status.get(name) if isinstance(status, Mapping) else getattr(status, name, None)
     return str(value or "")
 
@@ -225,7 +225,7 @@ def excluded_standard_families(
 
 def quality_gate_verdict(issues: Sequence[Mapping[str, Any]], threshold: str) -> str:
     """Return the ``--fail-on-quality`` verdict using the run-level gate predicate."""
-    return GATE_FAIL if has_quality_issues_at_or_above(list(issues), threshold) else GATE_PASS
+    return GATE_FAIL if has_quality_issues_at_or_above(issues, threshold) else GATE_PASS
 
 
 def _quality_status(
@@ -240,7 +240,7 @@ def _quality_status(
     severity_counts: dict[str, int] = {}
     if state is QualityState.RAN:
         issue_count = len(dq_issues)
-        severity_counts = count_quality_issues_by_severity(list(dq_issues))
+        severity_counts = count_quality_issues_by_severity(dq_issues)
     threshold = normalize_quality_severity(fail_on_quality) if fail_on_quality else None
     verdict = None
     if threshold is not None:
@@ -316,7 +316,7 @@ def build_sdr_coverage(
     return SdrCoverage(rows=tuple(rows), quality=quality)
 
 
-def coverage_frame_from_json(value: Any) -> pd.DataFrame | None:
+def coverage_frame_from_json(value: object) -> pd.DataFrame | None:
     """Rebuild the ``Coverage`` sheet from the ``coverage`` object of a saved SDR JSON file.
 
     Returns ``None`` when *value* is absent or does not have the shape that

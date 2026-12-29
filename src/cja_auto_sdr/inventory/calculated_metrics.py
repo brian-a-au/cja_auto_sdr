@@ -18,16 +18,21 @@ Version: 1.0.0
 
 from __future__ import annotations
 
-import json
 import logging
+import math
 from dataclasses import dataclass, field
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from cja_auto_sdr.api.resilience import make_api_call_with_retry
+from cja_auto_sdr.core.api_types import api_text
+from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.inventory.utils import (
+    FORMULA_CHILD_KEYS,
     BatchProcessingStats,
+    child_nodes,
     coerce_display_text,
     coerce_scalar_text,
     extract_owner,
@@ -38,78 +43,34 @@ from cja_auto_sdr.inventory.utils import (
     normalize_func_name,
     validate_required_id,
 )
+from cja_auto_sdr.inventory.vocabulary import (
+    AT_LEAST,
+    AT_MOST,
+    CALC_METRIC_FUNCTION_DISPLAY_NAMES,
+    COLUMN_AGGREGATES,
+    COLUMN_FUNCTIONS,
+    CONDITIONAL_FUNCTIONS,
+    DISTINCT_COUNTS,
+    FORMULA_OPERATORS,
+    ONE_VALUE_FUNCTIONS,
+    ROUNDING_FUNCTIONS,
+    ROW_AGGREGATES,
+    ROW_COUNTS,
+    SEGMENT_REFERENCES,
+    STATISTIC_FUNCTIONS,
+)
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # ==================== VERSION ====================
 
 __version__ = "1.0.0"
 
 # ==================== CONSTANTS ====================
-
-# Mapping of internal function names to human-readable display names
-CALC_METRIC_FUNCTION_DISPLAY_NAMES: dict[str, str] = {
-    # Arithmetic operations
-    "divide": "Division",
-    "multiply": "Multiplication",
-    "add": "Addition",
-    "subtract": "Subtraction",
-    "negate": "Negation",
-    "abs": "Absolute Value",
-    "pow": "Power",
-    "sqrt": "Square Root",
-    "ceil": "Ceiling",
-    "floor": "Floor",
-    "round": "Round",
-    "log": "Logarithm",
-    "log10": "Log Base 10",
-    "exp": "Exponential",
-    # References
-    "metric": "Metric Reference",
-    "segment": "Segment Filter",
-    "segment-ref": "Segment Filter",
-    "calc-metric": "Calculated Metric",
-    "number": "Static Number",
-    # Aggregation functions
-    "col-sum": "Column Sum",
-    "col-max": "Column Max",
-    "col-min": "Column Min",
-    "col-mean": "Column Mean",
-    "col-count": "Column Count",
-    "row-sum": "Row Sum",
-    "row-max": "Row Max",
-    "row-min": "Row Min",
-    "row-mean": "Row Mean",
-    # Conditional
-    "if": "Conditional (If)",
-    "and": "Logical And",
-    "or": "Logical Or",
-    "not": "Logical Not",
-    "eq": "Equals",
-    "ne": "Not Equals",
-    "gt": "Greater Than",
-    "gte": "Greater Than or Equal",
-    "ge": "Greater Than or Equal",
-    "lt": "Less Than",
-    "lte": "Less Than or Equal",
-    "le": "Less Than or Equal",
-    # Statistical
-    "median": "Median",
-    "percentile": "Percentile",
-    "variance": "Variance",
-    "standard-deviation": "Standard Deviation",
-    "correlation": "Correlation",
-    "regression": "Regression",
-    # Time functions
-    "time-comparison": "Time Comparison",
-    "cumulative": "Cumulative",
-    "rolling": "Rolling Window",
-    # Miscellaneous
-    "coalesce": "Coalesce",
-    "static-row": "Static Row",
-    "count-rows": "Count Rows",
-    "distinct-count": "Distinct Count",
-    "approximate-count-distinct": "Approx Distinct Count",
-    "visualization-group": "Visualization Group",
-}
 
 # Complexity score weights for calculated metrics
 COMPLEXITY_WEIGHTS = {
@@ -196,9 +157,9 @@ class CalculatedMetricSummary:
     formula_summary: str  # Brief description of what the metric calculates
 
     # Additional metadata
-    polarity: str  # positive, negative, neutral
-    metric_type: str  # decimal, percent, currency, time, integer
-    precision: int  # Decimal precision
+    polarity: ApiText  # positive, negative, neutral
+    metric_type: ApiText  # decimal, percent, currency, time, integer
+    precision: int | float | None  # Decimal precision
 
     # Governance fields (new)
     approved: bool = False  # Approval status
@@ -243,7 +204,7 @@ class CalculatedMetricSummary:
             "metric_references": ", ".join(self.metric_references) if self.metric_references else "-",
             "segment_references": ", ".join(self.segment_references) if self.segment_references else "-",
             "formula_summary": self.formula_summary or "-",
-            "polarity": self.polarity.title() if self.polarity else "-",
+            "polarity": self.polarity.title() if isinstance(self.polarity, str) and self.polarity else "-",
             "format": self.metric_type or "-",
             "created": format_iso_date(self.created),
             "modified": format_iso_date(self.modified),
@@ -302,7 +263,7 @@ class CalculatedMetricsInventory:
     """Complete inventory of calculated metrics for a data view."""
 
     data_view_id: str
-    data_view_name: str
+    data_view_name: ApiText
     metrics: list[CalculatedMetricSummary] = field(default_factory=list)
 
     @property
@@ -416,14 +377,14 @@ class CalculatedMetricsInventoryBuilder:
         inventory = builder.build(cja, data_view_id, data_view_name)
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
 
     def build(
         self,
-        cja: Any,
+        cja: cjapy.CJA,
         data_view_id: str,
-        data_view_name: str = "",
+        data_view_name: ApiText = "",
     ) -> CalculatedMetricsInventory:
         """
         Build a calculated metrics inventory from the CJA API.
@@ -444,9 +405,7 @@ class CalculatedMetricsInventoryBuilder:
         try:
             # Get calculated metrics filtered by data view ID
             calc_metrics_df = make_api_call_with_retry(
-                cja.getCalculatedMetrics,
-                dataIds=data_view_id,
-                full=True,
+                partial(cja.getCalculatedMetrics, dataIds=data_view_id, full=True),
                 logger=self.logger,
                 operation_name="getCalculatedMetrics",
             )
@@ -485,7 +444,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _process_metric(
         self,
-        metric_data: dict[str, Any],
+        metric_data: ComponentPayload,
         stats: BatchProcessingStats | None = None,
     ) -> CalculatedMetricSummary | None:
         """Process a single calculated metric and return a summary.
@@ -497,7 +456,7 @@ class CalculatedMetricsInventoryBuilder:
         metric_id = validate_required_id(metric_data, id_field="id", name_field="name", logger=self.logger)
         if not metric_id:
             if stats:
-                stats.record_skip("missing ID", metric_data.get("name", "Unknown"))
+                stats.record_skip("missing ID", api_text(metric_data.get("name"), "Unknown"))
             return None
 
         metric_name = self._coerce_display_text(metric_data.get("name", "Unknown"), fallback="Unknown")
@@ -510,7 +469,7 @@ class CalculatedMetricsInventoryBuilder:
 
         # Get definition
         definition = metric_data.get("definition", {})
-        if not definition or not isinstance(definition, dict):
+        if not isinstance(definition, dict) or not definition:
             self.logger.warning(f"Skipping metric '{metric_name}' ({metric_id}) - no valid definition")
             if stats:
                 stats.record_skip("no valid definition", metric_id)
@@ -544,9 +503,11 @@ class CalculatedMetricsInventoryBuilder:
         parsed = self._parse_formula(formula, extra_nodes=top_filters)
 
         # Extract format metadata
-        polarity = metric_data.get("polarity", "positive")
-        metric_type = metric_data.get("type", "decimal")
+        polarity = self._coerce_display_text(metric_data.get("polarity", "positive"))
+        metric_type = self._coerce_display_text(metric_data.get("type", "decimal"))
         precision = metric_data.get("precision", 0)
+        if isinstance(precision, float) and not math.isfinite(precision):
+            precision = None  # JSON output cannot hold an infinite number
 
         # Extract governance fields
         approved = bool(metric_data.get("approved", False))
@@ -556,9 +517,12 @@ class CalculatedMetricsInventoryBuilder:
         tags = extract_tags(metric_data.get("tags", []))
 
         # Extract timestamps
-        created = self._coerce_display_text(metric_data.get("created", metric_data.get("createdDate", "")), fallback="")
+        created = self._coerce_display_text(
+            metric_data.get("created") or metric_data.get("createdDate") or metric_data.get("createDate", ""),
+            fallback="",
+        )
         modified = self._coerce_display_text(
-            metric_data.get("modified", metric_data.get("modifiedDate", "")),
+            metric_data.get("modified") or metric_data.get("modifiedDate", ""),
             fallback="",
         )
 
@@ -572,16 +536,16 @@ class CalculatedMetricsInventoryBuilder:
         site_title = self._coerce_display_text(metric_data.get("siteTitle", ""), fallback="")
 
         # Generate formula summary
-        summary_formula: Any = formula
+        summary_formula: object = formula
         if any(isinstance(f, dict) for f in top_filters):
             summary_formula = {"func": "calc-metric", "formula": formula, "filters": top_filters}
         formula_summary = self._generate_formula_summary(summary_formula, parsed)
 
         # Serialize definition to JSON string for full fidelity
         try:
-            definition_json_str = json.dumps(definition, separators=(",", ":"))
+            definition_json_str = dumps_json(definition, separators=(",", ":"))
         except (TypeError, ValueError):
-            definition_json_str = json.dumps(str(definition))
+            definition_json_str = dumps_json(str(definition))
 
         return CalculatedMetricSummary(
             metric_id=metric_id,
@@ -614,19 +578,19 @@ class CalculatedMetricsInventoryBuilder:
             definition_json=definition_json_str,
         )
 
-    def _normalize_func_name(self, value: Any) -> str:
+    def _normalize_func_name(self, value: object) -> str:
         """Normalize function names to comparable string keys."""
         return normalize_func_name(value)
 
-    def _coerce_scalar_text(self, value: Any) -> str:
+    def _coerce_scalar_text(self, value: object) -> str:
         """Convert scalar values to text while ignoring null/object payloads."""
         return coerce_scalar_text(value)
 
-    def _coerce_display_text(self, value: Any, fallback: str = "") -> str:
+    def _coerce_display_text(self, value: object, fallback: str = "") -> str:
         """Normalize text values for summaries/dataclass fields."""
         return coerce_display_text(value, fallback=fallback)
 
-    def _normalize_reference_value(self, value: Any) -> str:
+    def _normalize_reference_value(self, value: object) -> str:
         """Normalize IDs and reference values from mixed payload shapes."""
         if value is None:
             return ""
@@ -650,7 +614,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _parse_formula(
         self,
-        formula: Any,
+        formula: object,
         depth: int = 0,
         extra_nodes: list[Any] | None = None,
     ) -> dict[str, Any]:
@@ -674,7 +638,7 @@ class CalculatedMetricsInventoryBuilder:
         max_nesting = depth
         total_conditionals = 0
 
-        def traverse(node: Any, current_depth: int) -> None:
+        def traverse(node: object, current_depth: int) -> None:
             nonlocal total_operators, max_nesting, total_conditionals
 
             if not isinstance(node, dict):
@@ -687,26 +651,11 @@ class CalculatedMetricsInventoryBuilder:
                 functions_internal.add(func)
 
                 # Count operators
-                if func in (
-                    "divide",
-                    "multiply",
-                    "add",
-                    "subtract",
-                    "negate",
-                    "pow",
-                    "sqrt",
-                    "abs",
-                    "ceil",
-                    "floor",
-                    "round",
-                    "log",
-                    "log10",
-                    "exp",
-                ):
+                if func in FORMULA_OPERATORS:
                     total_operators += 1
 
                 # Count conditionals
-                if func in ("if", "and", "or", "not", "eq", "ne", "gt", "gte", "ge", "lt", "lte", "le"):
+                if func in CONDITIONAL_FUNCTIONS:
                     total_conditionals += 1
 
                 # Extract metric references
@@ -722,41 +671,13 @@ class CalculatedMetricsInventoryBuilder:
                         dimension_refs.add(clean_name)
 
                 # Extract segment references
-                if func in ("segment", "segment-ref"):
+                if func in SEGMENT_REFERENCES:
                     clean_segment = self._normalize_reference_value(node.get("segment_id", node.get("id", "")))
                     if clean_segment:
                         segment_refs.add(clean_segment)
 
-            # Traverse child nodes
-            for key in [
-                "col1",
-                "col2",
-                "col",
-                "metric",
-                "val",
-                "formula",
-                "then",
-                "else",
-                "left",
-                "right",
-                "condition",
-                "cond",
-                "field",
-                "value",
-                "operand",
-                "dividend",
-                "divisor",
-                "success-metric",  # Experiment functions, e.g. waskr-lift
-            ]:
-                if key in node and isinstance(node[key], dict):
-                    traverse(node[key], current_depth + 1)
-
-            # Handle lists of operands
-            for key in ["operands", "values", "metrics", "columns", "cols", "filters"]:
-                if key in node and isinstance(node[key], list):
-                    for item in node[key]:
-                        if isinstance(item, dict):
-                            traverse(item, current_depth + 1)
+            for _key, child in child_nodes(node, FORMULA_CHILD_KEYS):
+                traverse(child, current_depth + 1)
 
         traverse(formula, depth)
         for extra in extra_nodes or []:
@@ -823,7 +744,7 @@ class CalculatedMetricsInventoryBuilder:
 
     def _generate_formula_summary(
         self,
-        formula: Any,
+        formula: object,
         parsed: dict[str, Any],
     ) -> str:
         """Generate a brief human-readable summary of what the calculated metric does."""
@@ -837,7 +758,7 @@ class CalculatedMetricsInventoryBuilder:
 
         # Unwrap visualization-group wrapper if present
         actual_formula = normalized_formula
-        func = actual_formula.get("func", "")
+        func = self._normalize_func_name(actual_formula.get("func", ""))
         if func == "visualization-group":
             # Try to find the actual formula inside
             for key in ["formula", "col", "metric", "col1"]:
@@ -861,7 +782,7 @@ class CalculatedMetricsInventoryBuilder:
             return formula_expr
 
         # Fall back to descriptive summary for complex formulas
-        func = actual_formula.get("func", "")
+        func = self._normalize_func_name(actual_formula.get("func", ""))
         functions_internal = parsed["functions_internal"]
         metric_refs = parsed["metric_references"]
         segment_refs = parsed["segment_references"]
@@ -942,14 +863,14 @@ class CalculatedMetricsInventoryBuilder:
                 return f"= {clean_name}"
             return "Metric reference"
 
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count"):
+        if func in COLUMN_AGGREGATES:
             op_name = func.replace("col-", "").upper()
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("metric", {})))
             if inner:
                 return f"{op_name}({inner})"
             return f"Column {op_name.title()} aggregation"
 
-        if func in ("row-sum", "row-max", "row-min", "row-mean"):
+        if func in ROW_AGGREGATES:
             op_name = func.replace("row-", "").upper()
             return f"Row {op_name.title()} aggregation"
 
@@ -968,7 +889,7 @@ class CalculatedMetricsInventoryBuilder:
                 return f"Rolling({inner})"
             return "Rolling window calculation"
 
-        if func in ("median", "percentile", "variance", "standard-deviation"):
+        if func in STATISTIC_FUNCTIONS:
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("metric", {})))
             op_name = func.replace("-", " ").title()
             if inner:
@@ -985,7 +906,7 @@ class CalculatedMetricsInventoryBuilder:
                 return f"ABS({inner})"
             return "Absolute value"
 
-        if func in ("sqrt", "log", "log10", "exp", "ceil", "floor", "round"):
+        if func in ROUNDING_FUNCTIONS:
             inner = self._get_reference_name(actual_formula.get("col", actual_formula.get("col1", {})))
             op_name = func.upper()
             if inner:
@@ -1022,12 +943,12 @@ class CalculatedMetricsInventoryBuilder:
 
         return "Custom calculated metric"
 
-    def _build_formula_expression(self, node: Any, max_depth: int = 4) -> str:
+    def _build_formula_expression(self, node: object, max_depth: int = 4) -> str:
         """Build a formula expression string like 'A / B' or 'SUM(A, B)'."""
         if not isinstance(node, dict) or max_depth <= 0:
             return ""
 
-        func = node.get("func", "")
+        func = self._normalize_func_name(node.get("func", ""))
 
         if func == "metric":
             return self._normalize_reference_value(node.get("name", ""))
@@ -1098,7 +1019,7 @@ class CalculatedMetricsInventoryBuilder:
             inner = self._build_formula_expression(node.get("formula", {}), max_depth)
             filters = node.get("filters")
             has_segment = isinstance(filters, list) and any(
-                isinstance(f, dict) and self._normalize_func_name(f.get("func", "")) in ("segment", "segment-ref")
+                isinstance(f, dict) and self._normalize_func_name(f.get("func", "")) in SEGMENT_REFERENCES
                 for f in filters
             )
             if inner and has_segment:
@@ -1123,7 +1044,7 @@ class CalculatedMetricsInventoryBuilder:
             if inner:
                 return f"{inner}[filtered]"
 
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count"):
+        if func in COLUMN_AGGREGATES:
             inner = self._build_formula_expression(node.get("col", node.get("metric", {})), max_depth - 1)
             op_name = func.replace("col-", "").upper()
             if inner:
@@ -1137,7 +1058,7 @@ class CalculatedMetricsInventoryBuilder:
             if then_val:
                 return f"IF(..., {then_val})"
 
-        if func in ("abs", "sqrt", "log", "log10", "exp", "ceil", "floor", "round", "negate"):
+        if func in ONE_VALUE_FUNCTIONS:
             inner = self._build_formula_expression(node.get("col", node.get("col1", {})), max_depth - 1)
             op_name = func.upper()
             if inner:
@@ -1164,11 +1085,11 @@ class CalculatedMetricsInventoryBuilder:
                     return inner
 
         # Handle static-row / count-rows
-        if func in ("static-row", "count-rows", "row-count"):
+        if func in ROW_COUNTS:
             return "COUNT_ROWS()"
 
         # Handle distinct count
-        if func in ("distinct-count", "approximate-count-distinct"):
+        if func in DISTINCT_COUNTS:
             inner = self._build_formula_expression(node.get("col", node.get("metric", {})), max_depth - 1)
             if inner:
                 return f"DISTINCT({inner})"
@@ -1176,7 +1097,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _get_add_operands(self, formula: Any) -> list[str]:
+    def _get_add_operands(self, formula: object) -> list[str]:
         """Extract all operands from an add operation."""
         if not isinstance(formula, dict):
             return []
@@ -1194,7 +1115,7 @@ class CalculatedMetricsInventoryBuilder:
                     operands.append(name)
         return operands
 
-    def _describe_condition(self, formula: Any) -> str:
+    def _describe_condition(self, formula: object) -> str:
         """Generate a brief description of an if condition."""
         if not isinstance(formula, dict):
             return ""
@@ -1203,20 +1124,20 @@ class CalculatedMetricsInventoryBuilder:
         if not isinstance(condition, dict):
             return ""
 
-        func = condition.get("func", "")
+        func = self._normalize_func_name(condition.get("func", ""))
 
         # Helper to get left/right operands - handles both col1/col2 and left/right formats
-        def get_left():
+        def get_left() -> str:
             return self._get_reference_name(condition.get("col1", condition.get("left", {})))
 
-        def get_right():
+        def get_right() -> str:
             return self._get_reference_name(condition.get("col2", condition.get("right", {})))
 
         if func == "gt":
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} > {right}"
-        elif func in ("gte", "ge"):
+        elif func in AT_LEAST:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} >= {right}"
@@ -1224,7 +1145,7 @@ class CalculatedMetricsInventoryBuilder:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} < {right}"
-        elif func in ("lte", "le"):
+        elif func in AT_MOST:
             left, right = get_left(), get_right()
             if left and right:
                 return f"{left} <= {right}"
@@ -1239,7 +1160,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _get_short_id(self, full_id: Any) -> str:
+    def _get_short_id(self, full_id: object) -> str:
         """Get a shortened version of an ID for display."""
         normalized_id = self._normalize_reference_value(full_id)
         if not normalized_id:
@@ -1254,12 +1175,12 @@ class CalculatedMetricsInventoryBuilder:
             return normalized_id[:12] + "..."
         return normalized_id
 
-    def _get_reference_name(self, node: dict[str, Any]) -> str:
-        """Extract a human-readable name from a formula node."""
+    def _get_reference_name(self, node: object) -> str:
+        """Extract a human-readable name from a formula node. Gives "" when *node* is not a dict."""
         if not isinstance(node, dict):
             return ""
 
-        func = node.get("func", "")
+        func = self._normalize_func_name(node.get("func", ""))
 
         if func == "metric":
             return self._normalize_reference_value(node.get("name", ""))
@@ -1280,7 +1201,7 @@ class CalculatedMetricsInventoryBuilder:
             return self._get_reference_name(node.get("formula", {}))
 
         # For aggregations, try to get the inner metric name
-        if func in ("col-sum", "col-max", "col-min", "col-mean", "col-count", "cumulative", "rolling"):
+        if func in COLUMN_FUNCTIONS:
             inner = node.get("col", node.get("metric", {}))
             inner_name = self._get_reference_name(inner)
             if inner_name:
@@ -1289,7 +1210,7 @@ class CalculatedMetricsInventoryBuilder:
 
         return ""
 
-    def _normalize_formula_node(self, node: Any) -> dict[str, Any] | None:
+    def _normalize_formula_node(self, node: object) -> dict[str, Any] | None:
         """Normalize formula payloads to a dict node for downstream parsing."""
         if isinstance(node, dict):
             return node

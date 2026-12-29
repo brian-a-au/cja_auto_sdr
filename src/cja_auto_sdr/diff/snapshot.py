@@ -1,22 +1,29 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import struct
 from concurrent.futures import wait
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cja_auto_sdr.api.fetch import classify_component_payload, fetch_component_payload, start_background_call
+from cja_auto_sdr.core.api_types import api_text
 from cja_auto_sdr.core.discovery_payloads import (
     TOLERATED_LEGACY_LOOKUP_REASONS,
     PayloadKind,
     assess_dataview_lookup_payload,
 )
-from cja_auto_sdr.core.exceptions import attach_api_connection_hint_context
-from cja_auto_sdr.core.json_io import load_json_cached, replace_non_finite, write_json_atomic
+from cja_auto_sdr.core.exceptions import attach_api_connection_hint_context, error_text
+from cja_auto_sdr.core.json_io import load_json, load_json_cached, replace_non_finite, write_json_atomic
 from cja_auto_sdr.diff.models import DataViewSnapshot
+
+if TYPE_CHECKING:
+    import cjapy
+
+    from cja_auto_sdr.core.api_types import ApiText, ComponentPayload, OwnerPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _SNAPSHOT_FAILURE_STAGE_ATTR = "_cja_snapshot_failure_stage"
 
@@ -35,11 +42,12 @@ class SnapshotManager:
     and listing available snapshots.
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.logger = logger or logging.getLogger(__name__)
+        self._damaged: set[str] = set()
 
     @staticmethod
-    def _default_snapshot_timezone():
+    def _default_snapshot_timezone() -> tzinfo:
         """Return a DST-aware local timezone for legacy naive snapshot timestamps."""
         tz_env = os.environ.get("TZ", "").strip()
         if tz_env:
@@ -49,12 +57,12 @@ class SnapshotManager:
                     with open(tz_key, "rb") as tz_file:
                         return ZoneInfo.from_file(tz_file)
                 return ZoneInfo(tz_key)
-            except (ZoneInfoNotFoundError, ValueError, OSError, struct.error):
+            except (ZoneInfoNotFoundError, ValueError, OSError, struct.error):  # noqa: S110 - try the next time zone source
                 pass
 
         try:
             return ZoneInfo("localtime")
-        except ZoneInfoNotFoundError:
+        except ZoneInfoNotFoundError:  # noqa: S110 - try the next time zone source
             pass
 
         for localtime_path in ("/etc/localtime", "/var/db/timezone/zoneinfo/localtime"):
@@ -63,9 +71,10 @@ class SnapshotManager:
             try:
                 with open(localtime_path, "rb") as tz_file:
                     return ZoneInfo.from_file(tz_file)
-            except (OSError, ValueError, struct.error):
+            except (OSError, ValueError, struct.error):  # noqa: S112 - try the next time zone source
                 continue
 
+        # cja-rule: allow CJA026 the last resort when no time zone name is found
         return datetime.now().astimezone().tzinfo or UTC
 
     def _parse_snapshot_created_at(self, created_at: str | None) -> datetime | None:
@@ -90,13 +99,13 @@ class SnapshotManager:
             parsed = parsed.replace(tzinfo=self._default_snapshot_timezone())
 
         try:
-            normalized = parsed.astimezone(UTC)
-            normalized.timestamp()
+            as_utc = parsed.astimezone(UTC)
+            as_utc.timestamp()
         except (OverflowError, OSError, ValueError) as exc:
             raise ValueError(f"Invalid snapshot timestamp: cannot normalize {created_at!r}") from exc
-        return normalized
+        return as_utc
 
-    def _snapshot_created_at_utc(self, snapshot: dict) -> datetime | None:
+    def _snapshot_created_at_utc(self, snapshot: dict[str, Any]) -> datetime | None:
         """Resolve snapshot created_at to UTC datetime with mtime fallback."""
         parsed = self._parse_snapshot_created_at(snapshot.get("created_at", ""))
         if parsed is not None:
@@ -110,14 +119,14 @@ class SnapshotManager:
                 return None
         return None
 
-    def _snapshot_sort_key(self, snapshot: dict) -> datetime:
+    def _snapshot_sort_key(self, snapshot: dict[str, Any]) -> datetime:
         """Sort key for snapshots by normalized UTC created_at."""
         created_at = self._snapshot_created_at_utc(snapshot)
         return created_at if created_at is not None else datetime.min.replace(tzinfo=UTC)
 
     def create_snapshot(
         self,
-        cja,
+        cja: cjapy.CJA,
         data_view_id: str,
         quiet: bool = False,
         include_calculated_metrics: bool = False,
@@ -127,6 +136,7 @@ class SnapshotManager:
         self.logger.info(f"Creating snapshot for data view: {data_view_id}")
 
         try:
+            # cja-rule: allow CJA001 cjapy repeats 429 and 5xx, and the code below reads the error answer
             raw_dv_info = cja.getDataView(data_view_id)
         except Exception as exc:
             raise _annotate_snapshot_failure(
@@ -161,9 +171,13 @@ class SnapshotManager:
         dv_info = lookup_assessment.payload or {}
         # Store the name exactly as returned so snapshots from earlier releases compare equal;
         # writers blank a null name for display.
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_name = dv_info.get("name", "Unknown")
-        dv_owner = dv_info.get("owner", {})
+        # A null owner is no owner, not the text "None".
+        dv_owner: OwnerPayload | ApiText = dv_info.get("owner") or ""
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         owner_name = dv_owner.get("name", "") if isinstance(dv_owner, dict) else str(dv_owner)
+        # cja-rule: allow CJA005 a null stays null, so older snapshots compare as equal
         dv_description = dv_info.get("description", "")
 
         self.logger.info("Fetching metrics...")
@@ -195,10 +209,8 @@ class SnapshotManager:
                 ),
                 stage="metrics_fetch",
             )
-        if legacy_metrics_like_frame:
-            metrics_list = raw_metrics.to_dict("records") if not raw_metrics.empty else []
-        else:
-            metrics_list = metrics_outcome.frame.to_dict("records") if not metrics_outcome.frame.empty else []
+        metrics_frame: Any = raw_metrics if legacy_metrics_like_frame else metrics_outcome.frame
+        metrics_list: list[ComponentPayload] = metrics_frame.to_dict("records") if not metrics_frame.empty else []
         self.logger.info(f"  Fetched {len(metrics_list)} metrics")
 
         self.logger.info("Fetching dimensions...")
@@ -221,10 +233,10 @@ class SnapshotManager:
                 ),
                 stage="dimensions_fetch",
             )
-        if legacy_dimensions_like_frame:
-            dimensions_list = raw_dimensions.to_dict("records") if not raw_dimensions.empty else []
-        else:
-            dimensions_list = dimensions_outcome.frame.to_dict("records") if not dimensions_outcome.frame.empty else []
+        dimensions_frame: Any = raw_dimensions if legacy_dimensions_like_frame else dimensions_outcome.frame
+        dimensions_list: list[ComponentPayload] = (
+            dimensions_frame.to_dict("records") if not dimensions_frame.empty else []
+        )
         self.logger.info(f"  Fetched {len(dimensions_list)} dimensions")
 
         snapshot = DataViewSnapshot(
@@ -257,9 +269,9 @@ class SnapshotManager:
             try:
                 from cja_auto_sdr.inventory.segments import SegmentsInventoryBuilder
 
-                builder = SegmentsInventoryBuilder(logger=self.logger)
-                inventory = builder.build(cja, data_view_id, dv_name)
-                snapshot.segments_inventory = [s.to_full_dict() for s in inventory.segments]
+                segments_builder = SegmentsInventoryBuilder(logger=self.logger)
+                segments = segments_builder.build(cja, data_view_id, dv_name)
+                snapshot.segments_inventory = [s.to_full_dict() for s in segments.segments]
                 self.logger.info(f"  Fetched {len(snapshot.segments_inventory)} segments")
                 if not quiet:
                     print(f"  Segments: {len(snapshot.segments_inventory)} items")
@@ -285,24 +297,32 @@ class SnapshotManager:
             raise FileNotFoundError(f"Snapshot file not found: {filepath}")
 
         with open(filepath, encoding="utf-8") as f:
-            data = json.load(f)
+            data = DataViewSnapshot.validate_payload(load_json(f))
 
-        DataViewSnapshot.validate_payload(data)
         if not data.get("created_at"):
             # Undated snapshot: date it from the file, not from "now" (DataViewSnapshot.__post_init__).
             data["created_at"] = datetime.fromtimestamp(os.path.getmtime(filepath), UTC).isoformat()
         self._parse_snapshot_created_at(data.get("created_at"))
 
         snapshot = DataViewSnapshot.from_dict(data)
-        self.logger.info(f"Loaded snapshot: {snapshot.data_view_name} ({snapshot.data_view_id})")
+        self.logger.info(f"Loaded snapshot: {api_text(snapshot.data_view_name, 'Unknown')} ({snapshot.data_view_id})")
         self.logger.info(f"  Created: {snapshot.created_at}")
         self.logger.info(f"  Metrics: {len(snapshot.metrics)}, Dimensions: {len(snapshot.dimensions)}")
 
         return snapshot
 
-    def list_snapshots(self, directory: str) -> list[dict]:
-        """List available snapshots in a directory."""
-        snapshots = []
+    def _warn_damaged(self, filepath: str, error: Exception) -> None:
+        """Say once for each file that it is left out of the list."""
+        if filepath not in self._damaged:
+            self._damaged.add(filepath)
+            self.logger.warning("Skipped a snapshot file that cannot be read: %s (%s)", filepath, error_text(error))
+
+    def list_snapshots(self, directory: str) -> list[dict[str, Any]]:
+        """List available snapshots in a directory, and warn once about each damaged file.
+
+        Other JSON files in the folder are no snapshots. They are left out with no warning.
+        """
+        snapshots: list[dict[str, Any]] = []
         directory = os.path.abspath(directory)
 
         if not os.path.exists(directory):
@@ -312,14 +332,19 @@ class SnapshotManager:
             if filename.endswith(".json"):
                 filepath = os.path.join(directory, filename)
                 try:
-                    data = load_json_cached(filepath)
-                except (OSError, ValueError):
+                    payload = load_json_cached(filepath)
+                except (OSError, ValueError) as error:
+                    self._warn_damaged(filepath, error)
                     continue
                 try:
-                    DataViewSnapshot.validate_payload(data)
+                    data = DataViewSnapshot.validate_payload(payload)
                     self._parse_snapshot_created_at(data.get("created_at"))
-                except ValueError:
+                except ValueError as error:
+                    if isinstance(payload, dict) and "snapshot_version" in payload:
+                        self._warn_damaged(filepath, error)
                     continue
+                if not isinstance(data.get("data_view_id"), (str, type(None))):
+                    continue  # Callers sort and compare the IDs.
                 snapshots.append(
                     {
                         "filename": filename,
@@ -410,11 +435,12 @@ class SnapshotManager:
 
         return deleted
 
-    def generate_snapshot_filename(self, data_view_id: str, data_view_name: str | None = None) -> str:
+    def generate_snapshot_filename(self, data_view_id: str, data_view_name: ApiText = None) -> str:
         """Generate a timestamped filename for auto-saved snapshots."""
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        if data_view_name:
+        if isinstance(data_view_name, str) and data_view_name:
             safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in data_view_name)
+            # cja-rule: allow CJA012 a file name, and the ID after it makes it unique
             safe_name = safe_name[:50]
             return f"{safe_name}_{data_view_id}_{timestamp}.json"
         return f"{data_view_id}_{timestamp}.json"

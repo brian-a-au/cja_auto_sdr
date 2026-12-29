@@ -2,6 +2,7 @@
 __pycache__/
 *.py[oc]
 .coverage
+.coverage.*
 htmlcov/
 
 # Credentials (DO NOT COMMIT)
@@ -14,8 +15,7 @@ myconfig.json
 *.pem
 
 # Notion integration registry (runtime state, per working directory)
-.notion_pages.json
-.notion_pages.json.lock
+.notion_pages.json*
 
 # Build artifacts
 build/

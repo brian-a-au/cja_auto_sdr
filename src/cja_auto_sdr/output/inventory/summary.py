@@ -7,23 +7,27 @@ files.  Extracted from generator.py; the orchestration function
 
 from __future__ import annotations
 
-import json
 import re
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.core.colors import ConsoleColors
-from cja_auto_sdr.core.json_io import write_json_atomic_compatible
+from cja_auto_sdr.core.error_output import report_error
+from cja_auto_sdr.core.json_io import dumps_json, write_json_atomic_compatible
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.inventory.calculated_metrics import CalculatedMetricsInventory
+    from cja_auto_sdr.inventory.derived_fields import DerivedFieldInventory
+    from cja_auto_sdr.inventory.segments import SegmentsInventory
 
 
 def display_inventory_summary(
     data_view_id: str,
     data_view_name: str,
-    derived_inventory: Any | None = None,
-    calculated_inventory: Any | None = None,
-    segments_inventory: Any | None = None,
+    derived_inventory: DerivedFieldInventory | None = None,
+    calculated_inventory: CalculatedMetricsInventory | None = None,
+    segments_inventory: SegmentsInventory | None = None,
     output_format: str = "console",
     output_dir: str | Path = ".",
     quiet: bool = False,
@@ -64,10 +68,7 @@ def display_inventory_summary(
         for inventory_type, status in inventory_statuses.items():
             if status == "failed":
                 label = inventory_type.replace("_", " ")
-                print(
-                    ConsoleColors.error(f"ERROR: Could not read the {label} inventory of {data_view_id}"),
-                    file=sys.stderr,
-                )
+                report_error(f"Could not read the {label} inventory of {data_view_id}", error_type="connectivity_error")
 
     high_complexity_items: list[dict[str, Any]] = []
 
@@ -220,11 +221,12 @@ def display_inventory_summary(
 
     # JSON output
     if output_format in ("json", "all") and output_file in ("-", "stdout"):
-        print(json.dumps(summary, indent=2, ensure_ascii=True, default=str))
+        print(dumps_json(summary, indent=2, ensure_ascii=True, default=str))
     elif output_format in ("json", "all"):
         if output_file:
             json_path = Path(output_file)
         else:
+            # cja-rule: allow CJA012 a file name, and the ID is added when the name is taken
             safe_name = re.sub(r"[^\w\-]", "_", data_view_name)[:50]
             file_name = f"{safe_name}_inventory_summary.json"
             if used_file_names is not None:

@@ -397,7 +397,8 @@ class TestEmptyDataFrameHandling:
         checker.check_required_fields(empty_df, "Metrics", ["id", "name"])
         checker.check_null_values(empty_df, "Metrics", ["id", "name"])
 
-        # Empty DataFrame checks should not add issues (or add appropriate ones)
+        # Only the missing fields are an issue; there is no row that could have another one.
+        assert {issue["Category"] for issue in checker.issues} <= {"Missing Fields"}
         # This is existing behavior we're testing doesn't break
 
     def test_data_quality_checker_single_row_df(self):
@@ -436,10 +437,8 @@ class TestCacheEdgeCases:
         assert result1 is None
         assert result2 is not None
 
-    def test_cache_ttl_one_second(self):
+    def test_cache_ttl_one_second(self, pass_time):
         """Test cache with very short TTL"""
-        import time
-
         cache = ValidationCache(max_size=100, ttl_seconds=1)
 
         df = pd.DataFrame({"id": [1]})
@@ -450,7 +449,7 @@ class TestCacheEdgeCases:
         assert result is not None
 
         # After expiry
-        time.sleep(1.1)
+        pass_time(1.1)
         result, _ = cache.get(df, "Metrics", ["id"], [])
         assert result is None
 
@@ -484,7 +483,7 @@ class TestDataFrameColumnHandling:
 
         # check_duplicates should skip gracefully
         checker.check_duplicates(df, "Metrics")
-        # Should not crash, may log warning
+        assert checker.issues == []
 
     def test_df_with_extra_columns(self):
         """Test validation with DataFrame having extra columns"""

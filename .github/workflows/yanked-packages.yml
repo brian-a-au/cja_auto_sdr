@@ -1,0 +1,40 @@
+name: yanked-packages
+
+# A release can be withdrawn from PyPI long after uv.lock was written, so this also runs on a schedule.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - uv.lock
+      - scripts/check_yanked_packages.py
+      - .github/workflows/yanked-packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yanked-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.6
+          python-version: "3.14"
+          enable-cache: false
+      - name: Look for withdrawn releases in uv.lock
+        # The script is stdlib only, so skip syncing the project environment. Exit code 2 means that PyPI did not
+        # answer. That is no fault of a pull request, and the weekly run looks again.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          code=0
+          uv run --no-project python scripts/check_yanked_packages.py || code=$?
+          if [ "$code" -eq 2 ] && [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "::warning::PyPI did not answer, so nobody looked for withdrawn releases."
+            exit 0
+          fi
+          exit "$code"

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -23,6 +24,7 @@ from cja_auto_sdr.generator import (
     write_markdown_output,
 )
 from cja_auto_sdr.output.sdr import write_excel_output as sdr_write_excel_output
+from tests.cja_mock import make_cja_mock
 
 logger = logging.getLogger("test_output_writer_coverage")
 
@@ -293,7 +295,7 @@ class TestValidateDataViewEdgeCases:
         """Line 1880: '... and N more' message when >10 DVs available."""
         from cja_auto_sdr.generator import validate_data_view
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = None  # Invalid DV ID
         mock_cja.getDataViews.return_value = [{"id": f"dv{i}", "name": f"DV {i}"} for i in range(15)]
 
@@ -307,7 +309,7 @@ class TestValidateDataViewEdgeCases:
         from cja_auto_sdr.core.exceptions import APIError
         from cja_auto_sdr.generator import validate_data_view
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = None
         mock_cja.getDataViews.side_effect = APIError("API error")
 
@@ -318,7 +320,7 @@ class TestValidateDataViewEdgeCases:
         """Lines 1906-1913: components key with no dims/metrics triggers warning."""
         from cja_auto_sdr.generator import validate_data_view
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {
             "id": "dv1",
             "name": "Test",
@@ -337,7 +339,7 @@ class TestValidateDataViewEdgeCases:
         from cja_auto_sdr.core.exceptions import APIError
         from cja_auto_sdr.generator import validate_data_view
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = APIError("unexpected")
 
         result = validate_data_view(mock_cja, "dv1", logger)
@@ -436,7 +438,7 @@ class TestParseEnvCredentialsMissingEquals:
 
 class _DummyExcelWriter:
     def __init__(self) -> None:
-        self.book = object()
+        self.book = SimpleNamespace()
 
     def __enter__(self) -> _DummyExcelWriter:
         return self

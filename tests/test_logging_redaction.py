@@ -742,29 +742,33 @@ class TestIsReservedOrPrivateRecordKey:
 # ---------------------------------------------------------------------------
 class TestFlushLoggingHandlers:
     def test_flush_with_no_arguments(self):
-        flush_logging_handlers()
+        assert flush_logging_handlers() is None
 
     def test_flush_with_none(self):
-        flush_logging_handlers(None)
+        assert flush_logging_handlers(None) is None
 
     def test_flush_with_logger(self):
         logger = logging.getLogger("test.flush.logger")
         handler = logging.StreamHandler()
+        handler.flush = MagicMock()
         logger.addHandler(handler)
         try:
             flush_logging_handlers(logger)
         finally:
             logger.removeHandler(handler)
+        handler.flush.assert_called_once_with()
 
     def test_flush_with_adapter(self):
         logger = logging.getLogger("test.flush.adapter")
         handler = logging.StreamHandler()
+        handler.flush = MagicMock()
         logger.addHandler(handler)
         adapter = logging.LoggerAdapter(logger, {})
         try:
             flush_logging_handlers(adapter)
         finally:
             logger.removeHandler(handler)
+        handler.flush.assert_called_once_with()
 
     def test_flush_handler_exception_suppressed(self):
         logger = logging.getLogger("test.flush.error")
@@ -777,6 +781,7 @@ class TestFlushLoggingHandlers:
         finally:
             logger.removeHandler(bad_handler)
             logger.propagate = True
+        bad_handler.flush.assert_called_once_with()
 
     def test_deduplicates_shared_handler_across_propagation_chain(self):
         shared_handler = logging.StreamHandler()
@@ -977,8 +982,9 @@ class TestCollectDependencyVersions:
             with patch(
                 "cja_auto_sdr.core.logging._collect_dependency_versions",
                 side_effect=AssertionError("dependency lookup should not run"),
-            ):
+            ) as lookup:
                 setup_logging("test_dv", batch_mode=False, log_level="WARNING")
+            lookup.assert_not_called()
         finally:
             _cached_startup_dependency_versions.cache_clear()
 
@@ -1145,11 +1151,12 @@ class TestFlushLoggingHandlersDuplicate:
         logger = logging.getLogger("test_flush_dup")
         logger.handlers.clear()
         handler = logging.StreamHandler()
-        logger.addHandler(handler)
-        logger.addHandler(handler)
+        handler.flush = MagicMock()
+        logger.handlers[:] = [handler, handler]  # addHandler() would drop the second one
         logger.propagate = False
         flush_logging_handlers(logger)
         logger.handlers.clear()
+        handler.flush.assert_called_once_with()
 
 
 class TestSetupLoggingPermissionError:
@@ -1291,13 +1298,13 @@ def test_safe_redaction_helpers_return_fallbacks_on_recoverable_errors() -> None
 def test_safe_json_dumps_falls_back_to_format_error_payload() -> None:
     calls = {"count": 0}
 
-    def flaky_json_dumps(payload, default=None):
+    def flaky_json_dumps(payload, default=None, **_options):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("boom")
         return '{"message":"[log-format-error]"}'
 
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=flaky_json_dumps):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=flaky_json_dumps):
         assert _safe_json_dumps({"value": "boom"}) == '{"message":"[log-format-error]"}'
 
 
@@ -1320,18 +1327,18 @@ def test_sensitive_data_filter_recovers_from_redaction_failures() -> None:
 
 
 def test_format_diagnostic_text_value_falls_back_to_safe_str_for_unserializable_values() -> None:
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=RuntimeError("boom")):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=RuntimeError("boom")):
         assert _format_diagnostic_text_value({"alpha": 1}) == "{'alpha': 1}"
 
 
 def test_safe_json_dumps_fallback_payload_is_valid_json() -> None:
     calls = {"count": 0}
 
-    def flaky_json_dumps(payload, default=None):
+    def flaky_json_dumps(payload, default=None, **_options):
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("boom")
         return '{"message":"[log-format-error]","level":"ERROR"}'
 
-    with patch("cja_auto_sdr.core.logging.json.dumps", side_effect=flaky_json_dumps):
+    with patch("cja_auto_sdr.core.json_io.json.dumps", side_effect=flaky_json_dumps):
         assert _LOG_FORMAT_ERROR in _safe_json_dumps({"value": "boom"})

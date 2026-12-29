@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import sys
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +12,8 @@ from typing import Any
 import pandas as pd
 
 from cja_auto_sdr.core.constants import QUALITY_SEVERITY_ORDER, QUALITY_SEVERITY_RANK
+from cja_auto_sdr.core.error_output import print_document
+from cja_auto_sdr.core.json_io import dumps_json, load_json, write_csv_atomic_compatible, write_json_atomic_compatible
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -46,12 +47,12 @@ QUALITY_POLICY_ALLOWED_KEYS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _canonical_quality_policy_key(raw_key: Any) -> str:
+def _canonical_quality_policy_key(raw_key: object) -> str:
     """Normalize policy keys so `fail-on-quality` and `fail_on_quality` are equivalent."""
     return str(raw_key).strip().lower().replace("-", "_")
 
 
-def _parse_non_negative_policy_int(value: Any, *, key: str) -> int:
+def _parse_non_negative_policy_int(value: object, *, key: str) -> int:
     """Validate a quality policy integer field.
 
     Strictly accepts JSON integer values (rejects bool, float, and string
@@ -64,7 +65,7 @@ def _parse_non_negative_policy_int(value: Any, *, key: str) -> int:
     return value
 
 
-def _parse_boolean_policy_flag(value: Any, *, key: str) -> bool:
+def _parse_boolean_policy_flag(value: object, *, key: str) -> bool:
     """Validate a quality policy boolean field."""
     if not isinstance(value, bool):
         raise ValueError(f"quality policy '{key}' must be a boolean")
@@ -83,16 +84,17 @@ def load_quality_policy(policy_file: str | Path) -> dict[str, Any]:
         raise FileNotFoundError(f"Policy file not found: {policy_path}")
 
     with open(policy_path, encoding="utf-8") as f:
-        payload = json.load(f)
+        payload = load_json(f)
 
     if not isinstance(payload, dict):
         raise ValueError("Quality policy must be a JSON object")
 
     # Allow either flat policy or nested payloads.
-    if isinstance(payload.get("quality_policy"), dict):
-        payload = payload["quality_policy"]
-    elif isinstance(payload.get("quality"), dict):
-        payload = payload["quality"]
+    for wrapper_key in ("quality_policy", "quality"):
+        nested = payload.get(wrapper_key)
+        if isinstance(nested, dict):
+            payload = nested
+            break
 
     normalized_payload = {_canonical_quality_policy_key(key): value for key, value in payload.items()}
     unknown_keys = sorted(set(normalized_payload) - QUALITY_POLICY_ALLOWED_KEYS)
@@ -177,7 +179,7 @@ def normalize_quality_severity(severity: str) -> str:
     return normalized
 
 
-def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, int]:
+def count_quality_issues_by_severity(issues: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """Count quality issues by severity in canonical order."""
     counts = dict.fromkeys(QUALITY_SEVERITY_ORDER, 0)
     for issue in issues:
@@ -187,7 +189,7 @@ def count_quality_issues_by_severity(issues: list[dict[str, Any]]) -> dict[str, 
     return {severity: count for severity, count in counts.items() if count > 0}
 
 
-def has_quality_issues_at_or_above(issues: list[dict[str, Any]], threshold: str) -> bool:
+def has_quality_issues_at_or_above(issues: Iterable[Mapping[str, Any]], threshold: str) -> bool:
     """Return True if at least one issue meets/exceeds the configured severity."""
     threshold_rank = QUALITY_SEVERITY_RANK[normalize_quality_severity(threshold)]
     for issue in issues:
@@ -230,10 +232,9 @@ def write_quality_report_output(
 
     if output_to_stdout:
         if report_format == "json":
-            json.dump(issues, sys.stdout, indent=2, ensure_ascii=False)
-            print()
+            print_document(dumps_json(issues, indent=2, ensure_ascii=False))
         else:
-            issues_df.to_csv(sys.stdout, index=False)
+            print_document(issues_df.to_csv(index=False, lineterminator="\n"), end="")
         return "stdout"
 
     if output:
@@ -242,12 +243,9 @@ def write_quality_report_output(
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         output_path = Path(output_dir) / f"quality_report_{timestamp}.{report_format}"
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
     if report_format == "json":
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(issues, f, indent=2, ensure_ascii=False)
+        write_json_atomic_compatible(output_path, issues, indent=2, ensure_ascii=False, trailing_newline=False)
     else:
-        issues_df.to_csv(output_path, index=False, encoding="utf-8")
+        write_csv_atomic_compatible(issues_df, output_path)
 
     return str(output_path)

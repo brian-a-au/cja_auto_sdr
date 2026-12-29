@@ -12,11 +12,11 @@ Adobe-only property is under ``nonportable_extensions`` with the same token.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
 from cja_auto_sdr.output.ossie.naming import assign_names, slugify
 
 __all__ = [
@@ -63,12 +63,12 @@ _OPTIONAL_KINDS = ("dimensions", "metrics", "calculated_metrics", "segments", "d
 _DEFAULT_REASONS = {"dimensions": "excluded", "metrics": "excluded"}
 
 
-def canonical_json(value: Any) -> str:
+def canonical_json(value: object) -> str:
     """Serialize a value as canonical JSON: sorted keys and no spaces."""
-    return json.dumps(_strict(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return dumps_json(_strict(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False, reject_non_finite=True)
 
 
-def _canonical_definition(definition: Any) -> str:
+def _canonical_definition(definition: object) -> str:
     """Return a stored definition as canonical JSON.
 
     The inventories keep a definition as a JSON string. A string that does not
@@ -79,7 +79,7 @@ def _canonical_definition(definition: Any) -> str:
         if not text:
             return ""
         try:
-            return canonical_json(json.loads(text))
+            return canonical_json(parse_json(text))
         except ValueError:
             return text
     if definition is None:
@@ -87,7 +87,7 @@ def _canonical_definition(definition: Any) -> str:
     return canonical_json(definition)
 
 
-def _strict(value: Any) -> Any:
+def _strict(value: object) -> object:
     """Make a value strict JSON: NaN and Infinity become ``None``."""
     if isinstance(value, float):
         return value if math.isfinite(value) else None
@@ -100,7 +100,12 @@ def _strict(value: Any) -> Any:
     return str(value)
 
 
-def _is_empty(value: Any) -> bool:
+def _strict_object(value: Mapping[str, object]) -> dict[str, object]:
+    """Make the values of a mapping strict JSON."""
+    return {key: _strict(item) for key, item in value.items()}
+
+
+def _is_empty(value: object) -> bool:
     if value is None:
         return True
     if isinstance(value, float) and not math.isfinite(value):
@@ -112,14 +117,14 @@ def _is_empty(value: Any) -> bool:
     return False
 
 
-def _text(value: Any) -> str:
+def _text(value: object) -> str:
     """Return a trimmed string, or ``""`` for a missing value."""
     if _is_empty(value) or isinstance(value, (Mapping, list, tuple)):
         return ""
     return str(value).strip()
 
 
-def _id(value: Any) -> str:
+def _id(value: object) -> str:
     """Return an Adobe ID as text, exactly as given, or ``""`` when there is none.
 
     The ID is not trimmed and its case is not changed, because the portability
@@ -496,4 +501,4 @@ def build_ossie_documents(
         "instance_id": data_view_id,
         "components": components,
     }
-    return _strict(model), _strict(report)
+    return _strict_object(model), _strict_object(report)

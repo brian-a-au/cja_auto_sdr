@@ -7,15 +7,26 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, NoReturn
+
+from cja_auto_sdr.core.error_output import errors_as_json, report_error
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = ["dispatch_cross_data_view_diff_cli_mode", "dispatch_snapshot_cli_modes"]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def _diff_output_to_stdout_requested(
@@ -49,7 +60,7 @@ def _resolve_diff_quiet(args: argparse.Namespace, *, output_path: str | None) ->
 
 def _warn_diff_output_ignored(output_path: str | None, *, command: str) -> None:
     """Warn that diff-family modes write files via --diff-output, not --output."""
-    _generator_module()._warn_output_ignored(
+    generator._warn_output_ignored(
         output_path,
         scope=f"with {command}",
         hint="use --diff-output FILE or --output-dir DIR to write a file",
@@ -57,13 +68,16 @@ def _warn_diff_output_ignored(output_path: str | None, *, command: str) -> None:
 
 
 def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, format_pr_comment: bool = False) -> None:
-    """Warn that ``--output -`` only streams JSON; console and PR-comment output write no file, so they are skipped."""
+    """Warn that ``--output -`` streams only JSON and the console report.
+
+    Console and PR-comment output write no file, so they give no warning.
+    """
     if format_pr_comment:
         return
     if output_path in ("-", "stdout") and output_format not in ("json", "console"):
         print(
-            _generator_module().ConsoleColors.warning(
-                "Warning: --output - is only supported with --format json for diff commands; "
+            generator.ConsoleColors.warning(
+                "Warning: --output - is only supported with --format json or --format console for diff commands; "
                 f"writing {output_format} output to a file instead."
             ),
             file=sys.stderr,
@@ -72,8 +86,9 @@ def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, f
 
 def _reject_diff_output_stdout(args: argparse.Namespace) -> None:
     """Exit before any work when ``--diff-output -`` is requested (it would create a file named ``-``)."""
+    # cja-rule: allow CJA032 only '-' is refused; a file may have the name stdout
     if getattr(args, "diff_output", None) == "-":
-        _generator_module()._exit_error(
+        generator._exit_error(
             "--diff-output does not accept '-'; use --format json --output - to write the diff to stdout"
         )
 
@@ -104,8 +119,6 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
     """
     from cja_auto_sdr.cli.commands.stats import _coerce_name_resolution_result
 
-    generator = _generator_module()
-
     with generator._name_resolution_logger(args) as temp_logger:
         resolution_result = generator.resolve_data_view_names(
             data_view_inputs,
@@ -125,7 +138,34 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
             human_to_stderr=True,
         )
         sys.exit(1)
+    if not resolved_ids and diagnostics.error_type == "connectivity_error" and generator._stderr_errors_as_json(args):
+        # The lookup itself failed, so nothing is known about the names. The log tells people so.
+        generator._emit_discovery_error(
+            diagnostics.error_message or "Failed to resolve data view names",
+            is_machine_readable=True,
+            error_type="connectivity_error",
+        )
+        sys.exit(1)
     return resolved_ids
+
+
+def _exit_ambiguous_name(subject: str, name: str, matches: list[str]) -> NoReturn:
+    """Report a name that several data views have, with their IDs, and exit 1."""
+    if errors_as_json():
+        report_error(
+            f"{subject} '{name}' is ambiguous and matches {len(matches)} data views. Specify an exact data view ID.",
+            error_type="ambiguous_name",
+            data_view_name=name,
+            matches=matches,
+        )
+    else:
+        report_error(
+            f"{subject} '{name}' is ambiguous - matches {len(matches)} data views:", error_type="ambiguous_name"
+        )
+        for dv_id in matches:
+            print(f"  • {dv_id}", file=sys.stderr)
+        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
+    sys.exit(1)
 
 
 def _resolve_single_data_view_id_or_exit(
@@ -136,8 +176,6 @@ def _resolve_single_data_view_id_or_exit(
     usage: str,
 ) -> list[str]:
     """Resolve one data view input to exactly one ID or exit with the existing UX."""
-    generator = _generator_module()
-
     if len(data_view_inputs) != 1:
         print(
             generator.ConsoleColors.error(f"ERROR: {command_name} requires exactly 1 data view ID or name"),
@@ -167,16 +205,7 @@ def _resolve_single_data_view_id_or_exit(
         if selected:
             return [selected]
 
-        print(
-            generator.ConsoleColors.error(
-                f"ERROR: Name '{dv_name}' is ambiguous - matches {len(resolved_ids)} data views:",
-            ),
-            file=sys.stderr,
-        )
-        for dv_id in resolved_ids:
-            print(f"  • {dv_id}", file=sys.stderr)
-        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
-        sys.exit(1)
+        _exit_ambiguous_name("Name", dv_name, resolved_ids)
 
     return [resolved_ids[0]]
 
@@ -188,8 +217,6 @@ def _resolve_diff_input_or_exit(
     role: str,
 ) -> str:
     """Resolve one cross-data-view diff operand to a single data view ID or exit."""
-    generator = _generator_module()
-
     resolved_ids = _resolve_data_view_inputs_or_exit_on_config_error([data_view_input], args=args)
 
     if not resolved_ids:
@@ -210,16 +237,7 @@ def _resolve_diff_input_or_exit(
         f"{role.capitalize()} name '{data_view_input}' matches {len(resolved_ids)} data views. Please select one:",
     )
     if not selected:
-        print(
-            generator.ConsoleColors.error(
-                f"ERROR: {role.capitalize()} name '{data_view_input}' is ambiguous - matches {len(resolved_ids)} data views:",
-            ),
-            file=sys.stderr,
-        )
-        for dv_id in resolved_ids:
-            print(f"  • {dv_id}", file=sys.stderr)
-        print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)
-        sys.exit(1)
+        _exit_ambiguous_name(f"{role.capitalize()} name", data_view_input, resolved_ids)
 
     return selected
 
@@ -233,7 +251,6 @@ def _validate_keep_since(
     """Exit 1 on an invalid effective ``--keep-since`` when ``--auto-snapshot`` retention will run."""
     if not getattr(args, "auto_snapshot", False):
         return
-    generator = _generator_module()
     _, effective_keep_since = generator.resolve_auto_prune_retention(
         keep_last=getattr(args, "keep_last", 0),
         keep_since=getattr(args, "keep_since", None),
@@ -257,7 +274,6 @@ def dispatch_cross_data_view_diff_cli_mode(
     run_state: dict[str, Any] | None = None,
 ) -> None:
     """Handle the cross-data-view ``--diff`` CLI branch and exit."""
-    generator = _generator_module()
     _reject_diff_output_stdout(args)
     _validate_keep_since(args, keep_last_specified=keep_last_specified, keep_since_specified=keep_since_specified)
 
@@ -274,6 +290,11 @@ def dispatch_cross_data_view_diff_cli_mode(
         sys.exit(1)
 
     inventory_flag_errors = (
+        (
+            # It has already switched on the three options below, which the user did not type.
+            getattr(args, "include_all_inventory", False),
+            "ERROR: --include-all-inventory cannot be used with --diff (cross-data-view comparison)",
+        ),
         (
             getattr(args, "include_derived_inventory", False),
             "ERROR: --include-derived cannot be used with --diff (cross-data-view comparison)",
@@ -396,7 +417,9 @@ def dispatch_snapshot_cli_modes(
     run_state: dict[str, Any] | None = None,
 ) -> list[str]:
     """Handle snapshot/diff CLI branches that still exit directly from main."""
-    generator = _generator_module()
+    # Local import, because generator imports this module.
+    from cja_auto_sdr.generator import _resolve_table_output_format
+
     if (
         getattr(args, "compare_snapshots", None)
         or getattr(args, "compare_with_prev", False)
@@ -415,9 +438,9 @@ def dispatch_snapshot_cli_modes(
             selected_ids = set(data_view_inputs)
             snapshots = [s for s in snapshots if s.get("data_view_id") in selected_ids]
 
-        list_output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and list_output_format == "table":
-            list_output_format = "json"
+        list_output_format = _resolve_table_output_format(
+            args.format, command="--list-snapshots", output_to_stdout=output_to_stdout
+        )
 
         if list_output_format == "json":
             payload = {
@@ -532,9 +555,9 @@ def dispatch_snapshot_cli_modes(
                 )
 
         unique_deleted = sorted(set(deleted_paths))
-        prune_output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and prune_output_format == "table":
-            prune_output_format = "json"
+        prune_output_format = _resolve_table_output_format(
+            args.format, command="--prune-snapshots", output_to_stdout=output_to_stdout
+        )
 
         if prune_output_format == "json":
             payload = {
@@ -722,12 +745,12 @@ def dispatch_snapshot_cli_modes(
         prev_snapshot = snapshot_mgr.get_most_recent_snapshot(snapshot_dir, data_view_inputs[0])
 
         if not prev_snapshot:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: No previous snapshots found for data view '{data_view_inputs[0]}' in {snapshot_dir}",
-                ),
-                file=sys.stderr,
+            report_error(
+                f"No previous snapshots found for data view '{data_view_inputs[0]}' in {snapshot_dir}",
+                error_type="not_found",
             )
+            if errors_as_json():
+                sys.exit(1)
             print(
                 f"Create a snapshot first with: cja_auto_sdr {data_view_inputs[0]} --snapshot {snapshot_dir}/baseline.json",
                 file=sys.stderr,

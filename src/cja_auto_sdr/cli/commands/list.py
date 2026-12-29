@@ -10,11 +10,13 @@ import shutil
 import sys
 import textwrap
 from collections.abc import Callable
+from typing import Any
 
 import pandas as pd
 
 from cja_auto_sdr import generator as _generator
 from cja_auto_sdr.cli.commands import discovery as _discovery
+from cja_auto_sdr.core.exceptions import error_text
 
 __all__ = [
     "_run_list_command",
@@ -115,7 +117,7 @@ _validate_discovery_query_inputs = _discovery._validate_discovery_query_inputs
 def _run_list_command(
     banner_text: str,
     command_name: str,
-    fetch_and_format: Callable,
+    fetch_and_format: Callable[..., Any],
     config_file: str = "config.json",
     output_format: str = "table",
     output_file: str | None = None,
@@ -245,7 +247,7 @@ def _run_list_command(
 
     except _generator.RECOVERABLE_COMMAND_HANDLER_EXCEPTIONS as e:
         _emit_discovery_error(
-            f"Failed to connect to CJA API: {e!s}",
+            f"Failed to connect to CJA API: {error_text(e)}",
             is_machine_readable=is_machine_readable,
             error_type="connectivity_error",
             human_to_stderr=False,

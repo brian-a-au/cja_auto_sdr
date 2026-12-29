@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
 from cja_auto_sdr.core.exceptions import APIError, ConfigurationError
+from tests.cja_mock import make_cja_mock
 
 logger = logging.getLogger("test_config_and_resolution")
 
@@ -246,7 +247,7 @@ class TestValidateConfigOnly:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         result = validate_config_only(profile="myprofile")
@@ -269,7 +270,7 @@ class TestValidateConfigOnly:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -300,7 +301,7 @@ class TestValidateConfigOnly:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -331,7 +332,7 @@ class TestValidateConfigOnly:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -379,7 +380,7 @@ class TestValidateConfigOnly:
                 {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
             ),
         )
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.side_effect = APIError("connection refused")
         mock_cjapy.CJA.return_value = mock_cja
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -413,7 +414,7 @@ class TestValidateConfigOnly:
                 {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
             ),
         )
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.side_effect = ConnectionError("timeout")
         mock_cjapy.CJA.return_value = mock_cja
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -433,7 +434,7 @@ class TestValidateConfigOnly:
                 {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
             ),
         )
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.side_effect = RuntimeError("unexpected auth bootstrap failure")
         mock_cjapy.CJA.return_value = mock_cja
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -484,7 +485,7 @@ class TestValidateConfigOnly:
         """The API returns None for the data view listing."""
         from cja_auto_sdr.generator import validate_config_only
 
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = None
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only()
@@ -519,10 +520,10 @@ class TestValidateConfigOnly:
                 {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
             ),
         )
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
-        validate_config_only(config_file=str(config))
+        assert validate_config_only(config_file=str(config)) is True
         # Should fall through to config file and pass
 
 
@@ -548,7 +549,7 @@ class TestValidateConfigOnlyEnvironmentStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -571,7 +572,7 @@ class TestValidateConfigOnlyEnvironmentStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -642,7 +643,7 @@ class TestValidateConfigOnlyDependenciesStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -669,7 +670,7 @@ class TestValidateConfigOnlyDependenciesStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -837,7 +838,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -859,7 +860,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         with patch("cja_auto_sdr.generator.os.access", return_value=False):
@@ -884,7 +885,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile", output_dir=str(tmp_path))
@@ -907,7 +908,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         new_output_dir = tmp_path / "nested" / "new-output"
@@ -932,7 +933,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         output_file = tmp_path / "not-a-directory.txt"
@@ -956,7 +957,7 @@ class TestValidateConfigOnlyOutputPermissionsStep:
                 {"org_id": "org@Adobe", "client_id": "abcd1234efgh", "secret": "secret12345678", "scopes": "openid"}
             ),
         )
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.side_effect = APIError("connection refused")
         mock_cjapy.CJA.return_value = mock_cja
         with patch("cja_auto_sdr.generator.load_credentials_from_env", return_value=None):
@@ -983,7 +984,7 @@ class TestValidateConfigOnlyStepNumbering:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         result = validate_config_only(profile="myprofile")
@@ -1008,7 +1009,7 @@ class TestValidateConfigOnlyStepNumbering:
             "secret": "secret12345678",
             "scopes": "openid",
         }
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv1"}]
         mock_cjapy.CJA.return_value = mock_cja
         validate_config_only(profile="myprofile")
@@ -1030,7 +1031,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV", "owner": {"name": "Alice"}, "description": "Desc"}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1", "m2"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -1045,7 +1046,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV", "owner": {"name": "Alice"}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -1064,7 +1065,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV", "owner": {"name": "Alice"}, "description": ""}
 
         def _get_metrics(_dv_id: str, **kwargs):
@@ -1097,7 +1098,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Test DV", "owner": {"name": "Alice"}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -1112,7 +1113,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV", "owner": {}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame()
         mock_cja.getDimensions.return_value = pd.DataFrame()
@@ -1125,7 +1126,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV", "owner": {}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame()
         mock_cja.getDimensions.return_value = pd.DataFrame()
@@ -1140,7 +1141,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV", "owner": {}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame()
         mock_cja.getDimensions.return_value = pd.DataFrame()
@@ -1156,7 +1157,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = APIError("API error")
         mock_cjapy.CJA.return_value = mock_cja
         result = show_stats(["dv_test"], output_format="json")
@@ -1171,7 +1172,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = [
             ConnectionError("network issue"),
             {"name": "Healthy DV", "owner": {"name": "Alice"}, "description": ""},
@@ -1204,7 +1205,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
 
         def _get_dv(dv_id: str):
             if failure_stage == "getDataView" and dv_id == "dv_bad":
@@ -1243,7 +1244,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = [
             {"name": "Healthy DV", "owner": {"name": "Alice"}, "description": ""},
             ConnectionError("network issue"),
@@ -1275,7 +1276,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "ERROR", "owner": {}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -1290,7 +1291,7 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "DV", "owner": {}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -1409,7 +1410,7 @@ class TestShowStats:
 
         assert show_stats(["dv_test"]) is False
         captured = capsys.readouterr()
-        assert "Failed to get stats: 'content'" in captured.out
+        assert "Failed to get stats: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -1431,7 +1432,7 @@ class TestShowStats:
         captured = capsys.readouterr()
         assert captured.out == ""
         payload = json.loads(captured.err)
-        assert payload["error"] == "Failed to get stats: 'content'"
+        assert payload["error"] == "Failed to get stats: Adobe sent an answer without the expected data"
         assert payload["error_type"] == "connectivity_error"
 
     @patch("cja_auto_sdr.cli.commands.stats._collect_stats_rows", side_effect=KeyError("name"))
@@ -1448,11 +1449,11 @@ class TestShowStats:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cjapy.CJA.return_value = Mock()
+        mock_cjapy.CJA.return_value = make_cja_mock()
 
         assert show_stats(["dv_test"]) is False
         captured = capsys.readouterr()
-        assert "Failed to get stats: 'name'" in captured.out
+        assert "Failed to get stats: the expected key 'name' is missing" in captured.out
         assert "AEP API" not in captured.out
         assert "OAuth credentials" not in captured.out
 
@@ -1495,7 +1496,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "My DV"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, name_map = resolve_data_view_names(["My DV"], match_mode="exact")
@@ -1508,7 +1509,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "My DV"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, _ = resolve_data_view_names(["my dv"], match_mode="insensitive")
@@ -1520,7 +1521,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "My Data View"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, _ = resolve_data_view_names(["My Dta View"], match_mode="fuzzy")
@@ -1533,7 +1534,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "Production DV"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, _ = resolve_data_view_names(["Productin DV"], match_mode="exact")
@@ -1545,7 +1546,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_test", "name": "Test"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, _ = resolve_data_view_names(["dv_test"])
@@ -1581,7 +1582,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.side_effect = ConnectionError("timed out")
         mock_cjapy.CJA.return_value = mock_cja
 
@@ -1603,7 +1604,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         mock_cache.side_effect = APIError(
             "getDataViews (cache fill) returned error payload: {'statusCode': 503, 'message': 'backend timeout'}"
         )
@@ -1630,7 +1631,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         ids, _ = resolve_data_view_names(["My DV"])
         assert ids == []
 
@@ -1641,7 +1642,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "Other DV"}]
         mock_cjapy.CJA.return_value = mock_cja
         ids, _ = resolve_data_view_names(["nonexistent"], match_mode="insensitive")
@@ -1654,7 +1655,7 @@ class TestResolveDataViewNames:
         from cja_auto_sdr.generator import resolve_data_view_names
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "My DV"},
             {"id": "dv_2", "name": "My DV"},
@@ -1999,7 +2000,7 @@ class TestStatsResolutionFailureContract:
         self, mock_config, mock_cjapy, capsys: pytest.CaptureFixture
     ) -> None:
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.side_effect = [
             {"name": "Healthy DV", "owner": {"name": "Alice"}, "description": ""},
             ConnectionError("not found"),
@@ -2023,7 +2024,7 @@ class TestStatsResolutionFailureContract:
     @staticmethod
     def _mock_one_healthy_dv(mock_config, mock_cjapy) -> None:
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {"name": "Healthy DV", "owner": {"name": "Alice"}, "description": ""}
         mock_cja.getMetrics.return_value = pd.DataFrame({"id": ["m1"]})
         mock_cja.getDimensions.return_value = pd.DataFrame({"id": ["d1"]})
@@ -2115,7 +2116,7 @@ class TestShowStatsNullName:
         from cja_auto_sdr.generator import show_stats
 
         mock_config.return_value = (True, "file", None)
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cja.getDataView.return_value = {
             "id": "dv_test",
             "name": None,

@@ -23,6 +23,8 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import Mock, patch
 
+from cja_auto_sdr.core.json_io import dumps_json
+
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = (
     "cli-version",
@@ -39,7 +41,7 @@ SCENARIOS = (
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str, allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(dumps_json(value, sort_keys=True, default=str, reject_non_finite=True).encode()).hexdigest()
 
 
 def normalized(value):
@@ -82,8 +84,8 @@ def parse_xml(payload):
 def artifact(path):
     path = Path(path)
     if path.suffix == ".json":
-        payload = normalized(json.loads(path.read_text()))
-        payload["data_quality"] = sorted(payload["data_quality"], key=lambda issue: json.dumps(issue, sort_keys=True))
+        payload = normalized(json.loads(path.read_text()))  # noqa: TID251 - mypy does not check scripts
+        payload["data_quality"] = sorted(payload["data_quality"], key=lambda issue: dumps_json(issue, sort_keys=True))
         return payload
     ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with zipfile.ZipFile(path) as archive:
@@ -128,7 +130,7 @@ def artifact(path):
                         {"attributes": {key: value for key, value in row.attrib.items() if key != "r"}, "cells": cells}
                     )
                 if sheet_name == "Data Quality" and rows:
-                    rows = rows[:1] + sorted(rows[1:], key=lambda row: json.dumps(row, sort_keys=True))
+                    rows = rows[:1] + sorted(rows[1:], key=lambda row: dumps_json(row, sort_keys=True))
                 root.remove(root.find("x:sheetData", ns))
                 content[name] = {"rows": rows, "settings": ET.tostring(root, encoding="unicode")}
             else:
@@ -179,7 +181,7 @@ def workload(name, args, directory, stack):
         def validate():
             checker = DataQualityChecker(logger, validation_cache=cache, quiet=True)
             checker.check_all_quality_issues_optimized(metrics, "Metrics", ["id", "name", "type"], ["id", "name"])
-            return sorted(checker.issues, key=lambda issue: json.dumps(issue, sort_keys=True))
+            return sorted(checker.issues, key=lambda issue: dumps_json(issue, sort_keys=True))
 
         validate()
 
@@ -274,7 +276,7 @@ def main():
     if os.environ.get("PYTHONHASHSEED") != "0":
         parser.error("Run with PYTHONHASHSEED=0")
     if args.worker:
-        print(json.dumps(worker(args)))  # noqa: T201
+        print(dumps_json(worker(args)))  # noqa: T201
         return
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
@@ -322,7 +324,7 @@ def main():
             start = perf_counter()
             completed = subprocess.run([*command, *extra], cwd=ROOT, capture_output=True, text=True, check=True)
             wall = perf_counter() - start
-            return ({"digest": digest(completed.stdout)}, wall) if cli else (json.loads(completed.stdout), wall)
+            return ({"digest": digest(completed.stdout)}, wall) if cli else (json.loads(completed.stdout), wall)  # noqa: TID251 - mypy does not check scripts
 
         cold, warm, digests = [], [], set()
         for _ in range(args.samples):
@@ -345,7 +347,7 @@ def main():
             "peak_traced_bytes": memory,
             "correctness_sha256": next(iter(digests)),
         }
-    payload = json.dumps(report, indent=2) + "\n"
+    payload = dumps_json(report, indent=2) + "\n"
     if args.output:
         args.output.write_text(payload)
     else:

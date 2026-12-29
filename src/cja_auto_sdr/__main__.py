@@ -16,12 +16,14 @@ import os
 import shlex
 import sys
 import types
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token as _resolve_long_option_token
 from cja_auto_sdr.cli.standalone_policy import standalone_prevalidation_policy
+from cja_auto_sdr.core.output_streams import escape_missing_characters
 
 # main is the entry point. _COMPLETION_SCRIPTS is read only by the tests.
 __all__ = ["_COMPLETION_SCRIPTS", "main"]
@@ -40,6 +42,7 @@ _SUPPORTED_SHELLS = frozenset({"bash", "zsh", "fish"})
 _COMPLETION_SCRIPT_TEMPLATES: dict[str, str] = {
     "bash": 'eval "$(register-python-argcomplete {command})"',
     "zsh": ('autoload -U bashcompinit && bashcompinit\neval "$(register-python-argcomplete {command})"'),
+    # cja-rule: allow CJA038 an option of argcomplete
     "fish": "register-python-argcomplete --shell fish {command} | source",
 }
 
@@ -262,17 +265,17 @@ def _probe_argparse_parse(args: list[str], argv0: str | None = None) -> _Argpars
     parser.prog = _resolve_program_name(argv0)
     captured_output: list[str] = []
 
-    def _probe_exit(_self, status: int = 0, message: str | None = None) -> None:
+    def _probe_exit(_self: object, status: int = 0, message: str | None = None) -> NoReturn:
         raise _ArgparseProbeExit(status, message)
 
-    def _capture_output(_self, message: str | None, _file=None) -> None:
+    def _capture_output(_self: object, message: str | None, _file: object = None) -> None:
         if message:
             captured_output.append(message)
 
-    parser.exit = types.MethodType(_probe_exit, parser)
+    parser.exit = types.MethodType(_probe_exit, parser)  # type: ignore[method-assign]  # this parser only
     # CPython argparse internals: `_print_message` is overridden so probe parses
     # can capture output without emitting to real stdio.
-    parser._print_message = types.MethodType(_capture_output, parser)
+    parser._print_message = types.MethodType(_capture_output, parser)  # type: ignore[method-assign]  # as above
 
     try:
         namespace = parser.parse_args(args)
@@ -334,12 +337,13 @@ def _resolve_non_version_fast_path_request(
     if namespace is None:
         return None
 
-    if getattr(namespace, "explain_exit_code", None) is not None:
+    explain_exit_code = getattr(namespace, "explain_exit_code", None)
+    if explain_exit_code is not None:
         if getattr(namespace, "data_views", []):
             return None
         if not _fast_path_options_fit_policy(scan.options, "--explain-exit-code"):
             return None
-        return _FastPathRequest(flag="--explain-exit-code", explain_exit_code=int(namespace.explain_exit_code))
+        return _FastPathRequest(flag="--explain-exit-code", explain_exit_code=int(explain_exit_code))
 
     if getattr(namespace, "exit_codes", False):
         if getattr(namespace, "data_views", []):
@@ -455,7 +459,7 @@ def _render_completion_script(shell: str, command_name: str) -> str:
 # Backward-compatible default snippets for tests and static validation.
 # Nothing in this module reads them, so they are listed in __all__.
 _COMPLETION_SCRIPTS: dict[str, str] = {
-    shell: _render_completion_script(shell, _DEFAULT_COMPLETION_COMMAND) for shell in _SUPPORTED_SHELLS
+    shell: _render_completion_script(shell, _DEFAULT_COMPLETION_COMMAND) for shell in sorted(_SUPPORTED_SHELLS)
 }
 
 
@@ -478,7 +482,7 @@ def _explain_exit_code(code: int) -> None:
     explain_exit_code(code)
 
 
-def _handle_completion(shell: str, argv0: str | None = None) -> None:
+def _handle_completion(shell: str, argv0: str | None = None) -> NoReturn:
     """Print the shell completion activation script and exit.
 
     Exits 0 on success, 1 if argcomplete is not installed.
@@ -516,8 +520,58 @@ def _completion_fast_path_shell(argv: list[str]) -> str | None:
     return request.completion_shell
 
 
+@contextmanager
+def _sigterm_as_exit() -> Iterator[None]:
+    """End the run with ``SystemExit(143)`` on SIGTERM.
+
+    The default action kills the process at once. Then the workers of a batch run stay
+    alive with no parent, and an org report leaves its lock.
+    """
+    import signal
+    import threading
+
+    in_main_thread = threading.current_thread() is threading.main_thread()
+    if not in_main_thread or signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+        yield
+        return
+
+    owner = os.getpid()
+
+    def _handler(signum: int, _frame: object) -> None:
+        if os.getpid() != owner:  # A forked worker inherits the handler, but it must just stop.
+            signal.signal(signum, signal.SIG_DFL)
+            signal.raise_signal(signum)
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, _handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
 def main() -> None:
-    """Entry point with fast-path for lightweight flags."""
+    """Run the command line. Ctrl+C, SIGTERM and a closed pipe end it with no traceback."""
+    escape_missing_characters()
+    with _sigterm_as_exit():
+        try:
+            try:
+                _run()
+            finally:
+                # Without the flush, a short text would only fail when the interpreter exits.
+                sys.stdout.flush()
+        except KeyboardInterrupt:
+            print("Interrupted.", file=sys.stderr)
+            raise SystemExit(130) from None
+        except BrokenPipeError:
+            from cja_auto_sdr.core.error_output import discard_stdout
+
+            discard_stdout()
+            raise SystemExit(1) from None
+
+
+def _run() -> None:
+    """Handle the lightweight flags on a fast path, and pass all others to the generator."""
     # Argcomplete shell completion relies on parser-side hooks in
     # parse_arguments(); do not short-circuit fast-path in that mode.
     if _is_argcomplete_completion_active():

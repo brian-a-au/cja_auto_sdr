@@ -12,6 +12,7 @@ Complete command-line interface documentation for the CJA SDR Generator.
   - [General](#general)
   - [Processing](#processing)
   - [Output](#output)
+  - [Options That a Command Does Not Use](#options-that-a-command-does-not-use)
   - [Configuration](#configuration)
   - [Profile Management](#profile-management)
   - [Validation & Testing](#validation--testing)
@@ -190,6 +191,22 @@ An exception inside a validation check or worker fails the run with `DQ_VALIDATI
 >
 > **Note:** `--org-report --format notion` publishes a **lightweight catalog** only — one registry row per data view from the org report summary. It fills Name, Data View ID, Metrics Count, Dimensions Count, owner/dates, and an SDR Page link where a detail page already exists. It does **not** fetch segments, calculated metrics, or derived fields; does **not** run data-quality validation (those columns are left empty, Data Quality shows `unknown`); does **not** create detail pages; and runs serially. For complete rows with all counts and detail pages, use `--batch <ids> --format notion` instead.
 
+### Options That a Command Does Not Use
+
+An option that the command does not use is never ignored without a message. The command runs, its exit code does not change, and a warning on stderr names the option:
+
+```text
+Warning: --workers, --max-issues have no effect with --list-snapshots.
+Warning: --cache-size has no effect without --enable-cache.
+Warning: --filter has no effect with an empty value.
+```
+
+With `--format json`, `--format csv`, `--output -` or `--agent-mode`, where stderr holds only JSON, the same warning is one JSON line: `{"warning": "...", "warning_type": "ineffective_option"}`.
+
+Some options are accepted with every command without a warning, because scripts often add them to each call: `--quiet`, `--no-color`, `--log-level`, `--log-format`, `--production`, `--yes`, `--agent-mode`, `--run-summary-json`, `--config-file`, `--profile`, and the retry options. `--dry-run` also gives no warning for the options of an SDR run.
+
+Only one command runs at a time. When a command line names two commands, the warning names the one that does not run. `--push-to-notion`, `--notion-repair-database`, `--notion-prune-orphans` and `--watch` cannot be combined with another command at all, and the run stops with exit code 1.
+
 ### Configuration
 
 | Option | Description | Default |
@@ -366,7 +383,7 @@ Analyze component usage patterns across all data views in your organization.
 | `--memory-warning MB` | Warn if component index estimated memory exceeds this threshold in MB (0 to disable) | 100 |
 | `--memory-limit MB` | Abort if component index exceeds this size in MB. Protects against OOM for very large orgs | - |
 | `--org-summary` | Show only summary statistics, suppress detailed component lists | False |
-| `--org-verbose` | Include full component lists and detailed breakdowns in output | False |
+| `--org-verbose` | Has no effect at present. The report already holds the full component lists | False |
 
 #### Threshold Options
 
@@ -758,6 +775,7 @@ A value outside the range of its option is a usage error and exits 2.
 | `--retry-base-delay`, `--retry-max-delay` | NaN and infinity are rejected. A negative base delay, or a maximum below the base, exits 1 |
 | `--group-by-field-limit`, `--keep-last`, `--watch-threshold`, `--memory-warning` | 0 or more. The option tables above give the meaning of 0 |
 | `--duplicate-threshold` | 0 or more. With 0, any pair exceeds the threshold |
+| All options that take a whole number | At most 2147483647 |
 | `--similarity-max-dvs`, `--cache-max-age`, `--memory-limit` | 0 or more |
 
 ### Environment Variables
@@ -1641,6 +1659,7 @@ Throughput: 9.7 data views per minute
 | 2 | Policy threshold exceeded or invalid command-line usage (diff changes found, quality gate failed, or org governance threshold exceeded) |
 | 3 | Diff warning threshold exceeded (`--warn-threshold`) |
 | 130 | Interrupted by SIGINT (for example, Ctrl+C) |
+| 143 | Stopped by SIGTERM (for example, by a scheduler) |
 
 > **Note:**
 > - Exit code 2 is intentionally used for CI policy failures that are not runtime crashes.

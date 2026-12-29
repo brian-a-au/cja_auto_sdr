@@ -14,7 +14,7 @@ import random
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, Never, ParamSpec, TypeVar
 
 from cja_auto_sdr.core.config import CircuitBreakerConfig, CircuitState
 from cja_auto_sdr.core.constants import (
@@ -24,8 +24,11 @@ from cja_auto_sdr.core.constants import (
     UPSTREAM_ADAPTER_STATUS_CODES,
 )
 from cja_auto_sdr.core.discovery_exceptions import coerce_http_status_code
-from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, RetryableHTTPError
+from cja_auto_sdr.core.exceptions import CircuitBreakerOpen, RetryableHTTPError, error_text
 from cja_auto_sdr.core.logging import emit_diagnostic
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 # Keys examined on dict-shaped cjapy payloads when recovering the HTTP status code.
 # cjapy (0.3.1 and later) returns parsed JSON and does not inject a snake_case status_code; the
@@ -41,7 +44,7 @@ _STATUS_KEY_CANDIDATES: tuple[str, ...] = (
 _NESTED_STATUS_KEYS: tuple[str, ...] = ("error", "response")
 
 
-def _extract_http_status_code_from_result(result: Any) -> int | None:
+def _extract_http_status_code_from_result(result: object) -> int | None:
     """Best-effort extraction of an HTTP status code from an API result.
 
     Supports:
@@ -79,7 +82,7 @@ def _extract_http_status_code_from_result(result: Any) -> int | None:
     return None
 
 
-def _is_upstream_failure_payload(result: Any) -> bool:
+def _is_upstream_failure_payload(result: object) -> bool:
     """True when a returned payload carries a status in ``UPSTREAM_ADAPTER_STATUS_CODES``.
 
     Used by both ``make_api_call_with_retry`` and ``retry_with_backoff`` to
@@ -91,7 +94,7 @@ def _is_upstream_failure_payload(result: Any) -> bool:
     return status_code is not None and status_code in UPSTREAM_ADAPTER_STATUS_CODES
 
 
-def _parse_env_numeric(value: str | None, cast: Callable[[str], Any]) -> Any | None:
+def _parse_env_numeric(value: str | None, cast: Callable[[str], _NumberT]) -> _NumberT | None:
     """Parse an environment value, returning None when invalid."""
     if value is None:
         return None
@@ -151,6 +154,8 @@ def _effective_retry_config() -> dict[str, Any]:
 
 
 T = TypeVar("T")
+_NumberT = TypeVar("_NumberT", int, float)
+P = ParamSpec("P")
 
 
 class ErrorMessageHelper:
@@ -354,7 +359,7 @@ class ErrorMessageHelper:
             f"Network Error: {error_type}",
             f"{'=' * 60}",
             f"During: {operation}",
-            f"Error details: {error!s}",
+            f"Error details: {error_text(error)}",
             "",
             "Why this happened:",
             f"  {error_info['reason']}",
@@ -549,7 +554,7 @@ class ErrorMessageHelper:
 # Exceptions that should trigger a retry (transient errors).
 # Note: ConnectionError and TimeoutError are subclasses of OSError; we keep
 # them explicit here to document the network-oriented intent.
-RETRYABLE_EXCEPTIONS: tuple[type, ...] = (
+RETRYABLE_EXCEPTIONS: tuple[type[Exception], ...] = (
     ConnectionError,
     TimeoutError,
     OSError,  # Includes network-related errors
@@ -592,7 +597,7 @@ class CircuitBreaker:
             raise CircuitBreakerOpen()
     """
 
-    def __init__(self, config: CircuitBreakerConfig = None, logger: logging.Logger | None = None):
+    def __init__(self, config: CircuitBreakerConfig | None = None, logger: AnyLogger | None = None):
         """
         Initialize the circuit breaker.
 
@@ -600,7 +605,7 @@ class CircuitBreaker:
             config: Configuration settings (uses defaults if not provided)
             logger: Logger instance for state change logging
         """
-        self.config = config or CircuitBreakerConfig()
+        self.config = config if config is not None else CircuitBreakerConfig()
         self.logger = logger or logging.getLogger(__name__)
 
         self._state = CircuitState.CLOSED
@@ -757,7 +762,7 @@ class CircuitBreaker:
             self._last_state_change_time = time.monotonic()
             self.logger.debug("Circuit breaker reset to CLOSED state")
 
-    def __call__(self, func: Callable[..., T]) -> Callable[..., T]:
+    def __call__(self, func: Callable[P, T]) -> Callable[P, T]:
         """
         Use as a decorator for functions.
 
@@ -768,7 +773,7 @@ class CircuitBreaker:
         """
 
         @functools.wraps(func)
-        def wrapper(*args, **kwargs) -> T:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
             if not self.allow_request():
                 stats = self.get_statistics()
                 raise CircuitBreakerOpen(
@@ -792,9 +797,9 @@ def retry_with_backoff(
     max_delay: float | None = None,
     exponential_base: int | None = None,
     jitter: bool | None = None,
-    retryable_exceptions: tuple[type, ...] | None = None,
-    logger: logging.Logger | None = None,
-) -> Callable[[Callable[..., T]], Callable[..., T]]:
+    retryable_exceptions: tuple[type[Exception], ...] | None = None,
+    logger: AnyLogger | None = None,
+) -> Callable[[Callable[P, T]], Callable[P, T]]:
     """
     Decorator that implements retry logic with exponential backoff.
 
@@ -830,9 +835,9 @@ def retry_with_backoff(
     _jitter = jitter if jitter is not None else DEFAULT_RETRY_CONFIG["jitter"]
     _retryable_exceptions = retryable_exceptions if retryable_exceptions is not None else RETRYABLE_EXCEPTIONS
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[P, T]) -> Callable[P, T]:
         @functools.wraps(func)
-        def wrapper(*args, **kwargs) -> Any:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
             _logger = logger or logging.getLogger(__name__)
 
             for attempt in range(_max_retries + 1):  # +1 for initial attempt
@@ -889,7 +894,7 @@ def retry_with_backoff(
                     Exception
                 ) as e:  # Intentional: Retry loop must catch all to distinguish retryable vs non-retryable
                     # Non-retryable exception, raise immediately
-                    _logger.error("%s failed with non-retryable error: %s", func.__name__, e)
+                    _logger.error("%s failed with non-retryable error: %s", func.__name__, error_text(e))
                     raise
 
             # Defensive guard: should be unreachable since the last attempt
@@ -902,12 +907,12 @@ def retry_with_backoff(
 
 
 def make_api_call_with_retry(
-    api_func: Callable[..., T],
-    *args: Any,
-    logger: logging.Logger | None = None,
+    api_func: Callable[[], T],
+    *args: Never,
+    logger: AnyLogger | None = None,
     operation_name: str = "API call",
     circuit_breaker: CircuitBreaker | None = None,
-    **kwargs: Any,
+    **kwargs: Never,
 ) -> T:
     """
     Execute an API call with retry logic and optional circuit breaker.
@@ -916,7 +921,9 @@ def make_api_call_with_retry(
     you need more control or are calling methods on objects.
 
     Args:
-        api_func: The API function to call
+        api_func: The API call, with its arguments bound: ``partial(cja.getMetrics, data_view_id)``.
+            mypy checks the arguments of a ``partial``. It cannot check arguments that are passed
+            on, so ``*args`` and ``**kwargs`` are typed ``Never`` and src/ must not use them.
         *args: Positional arguments to pass to the function
         logger: Logger instance for retry messages
         operation_name: Human-readable name for logging
@@ -932,8 +939,7 @@ def make_api_call_with_retry(
 
     Example:
         result = make_api_call_with_retry(
-            cja.getMetrics,
-            data_view_id,
+            partial(cja.getMetrics, data_view_id),
             logger=logger,
             operation_name="getMetrics",
             circuit_breaker=my_circuit_breaker
@@ -971,17 +977,17 @@ def make_api_call_with_retry(
             # already retried 429/500/502/503/504 before this payload reached us.
             # We don't retry again (that stacks), but we must signal the failure
             # so repeated 5xx/429 trips the breaker and telemetry stays coherent.
-            is_upstream_failure = status_code is not None and status_code in UPSTREAM_ADAPTER_STATUS_CODES
+            upstream_status = status_code if status_code in UPSTREAM_ADAPTER_STATUS_CODES else None
 
-            if attempt > 0 and not is_upstream_failure:
+            if attempt > 0 and upstream_status is None:
                 _logger.info("✓ %s succeeded on attempt %s/%s", operation_name, attempt + 1, max_retries + 1)
 
             if circuit_breaker is not None:
-                if is_upstream_failure:
+                if upstream_status is not None:
                     circuit_breaker.record_failure(
                         RetryableHTTPError(
-                            status_code,
-                            f"Adapter-exhausted upstream status {status_code} from {operation_name}",
+                            upstream_status,
+                            f"Adapter-exhausted upstream status {upstream_status} from {operation_name}",
                         ),
                     )
                 else:
@@ -1002,7 +1008,7 @@ def make_api_call_with_retry(
                     error_msg = ErrorMessageHelper.get_network_error_message(e, operation=operation_name)
                     _logger.error("\n" + error_msg)
                 else:  # pragma: no cover — RETRYABLE_EXCEPTIONS exhausted above
-                    _logger.error("Error: %s", e)
+                    _logger.error("Error: %s", error_text(e))
                     _logger.error(
                         "Troubleshooting: Check network connectivity, verify API credentials, or try again later",
                     )
@@ -1021,13 +1027,13 @@ def make_api_call_with_retry(
                 operation_name,
                 attempt + 1,
                 max_retries + 1,
-                e,
+                error_text(e),
                 delay,
             )
             time.sleep(delay)
         except Exception as e:  # Intentional: Retry loop must catch all to distinguish retryable vs non-retryable
             # Non-retryable exception
-            _logger.error("%s failed with non-retryable error: %s", operation_name, e)
+            _logger.error("%s failed with non-retryable error: %s", operation_name, error_text(e))
             # Record failure to circuit breaker
             if circuit_breaker is not None:
                 circuit_breaker.record_failure(e)

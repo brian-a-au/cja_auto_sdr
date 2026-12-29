@@ -16,16 +16,20 @@ record instead, so a script can read every line of stderr as JSON.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 from cja_auto_sdr.core.constants import CREDENTIAL_FIELDS, ENV_VAR_MAPPING, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.error_policies import RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS
+from cja_auto_sdr.core.exceptions import error_text
+from cja_auto_sdr.core.json_io import dumps_json, parse_json
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = [
     "CONFIG_CHECK_SCHEMA",
@@ -84,7 +88,7 @@ _GROUP_OR_OTHER_READ = 0o044
 _PRIVATE_DIR_MODE = 0o700
 
 
-def mask_client_id(client_id: Any) -> str:
+def mask_client_id(client_id: object) -> str:
     """Return the client ID as its first 4 characters, ``****``, and its last 4.
 
     A client ID of 8 characters or fewer is shown as ``****``. Every place that
@@ -93,6 +97,7 @@ def mask_client_id(client_id: Any) -> str:
     text = client_id if isinstance(client_id, str) else ""
     if len(text) <= _CLIENT_ID_VISIBLE_CHARS * 2:
         return HIDDEN_VALUE_DISPLAY
+    # cja-rule: allow CJA012 this is the mask of the client ID
     return f"{text[:_CLIENT_ID_VISIBLE_CHARS]}{HIDDEN_VALUE_DISPLAY}{text[-_CLIENT_ID_VISIBLE_CHARS:]}"
 
 
@@ -119,12 +124,15 @@ def _command_line_asks_for_json_logs() -> bool:
     chosen = os.environ.get("LOG_FORMAT", "")
     agent_mode = False
     for index, word in enumerate(words):
+        # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
         if word == "--agent-mode":
             agent_mode = True
+        # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
         elif word == "--log-format" and index + 1 < len(words):
             chosen = words[index + 1]
         elif word.startswith("--log-format="):
             chosen = word.split("=", 1)[1]
+    # cja-rule: allow CJA010 a line before the options are read; main() sets the format later
     explicit = any(word == "--log-format" or word.startswith("--log-format=") for word in words)
     if agent_mode and not explicit:
         return True
@@ -139,18 +147,18 @@ def _json_log_lines() -> bool:
     return _command_line_asks_for_json_logs()
 
 
-class _CurrentStderrHandler(logging.StreamHandler):
+class _CurrentStderrHandler(logging.StreamHandler[TextIO]):
     """A handler that writes to whatever ``sys.stderr`` is when the record comes."""
 
     def __init__(self) -> None:
         logging.Handler.__init__(self)
 
     @property
-    def stream(self) -> Any:
+    def stream(self) -> TextIO:
         return sys.stderr
 
     @stream.setter
-    def stream(self, _value: Any) -> None:
+    def stream(self, _value: object) -> None:
         """Ignore the stream that ``StreamHandler`` wants to keep."""
 
 
@@ -266,7 +274,7 @@ def emit_error(code: str, message: str, *, missing: list[str] | None = None) -> 
 
 def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> None:
     """Say whether ``--profile`` and ``--config-file`` were given in this run."""
-    os.environ[LOOKUP_FLAGS_VARIABLE] = json.dumps(
+    os.environ[LOOKUP_FLAGS_VARIABLE] = dumps_json(
         {"profile_from_flag": bool(profile_from_flag), "config_file_given": bool(config_file_given)}
     )
 
@@ -274,7 +282,7 @@ def set_lookup_flags(*, profile_from_flag: bool, config_file_given: bool) -> Non
 def lookup_flags() -> tuple[bool, bool] | None:
     """Return ``(profile_from_flag, config_file_given)``, or None when main() did not set them."""
     try:
-        flags = json.loads(os.environ.get(LOOKUP_FLAGS_VARIABLE, ""))
+        flags = parse_json(os.environ.get(LOOKUP_FLAGS_VARIABLE, ""))
     except ValueError:
         return None
     if not isinstance(flags, dict):
@@ -359,12 +367,13 @@ def make_private_dirs(path: Path) -> None:
             if _file_modes_apply():
                 part.mkdir(mode=_PRIVATE_DIR_MODE)
             else:
+                # cja-rule: allow CJA035 this is the Windows branch of make_private_dirs()
                 part.mkdir()
-        except FileExistsError:
+        except FileExistsError:  # noqa: S112 - the folder exists, which is the goal
             continue
         if _file_modes_apply():
             # The mode given to mkdir is cut by the umask, so set the exact mode too.
-            os.chmod(part, _PRIVATE_DIR_MODE)
+            os.chmod(part, _PRIVATE_DIR_MODE)  # noqa: TID251 - mkdir gave the mode, and the umask can cut it
     if not os.path.isdir(path):
         raise FileExistsError(f"{path} exists and is not a folder")
 
@@ -372,7 +381,7 @@ def make_private_dirs(path: Path) -> None:
 # ==================== FILE KEYS ====================
 
 
-def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: logging.Logger) -> None:
+def note_file_keys(payload: Mapping[str, Any], path: str | Path, logger: AnyLogger) -> None:
     """Report the keys of a credential file that the tool does not read.
 
     A key the tool does not know gives one debug line that names the key. A
@@ -424,6 +433,9 @@ def notion_setting(name: str) -> str | None:
     return os.environ.get(name) or read_dotenv_settings([name]).get(name)
 
 
+_DOTENV_READ_EXCEPTIONS: tuple[type[Exception], ...] = (ImportError, *RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS)
+
+
 def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
     """Return the values that ``.env`` in the working folder gives for *names*. Never raises.
 
@@ -442,8 +454,8 @@ def read_dotenv_settings(names: Iterable[str]) -> dict[str, str]:
         from dotenv import dotenv_values
 
         written = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
-    except (ImportError, *RECOVERABLE_DOTENV_BOOTSTRAP_EXCEPTIONS) as e:
-        logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, e)
+    except _DOTENV_READ_EXCEPTIONS as e:
+        logging.getLogger(__name__).debug("Cannot read %s for other settings: %s", path, error_text(e))
         return {}
     blocked = {*ENV_VAR_MAPPING.values(), "CJA_PROFILE"}
     wanted = set(names) - blocked

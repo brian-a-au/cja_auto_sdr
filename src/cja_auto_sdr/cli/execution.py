@@ -11,10 +11,13 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from cja_auto_sdr.cli.option_resolution import resolve_long_option_token
 from cja_auto_sdr.core.credential_notices import notion_setting
+from cja_auto_sdr.core.error_output import name_output_files, report_error, report_failed_result
+from cja_auto_sdr.core.lazy import LazyModule
 
 __all__ = [
     "dispatch_inventory_summary_mode",
@@ -25,10 +28,19 @@ __all__ = [
 ]
 
 
-def _generator_module():
+def _generator_module() -> ModuleType:
+    """Return the generator module. Tests replace this function to put a stand-in there."""
     from cja_auto_sdr import generator as _generator
 
     return _generator
+
+
+if TYPE_CHECKING:
+    from cja_auto_sdr import generator
+    from cja_auto_sdr.core.config import APITuningConfig, CircuitBreakerConfig
+    from cja_auto_sdr.pipeline.models import ProcessingResult
+else:
+    generator = LazyModule(__name__, "_generator_module")
 
 
 def validate_json_typed_format(args: argparse.Namespace, *, output_format: str | None = None) -> None:
@@ -49,8 +61,6 @@ def validate_json_typed_format(args: argparse.Namespace, *, output_format: str |
 
 def resolve_inventory_mode_configuration(args: argparse.Namespace, *, argv: list[str]) -> list[str]:
     """Validate inventory CLI combinations and return CLI-order inventory ordering."""
-    generator = _generator_module()
-
     has_inventory = any(
         (
             getattr(args, "include_derived_inventory", False),
@@ -143,15 +153,12 @@ def dispatch_inventory_summary_mode(
     run_state: dict[str, Any] | None = None,
 ) -> None:
     """Handle ``--inventory-summary`` mode and exit."""
-    generator = _generator_module()
-
     output_file = getattr(args, "output", None)
     if output_file and len(data_views) > 1:
-        print(
-            generator.ConsoleColors.error(
-                "ERROR: --output with --inventory-summary takes one data view; use --output-dir for several."
-            ),
-            file=sys.stderr,
+        report_error(
+            "--output with --inventory-summary takes one data view; use --output-dir for several. "
+            f"The arguments match {len(data_views)} data views: {', '.join(data_views)}",
+            error_type="invalid_arguments",
         )
         sys.exit(1)
 
@@ -167,6 +174,14 @@ def dispatch_inventory_summary_mode(
         summary_format = "json"
     else:
         summary_format = args.format if args.format in ("json", "all") else "console"
+        if args.format not in (None, "json", "all", "console"):
+            print(
+                generator.ConsoleColors.warning(
+                    f"Warning: --format {args.format} is not supported with --inventory-summary "
+                    "(supported: all, json); printing the summary on the console."
+                ),
+                file=sys.stderr,
+            )
     if run_state is not None:
         run_state["output_format"] = summary_format
         run_state["details"] = {"operation_success": True}
@@ -194,10 +209,7 @@ def dispatch_inventory_summary_mode(
                 used_file_names=used_file_names,
             )
         except OSError as e:
-            print(
-                generator.ConsoleColors.error(f"ERROR: Failed to write the inventory summary of {dv_id}: {e}"),
-                file=sys.stderr,
-            )
+            report_error(f"Failed to write the inventory summary of {dv_id}: {e}", error_type="output_error")
             summary = {"error": str(e)}
         # A requested inventory that could not be read is a failure too: its numbers are missing.
         if isinstance(summary, dict) and (
@@ -217,8 +229,6 @@ def dispatch_inventory_summary_mode(
 
 
 def _confirm_large_batch(args: argparse.Namespace, *, data_views: list[str]) -> None:
-    generator = _generator_module()
-
     large_batch_threshold = 20
     if (
         len(data_views) < large_batch_threshold
@@ -311,8 +321,6 @@ def prepare_sdr_execution_context(
     run_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prepare validated SDR execution settings and dispatch early execution-only exits."""
-    generator = _generator_module()
-
     _confirm_large_batch(args, data_views=data_views)
 
     if not args.quiet and show_processing_count:
@@ -384,30 +392,21 @@ def prepare_sdr_execution_context(
     )
     if not output_access_ok:
         if access_reason == "not_directory":
-            print(
-                generator.ConsoleColors.error(f"ERROR: Output directory {resolved_output_dir}: not a directory"),
-                file=sys.stderr,
-            )
+            report_error(f"Output directory {resolved_output_dir}: not a directory", error_type="output_error")
         elif access_reason == "parent_not_directory" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not a directory",
+                error_type="output_error",
             )
         elif access_reason == "parent_not_writable" and parent_dir is not None:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: cannot create — parent {parent_dir} is not writable",
+                error_type="output_error",
             )
         else:
-            print(
-                generator.ConsoleColors.error(
-                    f"ERROR: Output directory {resolved_output_dir}: not writable. Check permissions and try again"
-                ),
-                file=sys.stderr,
+            report_error(
+                f"Output directory {resolved_output_dir}: not writable. Check permissions and try again",
+                error_type="output_error",
             )
         sys.exit(1)
 
@@ -419,7 +418,7 @@ def prepare_sdr_execution_context(
             min_workers=getattr(args, "api_min_workers", 1),
             max_workers=getattr(args, "api_max_workers", 10),
         )
-        if not args.quiet:
+        if not args.quiet and not getattr(args, "inventory_summary", False):
             print(
                 generator.ConsoleColors.info(
                     f"API auto-tuning enabled (workers: {api_tuning_config.min_workers}-{api_tuning_config.max_workers})",
@@ -432,7 +431,7 @@ def prepare_sdr_execution_context(
             failure_threshold=getattr(args, "circuit_failure_threshold", 5),
             timeout_seconds=getattr(args, "circuit_timeout", 30.0),
         )
-        if not args.quiet:
+        if not args.quiet and not getattr(args, "inventory_summary", False):
             print(
                 generator.ConsoleColors.info(
                     f"Circuit breaker enabled (threshold: {circuit_breaker_config.failure_threshold}, timeout: {circuit_breaker_config.timeout_seconds}s)",
@@ -482,11 +481,9 @@ def _run_quality_report_mode(
     effective_log_level: str,
     sdr_format: str,
     processing_start_time: float,
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     successful_results: list[Any] = []
     quality_report_results: list[Any] = []
     processed_results: list[Any] = []
@@ -545,10 +542,7 @@ def _run_quality_report_mode(
         else:
             overall_failure = True
             processing_failures_detected = True
-            print(
-                generator.ConsoleColors.error(f"FAILED: {result.data_view_id} - {result.error_message}"),
-                file=sys.stderr,
-            )
+            report_failed_result(result, with_id=True)
             if not args.continue_on_error:
                 break
 
@@ -576,11 +570,9 @@ def _run_batch_mode(
     workers_auto: bool,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     if workers_auto:
         args.workers = generator.auto_detect_workers(num_data_views=len(data_views))
         if not args.quiet:
@@ -604,6 +596,14 @@ def _run_batch_mode(
         scope="with --batch",
         hint="use --output-dir to choose the folder for batch output",
     )
+    # --agent-mode sets --output - for every command, so only an option that the user typed is named.
+    output = getattr(args, "output", None)
+    if output in ("-", "stdout") and "output" in (getattr(args, "options_given", None) or ()):
+        generator._print_setting_warning(
+            args,
+            f"--output {output} is ignored with --batch, because a batch writes a file for each data view",
+            warning_type="ineffective_option",
+        )
 
     processor = generator.BatchProcessor(
         config_file=args.config_file,
@@ -649,6 +649,7 @@ def _run_batch_mode(
     results = processor.process_batch(data_views)
     successful_results = list(results.get("successful", []))
     processed_results = successful_results + list(results.get("failed", []))
+    name_output_files(path for result in processed_results for path in result.emitted_output_files)
 
     total_runtime = time.monotonic() - processing_start_time
     if not args.quiet:
@@ -687,16 +688,21 @@ def _inventory_count(statuses: Mapping[str, str], inv_type: str, count: int) -> 
     return "unavailable" if statuses.get(inv_type) == "failed" else count
 
 
+def _component_counts_text(result: ProcessingResult) -> str:
+    """Return the counts for people, with N/A for a type that could not be read."""
+    metrics = "N/A" if "metrics" in result.unread_components else result.metrics_count
+    dimensions = "N/A" if "dimensions" in result.unread_components else result.dimensions_count
+    return f"Metrics: {metrics}, Dimensions: {dimensions}"
+
+
 def _print_single_mode_inventory_summary(
-    result: Any,
+    result: ProcessingResult,
     *,
     inventory_order: list[str],
     include_segments: bool,
     include_calculated: bool,
     include_derived: bool,
 ) -> None:
-    generator = _generator_module()
-
     if not (include_segments or include_calculated or include_derived):
         return
 
@@ -733,15 +739,13 @@ def _print_single_mode_inventory_summary(
         )
 
 
-def _handle_single_mode_git_commit(args: argparse.Namespace, result: Any) -> bool:
+def _handle_single_mode_git_commit(args: argparse.Namespace, result: ProcessingResult) -> bool:
     """Run the optional --git-commit step.
 
     Returns False when the Git step failed and must fail the run (inconclusive
     repository probe, failed init, failed snapshot re-fetch, or failed commit);
     True otherwise, including when --git-commit was not requested.
     """
-    generator = _generator_module()
-
     if not getattr(args, "git_commit", False):
         return True
 
@@ -858,9 +862,7 @@ def _run_batch_git_commits(
     return all_ok
 
 
-def _handle_single_mode_open(args: argparse.Namespace, result: Any) -> None:
-    generator = _generator_module()
-
+def _handle_single_mode_open(args: argparse.Namespace, result: ProcessingResult) -> None:
     if not (getattr(args, "open", False) and result.emitted_output_files):
         return
 
@@ -883,11 +885,9 @@ def _run_single_mode(
     processing_start_time: float,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
 ) -> dict[str, Any]:
-    generator = _generator_module()
-
     # When streaming the SDR JSON to stdout (--output stdout/- with --format json),
     # keep stdout clean by routing all human-facing output to stderr.
     stdout_mode = str(getattr(args, "output", None)) in ("-", "stdout") and sdr_format == "json"
@@ -941,6 +941,7 @@ def _run_single_mode(
         log_to_stderr=bool(getattr(args, "agent_mode", False)),
     )
     processed_results = [result]
+    name_output_files(result.emitted_output_files)
     git_step_ok = True
 
     total_runtime = time.monotonic() - processing_start_time
@@ -957,7 +958,7 @@ def _run_single_mode(
             _summary(
                 generator.ConsoleColors.success(f"SUCCESS: Quality validation completed for {result.data_view_name}")
             )
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {_component_counts_text(result)}")
             _summary(f"  Data Quality Issues: {result.dq_issues_count}")
         else:
             _summary(generator.ConsoleColors.success(f"SUCCESS: SDR generated for {result.data_view_name}"))
@@ -968,7 +969,7 @@ def _run_single_mode(
             else:
                 _summary(f"  Output: {result.output_file}")
             _summary(f"  Size: {result.file_size_formatted}")
-            _summary(f"  Metrics: {result.metrics_count}, Dimensions: {result.dimensions_count}")
+            _summary(f"  {_component_counts_text(result)}")
             if result.dq_issues_count > 0:
                 _summary(generator.ConsoleColors.warning(f"  Data Quality Issues: {result.dq_issues_count}"))
 
@@ -987,7 +988,7 @@ def _run_single_mode(
                 _handle_single_mode_open(args, result)
     else:
         successful_results = []
-        _note(generator.ConsoleColors.error(f"FAILED: {result.error_message}"))
+        report_failed_result(result, file=report_stream)
 
     _summary(generator.ConsoleColors.bold(f"Total runtime: {total_runtime:.1f}s"))
 
@@ -1010,8 +1011,8 @@ def execute_sdr_processing_modes(
     workers_auto: bool,
     quality_report_only: bool,
     inventory_order: list[str],
-    api_tuning_config: Any,
-    circuit_breaker_config: Any,
+    api_tuning_config: APITuningConfig | None,
+    circuit_breaker_config: CircuitBreakerConfig | None,
     workers_requested_value: str | int | None = None,
     api_auto_tune_requested: bool = False,
     circuit_breaker_enabled: bool = False,

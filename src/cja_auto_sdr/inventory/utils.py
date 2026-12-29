@@ -16,10 +16,17 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Iterator, Mapping
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
+
+from cja_auto_sdr.core.api_types import api_text
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import ComponentPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 __version__ = "1.0.0"
 
@@ -27,7 +34,7 @@ __version__ = "1.0.0"
 # ==================== DATE FORMATTING ====================
 
 
-def format_iso_date(iso_date: Any) -> str:
+def format_iso_date(iso_date: object) -> str:
     """Format ISO date string to readable format (YYYY-MM-DD HH:MM).
 
     Args:
@@ -36,7 +43,7 @@ def format_iso_date(iso_date: Any) -> str:
     Returns:
         Formatted date string or "-" if invalid/empty
     """
-    if iso_date is None:
+    if iso_date is None or _is_missing_cell(iso_date):
         return "-"
     value = iso_date if isinstance(iso_date, str) else str(iso_date)
     value = value.strip()
@@ -55,7 +62,7 @@ def format_iso_date(iso_date: Any) -> str:
 # ==================== OWNER/TAGS EXTRACTION ====================
 
 
-def extract_owner(owner_data: Any) -> tuple[str, str]:
+def extract_owner(owner_data: object) -> tuple[str, str]:
     """Extract owner name and ID from CJA API owner field.
 
     Args:
@@ -65,20 +72,21 @@ def extract_owner(owner_data: Any) -> tuple[str, str]:
         Tuple of (owner_name, owner_id)
     """
     if isinstance(owner_data, dict):
-        owner_id: Any = ""
+        owner_id: Any = ""  # a number stays a number
         # Real CJA owner objects carry {imsUserId, ownerId, name, type}
         for key in ("id", "ownerId", "imsUserId", "login"):
             candidate = owner_data.get(key)
             if candidate is not None and candidate != "":
                 owner_id = candidate
                 break
-        return (owner_data.get("name", ""), owner_id)
-    if owner_data:
+        return (api_text(owner_data.get("name")), owner_id)
+    if not _is_missing_cell(owner_data) and owner_data:
         return (str(owner_data), "")
     return ("", "")
 
 
-def extract_tags(tags_data: Any) -> list[str]:
+# cja-rule: allow CJA022 discovery drops a tag with no name, and the inventory keeps it
+def extract_tags(tags_data: object) -> list[str]:
     """Extract tag names from CJA API tags field.
 
     Args:
@@ -89,23 +97,27 @@ def extract_tags(tags_data: Any) -> list[str]:
     """
     if isinstance(tags_data, list):
         names = [t.get("name") if isinstance(t, dict) else str(t) for t in tags_data]
-        return [str(t) if name is None else name for t, name in zip(tags_data, names, strict=True)]
+        # A name that is not text would stop the join of the names in the reports
+        return [
+            name if isinstance(name, str) else coerce_scalar_text(name) or str(t)
+            for t, name in zip(tags_data, names, strict=True)
+        ]
     return []
 
 
 # ==================== API RESPONSE HANDLING ====================
 
 
-def _is_missing_cell(value: Any) -> bool:
+def _is_missing_cell(value: object) -> bool:
     """True for the values with which pandas marks a missing cell. None is a real API value and stays."""
     return value is pd.NA or value is pd.NaT or (isinstance(value, float) and math.isnan(value))
 
 
 def normalize_api_response(
-    response: Any,
+    response: object,
     response_type: str = "items",
-    logger: logging.Logger | None = None,
-) -> list[dict[str, Any]] | None:
+    logger: AnyLogger | None = None,
+) -> list[ComponentPayload] | None:
     """Normalize CJA API responses (DataFrame or list) to list of dicts.
 
     Args:
@@ -127,10 +139,11 @@ def normalize_api_response(
             log.info(f"No {response_type} found (empty DataFrame)")
             return None
         # A key that only some items have is NaN for the others. Drop it, so that the builders see a missing key.
-        return [
-            {key: value for key, value in record.items() if not _is_missing_cell(value)}
+        rows: object = [
+            {str(key): value for key, value in record.items() if not _is_missing_cell(value)}
             for record in response.to_dict("records")
         ]
+        return cast("list[ComponentPayload]", rows)
 
     if isinstance(response, list):
         if not response:
@@ -145,7 +158,7 @@ def normalize_api_response(
 # ==================== REFERENCE NAME EXTRACTION ====================
 
 
-def extract_short_name(full_id: Any, separator: str = "/") -> str:
+def extract_short_name(full_id: object, separator: str = "/") -> str:
     """Extract short name from full path-like ID.
 
     Examples:
@@ -170,33 +183,82 @@ def extract_short_name(full_id: Any, separator: str = "/") -> str:
                 return ""
         elif hasattr(is_na, "all") and bool(is_na.all()):
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
 
-    full_id = str(full_id).strip()
-    if not full_id:
+    text = str(full_id).strip()
+    if not text:
         return ""
-    if separator in full_id:
-        return full_id.split(separator)[-1]
+    if separator in text:
+        return text.split(separator)[-1]
     # Also handle dot notation (XDM paths)
-    if "." in full_id:
-        return full_id.split(".")[-1]
-    return full_id
+    if "." in text:
+        return text.split(".")[-1]
+    return text
 
 
 # ==================== NORMALIZATION HELPERS ====================
 
 
-def normalize_func_name(value: Any) -> str:
+def normalize_func_name(value: object) -> str:
     """Normalize function names to comparable string keys."""
     if isinstance(value, str):
         return value.strip()
     return ""
 
 
-def coerce_scalar_text(value: Any) -> str:
+# Keys that hold the parts of a formula or of a segment condition. The inventory builders and the
+# reference mask of the diff read a definition with child_nodes() and these keys.
+FORMULA_CHILD_KEYS = (
+    "col1",
+    "col2",
+    "col",
+    "metric",
+    "val",
+    "formula",
+    "then",
+    "else",
+    "left",
+    "right",
+    "condition",
+    "cond",
+    "field",
+    "value",
+    "operand",
+    "dividend",
+    "divisor",
+    "success-metric",  # Experiment functions, e.g. waskr-lift
+    "operands",
+    "values",
+    "metrics",
+    "columns",
+    "cols",
+    "filters",
+)
+# 'checkpoints' holds the steps of a sequence, 'stream' does so in CJA payloads.
+SEGMENT_CHILD_KEYS = ("pred", "preds", "container", "exclude", "checkpoints", "stream")
+# CJA wraps what a condition compares: {"func": "attr", "name": "variables/x"} for a dimension and
+# {"func": "event", "name": "metrics/y"} for a metric, also inside aggregates such as
+# {"func": "total", "evt": {...}}. 'attribute' is what a sequence step holds constant.
+SEGMENT_OPERAND_KEYS = ("val", "evt", "attribute", "field")
+
+
+def child_nodes(node: dict[str, Any], known_keys: tuple[str, ...]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield ``(key, child)`` for each node inside *node*, also for the items of lists.
+
+    A dictionary under a known key is a node. Under any other key it is a node when it has a
+    ``func``, so that a function that this version does not know keeps its references.
+    """
+    for key in (*known_keys, *(key for key in node if key not in known_keys)):
+        value = node.get(key)
+        for child in value if isinstance(value, list) else (value,):
+            if isinstance(child, dict) and (key in known_keys or "func" in child):
+                yield key, child
+
+
+def coerce_scalar_text(value: object) -> str:
     """Convert scalar values to text while ignoring null/object payloads."""
     if value is None:
         return ""
@@ -207,7 +269,7 @@ def coerce_scalar_text(value: Any) -> str:
         is_na = pd.isna(value)
         if isinstance(is_na, bool) and is_na:
             return ""
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: S110 - no single answer means not missing
         # pd.isna cannot give a single yes or no for this value, so it is not treated as missing.
         # The value is turned into text below.
         pass
@@ -218,7 +280,7 @@ def coerce_scalar_text(value: Any) -> str:
             if iso_value is None:
                 return ""
             return str(iso_value).strip()
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # noqa: S110 - the value is turned into text below
             pass
 
     if pd.api.types.is_scalar(value):
@@ -226,7 +288,7 @@ def coerce_scalar_text(value: Any) -> str:
     return ""
 
 
-def coerce_display_text(value: Any, fallback: str = "") -> str:
+def coerce_display_text(value: object, fallback: str = "") -> str:
     """Normalize text values for summaries/dataclass fields."""
     normalized = coerce_scalar_text(value)
     return normalized or fallback
@@ -281,7 +343,7 @@ class BatchProcessingStats:
     providing visibility into data quality issues.
     """
 
-    def __init__(self, logger: logging.Logger | None = None):
+    def __init__(self, logger: AnyLogger | None = None):
         self.processed = 0
         self.skipped = 0
         self.errors: list[str] = []
@@ -344,10 +406,10 @@ class BatchProcessingStats:
 
 
 def validate_required_id(
-    item_data: dict[str, Any],
+    item_data: Mapping[str, object],
     id_field: str = "id",
     name_field: str = "name",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> str | None:
     """Validate that an item has a required ID field.
 

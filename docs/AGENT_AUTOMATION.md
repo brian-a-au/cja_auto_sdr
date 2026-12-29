@@ -64,6 +64,7 @@ uv run cja_auto_sdr <dv_id> --format json --run-summary-json -
 
 `--output -` implies `--quiet`, so stdout contains only the payload and stderr contains any log output.
 Single-SDR generation streams the SDR JSON to stdout when you pass `--format json --output -`; a `--output <file>` path writes the single-file formats (`json`, `html`, `markdown`, `excel`) to that path. Multi-file formats (`csv`, `all`, `ossie`) and `notion` keep auto-naming under `--output-dir`.
+When a report cannot go to stdout, for example an Excel file with `--agent-mode`, stderr has one line `{"output_file": "<path>"}` for each file that an SDR, batch or diff run wrote. An explicit `--quiet` turns these lines off.
 
 `--format ossie` writes two JSON files for AI agents and other tools: `<base>.ossie.json`, an Apache Ossie semantic model of the data view with the business definitions, and `<base>.ossie.portability.json`, a report with one row for every component. Both files have sorted keys and no timestamps, so the same data view gives the same bytes. See [OUTPUT_FORMATS.md](OUTPUT_FORMATS.md#8-apache-ossie-format).
 
@@ -604,8 +605,9 @@ fi
 | Symptom                                  | Likely Cause                                   | Fix                                                                                              |
 |------------------------------------------|------------------------------------------------|--------------------------------------------------------------------------------------------------|
 | Exit 1 with `error_type: configuration_error` | Missing or expired credentials             | Verify `ORG_ID`, `CLIENT_ID`, `SECRET` env vars are set and the secret has not expired           |
-| Exit 1 with `error_type: api_error`      | API connectivity failure or rate limit         | Check network access to Adobe IMS/CJA endpoints; implement retry with `--max-retries` and `--retry-max-delay` |
+| Exit 1 with `error_type: connectivity_error` | API connectivity failure or rate limit         | Check network access to Adobe IMS/CJA endpoints; implement retry with `--max-retries` and `--retry-max-delay` |
 | Exit 1 with `error_type: output_error`   | The `--output` path is a directory or cannot be written | Choose a writable file path for `--output`                                                       |
+| Exit 1 with `error_type: not_processed` | A batch stopped at the first failed data view, and this one was still waiting | Fix the failed data view, or add `--continue-on-error`, and run this one again |
 | Stale snapshot comparison misses changes | Snapshot file is too old or wrong data view    | Re-run `uv run cja_auto_sdr <dv_id> --snapshot <file>` to refresh; check `--snapshot-dir` path  |
 | Git commit step fails in CI              | Missing git identity on runner                 | Set `git config user.email` and `git config user.name` in the workflow before any git steps      |
 | Rate limiting (429 errors)               | Too many concurrent requests                   | Reduce `--workers` count; increase `--retry-base-delay`; use `--org-report --use-cache`          |

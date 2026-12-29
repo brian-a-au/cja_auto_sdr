@@ -28,12 +28,10 @@ change with:
 
 ```bash
 uv run pytest -q
-uv run ruff check src/ tests/ scripts/ examples/
-uv run ruff format --check src/ tests/ scripts/ examples/
-uv lock --check
-uv run python scripts/check_version_sync.py
-uv run python scripts/update_test_counts.py --check
+uv run python scripts/check_all.py
 ```
+
+The second command runs every static check of CI at the same time.
 
 For dependency and workflow reviews, read `docs/DEPENDABOT_AUTOMATION.md`.
 Preserve the lockfile-only development patch allowlist, current-commit review

@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -15,6 +15,7 @@ import cja_auto_sdr.pipeline.dry_run as pipeline_dry_run
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cja_auto_sdr.core.exceptions import APIError, ConfigurationError
 from cja_auto_sdr.generator import run_dry_run, validate_config_file
+from tests.cja_mock import make_cja_mock
 
 
 class TestDryRunMode:
@@ -69,7 +70,7 @@ class TestDryRunMode:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_dry_run_key_error_content_shows_friendly_summary(self, mock_cjapy, valid_config_file, logger, capsys):
         """KeyError('content') in dry-run API probe must show friendly summary, not \"'content'\"."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cja_instance.getDataViews.side_effect = KeyError("content")
 
@@ -84,7 +85,7 @@ class TestDryRunMode:
     def test_dry_run_success_with_valid_data_views(self, mock_cjapy, valid_config_file, logger):
         """Test dry-run succeeds with valid configuration and data views"""
         # Mock CJA instance
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
 
         # Mock getDataViews to return list of available views
@@ -114,7 +115,7 @@ class TestDryRunMode:
     def test_dry_run_fails_with_invalid_data_view(self, mock_cjapy, valid_config_file, logger):
         """Test dry-run fails when data view is not accessible"""
         # Mock CJA instance
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
 
         # Mock getDataViews
@@ -129,7 +130,7 @@ class TestDryRunMode:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_dry_run_fails_for_lookup_failure_placeholder(self, mock_cjapy, valid_config_file, logger):
         """Error-shaped lookup placeholders must fail dry-run validation."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cja_instance.getDataViews.return_value = []
         mock_cja_instance.getDataView.return_value = {
@@ -147,7 +148,7 @@ class TestDryRunMode:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_dry_run_fails_for_id_plus_error_lookup_payload(self, mock_cjapy, valid_config_file, logger):
         """id+error lookup payloads must fail dry-run validation."""
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
         mock_cja_instance.getDataViews.return_value = []
         mock_cja_instance.getDataView.return_value = {"id": "dv_12345", "error": "not found"}
@@ -161,7 +162,7 @@ class TestDryRunMode:
     def test_dry_run_partial_success(self, mock_cjapy, valid_config_file, logger):
         """Test dry-run reports partial success when some data views fail"""
         # Mock CJA instance
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
 
         # Mock getDataViews
@@ -183,7 +184,7 @@ class TestDryRunMode:
     def test_dry_run_handles_api_exception_for_data_view(self, mock_cjapy, valid_config_file, logger):
         """Test dry-run handles exceptions when checking individual data views"""
         # Mock CJA instance
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
 
         # Mock getDataViews
@@ -199,7 +200,7 @@ class TestDryRunMode:
     def test_dry_run_with_none_data_views_response(self, mock_cjapy, valid_config_file, logger):
         """Test dry-run handles None response from getDataViews"""
         # Mock CJA instance
-        mock_cja_instance = MagicMock()
+        mock_cja_instance = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja_instance
 
         # Mock getDataViews to return None
@@ -286,7 +287,7 @@ class TestDryRunCredentialResolution:
             patch("cja_auto_sdr.generator.cjapy") as mock_cjapy,
             patch("cja_auto_sdr.generator.make_api_call_with_retry") as mock_retry,
         ):
-            mock_cjapy.CJA.return_value = MagicMock()
+            mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
             mock_retry.side_effect = [
                 [{"id": "dv_1", "name": "X"}],
                 {"name": "X", "id": "dv_1"},

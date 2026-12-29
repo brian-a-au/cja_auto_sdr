@@ -26,6 +26,7 @@ from cja_auto_sdr.generator import (
     parse_arguments,
     show_stats,
 )
+from tests.cja_mock import make_cja_mock
 
 
 class TestOpenFlag:
@@ -184,7 +185,7 @@ class TestShowStatsFunction:
     def test_show_stats_json_output(self, mock_cjapy):
         """Test show_stats with JSON format"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = [{"id": f"m{i}"} for i in range(10)]
@@ -207,7 +208,7 @@ class TestShowStatsFunction:
     def test_show_stats_csv_output(self, mock_cjapy):
         """Test show_stats with CSV format"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = [{"id": f"m{i}"} for i in range(10)]
@@ -282,7 +283,7 @@ class TestShowStatsFunction:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_show_stats_output_file_creates_missing_folder(self, mock_cjapy, output_format, tmp_path):
         """--output into a folder that does not exist writes the file (it once reported a missing config)."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = [{"id": f"m{i}"} for i in range(10)]
@@ -319,7 +320,7 @@ class TestShowStatsFunction:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_show_stats_write_failure_exits_cleanly(self, mock_cjapy, tmp_path, capsys):
         """An OSError while writing --output becomes an error exit, not a traceback."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = []
@@ -338,7 +339,7 @@ class TestShowStatsFunction:
 
     @patch("cja_auto_sdr.generator.cjapy")
     def test_show_stats_table_warns_that_output_file_is_ignored(self, mock_cjapy, tmp_path, capsys):
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = []
@@ -358,7 +359,7 @@ class TestShowStatsFunction:
     def test_show_stats_table_output(self, mock_cjapy):
         """Test show_stats with table format"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataView.return_value = {"name": "Test View", "owner": {"name": "Owner"}}
         mock_cja.getMetrics.return_value = [{"id": f"m{i}"} for i in range(10)]
@@ -383,7 +384,7 @@ class TestListDataviewsFunction:
     def test_list_dataviews_json_output(self, mock_cjapy):
         """Test list_dataviews with JSON format"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "View 1", "owner": {"name": "Owner 1"}},
@@ -407,7 +408,7 @@ class TestListDataviewsFunction:
     def test_list_dataviews_csv_output(self, mock_cjapy):
         """Test list_dataviews with CSV format"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [
             {"id": "dv_1", "name": "View 1", "owner": {"name": "Owner 1"}},
@@ -430,7 +431,7 @@ class TestListDataviewsFunction:
     def test_list_dataviews_empty_json(self, mock_cjapy):
         """Test list_dataviews JSON output when no data views"""
         # Setup mock
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = []
 
@@ -450,7 +451,7 @@ class TestListDataviewsFunction:
     @patch("cja_auto_sdr.generator.cjapy")
     def test_list_dataviews_table_quiet_keeps_rows_only(self, mock_cjapy, quiet):
         """--quiet table output keeps the rows and drops the banner, progress line, and usage hints."""
-        mock_cja = MagicMock()
+        mock_cja = make_cja_mock(magic=True)
         mock_cjapy.CJA.return_value = mock_cja
         mock_cja.getDataViews.return_value = [{"id": "dv_1", "name": "View 1", "owner": {"name": "Owner 1"}}]
 
@@ -514,7 +515,7 @@ class TestListDataviewsFunction:
         """The shared runner (and its generator compat wrapper) honor quiet for every list command."""
         from cja_auto_sdr.generator import _run_list_command
 
-        mock_cjapy.CJA.return_value = MagicMock()
+        mock_cjapy.CJA.return_value = make_cja_mock(magic=True)
         captured_output = StringIO()
         with patch("sys.stdout", captured_output):
             with patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "mock", None)):
@@ -558,8 +559,8 @@ class TestCombinedFeatures:
 class TestVersionUpdated:
     """Test that version is correct"""
 
-    def test_version_is_3_15_0(self):
-        """Test that version is 3.18.0"""
+    def test_version_is_the_release(self):
+        """The version is written here a second time, so that a bump is a decision."""
         from cja_auto_sdr.generator import __version__
 
         assert __version__ == "3.18.0"

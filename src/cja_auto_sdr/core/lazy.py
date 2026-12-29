@@ -1,9 +1,16 @@
-"""Small helper for lazy attribute resolution to avoid import cycles."""
+"""Small helpers for lazy attribute resolution to avoid import cycles.
+
+mypy cannot see through a lazy lookup, so a module that uses one of these helpers names the
+real target for mypy in an ``if TYPE_CHECKING:`` block and calls the helper in the ``else:``
+block. ``tests/test_type_check_setup.py`` checks this for every module under ``src/``.
+"""
 
 from __future__ import annotations
 
 import importlib
+import sys
 from collections.abc import Callable, Iterable
+from typing import Any
 
 
 def make_getattr(
@@ -37,3 +44,22 @@ def make_getattr(
         raise AttributeError(f"module {module_name!r} has no attribute {name!r}")
 
     return __getattr__
+
+
+class LazyModule:
+    """Stand-in for a module that is looked up again on each attribute access.
+
+    ``loader_name`` names a function of the module ``module_name`` that returns the real
+    module. The function is found by its name on every access, so a test that replaces the
+    function changes what the caller sees.
+    """
+
+    __slots__ = ("_loader_name", "_module_name")
+
+    def __init__(self, module_name: str, loader_name: str) -> None:
+        self._module_name = module_name
+        self._loader_name = loader_name
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401  # any attribute of any object
+        load = getattr(sys.modules[self._module_name], self._loader_name)
+        return getattr(load(), name)

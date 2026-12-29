@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import ExitStack, contextmanager, nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
 from types import MappingProxyType, ModuleType
-from typing import ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -39,17 +39,17 @@ class _ProjectedSourceOverride:
 
     def __init__(
         self,
-        override: object,
+        override: Callable[..., Any],
         *,
         source_module_name: str | None = None,
         source_attr_name: str | None = None,
-    ):
+    ) -> None:
         self.override = override
         self.source_module_name = source_module_name
         self.source_attr_name = source_attr_name
 
-    def __call__(self, *args, **kwargs):
-        source_mask = nullcontext()
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
+        source_mask: AbstractContextManager[None] = nullcontext()
         if self.source_module_name is not None and self.source_attr_name is not None:
             source_mask = _mask_module_attrs(self.source_module_name, (self.source_attr_name,))
         with source_mask:
@@ -61,16 +61,16 @@ class _MaskedModuleAttrProxy:
 
     __slots__ = ("attr_name", "module_name", "value")
 
-    def __init__(self, module_name: str, attr_name: str, value: object):
+    def __init__(self, module_name: str, attr_name: str, value: Callable[..., Any]) -> None:
         self.module_name = module_name
         self.attr_name = attr_name
         self.value = value
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401  # returns what the wrapped function returns
         with _mask_module_attrs(self.module_name, (self.attr_name,)):
             return self.value(*args, **kwargs)
 
-    def __getattr__(self, attr_name: str):
+    def __getattr__(self, attr_name: str) -> Any:  # noqa: ANN401  # any attribute of any object
         return getattr(self.value, attr_name)
 
 
@@ -212,15 +212,16 @@ def _record_module_attr_binding(module_name: str, attr_name: str, value: object)
 
 
 def _build_masking_module_type(base_cls: type[ModuleType]) -> type[ModuleType]:
-    class _CompatMaskingModule(base_cls):
-        def __getattribute__(self, attr_name: str):
+    # mypy cannot check a base class that is chosen at run time.
+    class _CompatMaskingModule(base_cls):  # type: ignore[valid-type, misc]
+        def __getattribute__(self, attr_name: str) -> Any:  # noqa: ANN401  # any attribute of any object
             module_name = base_cls.__getattribute__(self, "__name__")
             masked = _peek_masked_module_attr(module_name, attr_name)
             if masked is not _MISSING:
                 return masked
             return base_cls.__getattribute__(self, attr_name)
 
-        def __setattr__(self, attr_name: str, value: object):
+        def __setattr__(self, attr_name: str, value: object) -> None:
             module_name = base_cls.__getattribute__(self, "__name__")
             _record_module_attr_binding(module_name, attr_name, value)
             base_cls.__setattr__(self, attr_name, value)
@@ -238,6 +239,7 @@ def _install_module_attr_masking(module: ModuleType) -> None:
     masking_cls = _MASKING_MODULE_TYPES.get(module_cls)
     if masking_cls is None:
         masking_cls = _build_masking_module_type(module_cls)
+        # cja-rule: allow CJA040 a cache, which each process may build again
         _MASKING_MODULE_TYPES[module_cls] = masking_cls
     module.__class__ = masking_cls
 
@@ -259,7 +261,7 @@ def _override_scope_normalized(
     overrides: Mapping[_OVERRIDE_KEY, object],
     *,
     preserve_existing: bool = False,
-):
+) -> Iterator[None]:
     """Push normalized overrides onto the current context."""
     current = _current_overrides()
     updated = current.copy()
@@ -277,7 +279,7 @@ def _override_scope_normalized(
 
 
 @contextmanager
-def _suppress_override(target_module_name: str, attr_name: str):
+def _suppress_override(target_module_name: str, attr_name: str) -> Iterator[None]:
     """Temporarily hide only the active override layer for one key."""
     key = _compat_key(target_module_name, attr_name)
     current = _current_overrides()
@@ -299,7 +301,7 @@ def _suppress_override(target_module_name: str, attr_name: str):
 
 
 @contextmanager
-def _suppress_overrides(target_module_name: str, attr_names: Iterable[str]):
+def _suppress_overrides(target_module_name: str, attr_names: Iterable[str]) -> Iterator[None]:
     """Temporarily hide the active override layer for each named key."""
     unique_attr_names = tuple(dict.fromkeys(attr_names))
     if not unique_attr_names:
@@ -316,7 +318,7 @@ def _suppress_overrides(target_module_name: str, attr_names: Iterable[str]):
 def _mask_module_attrs(
     module_name: str,
     attr_names: Iterable[str],
-):
+) -> Iterator[None]:
     """Temporarily expose registered baseline module bindings for one context."""
     unique_attr_names = tuple(dict.fromkeys(attr_names))
     if not unique_attr_names:
@@ -351,7 +353,7 @@ def _normalize_module_overrides(
     return {_compat_key(target_module_name, attr_name): override for attr_name, override in overrides.items()}
 
 
-def resolve_override(target_module_name: str, attr_name: str, default: object) -> object:
+def resolve_override(target_module_name: str, attr_name: str, default: object) -> Any:  # noqa: ANN401  # any attribute of any module
     """Resolve a compatibility override for a target module attribute."""
     return _peek_override(_current_overrides(), _compat_key(target_module_name, attr_name), default)
 
@@ -364,7 +366,7 @@ def call_override(
     **kwargs: P.kwargs,
 ) -> R:
     """Call a possibly overridden target attribute using the current context."""
-    active = resolve_override(target_module_name, attr_name, default)
+    active: Callable[P, R] = resolve_override(target_module_name, attr_name, default)
     return active(*args, **kwargs)
 
 
@@ -377,7 +379,7 @@ def make_override_proxy(
 
     @wraps(default)
     def proxy(*args: P.args, **kwargs: P.kwargs) -> R:
-        active = resolve_override(target_module_name, attr_name, default)
+        active: Callable[P, R] = resolve_override(target_module_name, attr_name, default)
         if active is default:
             return default(*args, **kwargs)
         with _suppress_override(target_module_name, attr_name):
@@ -432,7 +434,7 @@ def _collect_active_source_scope_overrides(
 
 
 @contextmanager
-def override_scope(target_module_name: str, overrides: Mapping[str, object]):
+def override_scope(target_module_name: str, overrides: Mapping[str, object]) -> Iterator[None]:
     """Apply compatibility overrides to the current execution context only."""
     with _override_scope_normalized(_normalize_module_overrides(target_module_name, overrides)):
         yield
@@ -457,7 +459,7 @@ def make_compat_wrapper(
     _register_module_attr_baselines(source_module_name, baseline_source_values)
     baseline_target_values = {
         attr_name: getattr(target_module, attr_name)
-        for attr_name in {target.__name__, *collected.keys()}
+        for attr_name in dict.fromkeys((target.__name__, *collected))
         if hasattr(target_module, attr_name)
     }
     target_attr_name = target.__name__
@@ -474,7 +476,7 @@ def make_compat_wrapper(
             source_module_name,
             collected,
         )
-        overrides = dict(monkeypatch_overrides)
+        overrides: dict[str, Any] = dict(monkeypatch_overrides)
         overrides.update(source_scope_overrides)
         source_override = resolve_override(source_module_name, target_attr_name, _MISSING)
         current_target = getattr(target_module, target_attr_name)
@@ -503,14 +505,14 @@ def make_compat_wrapper(
                     source_attr_name=source_attr_name,
                 )
 
-        target_override_scope = nullcontext()
+        target_override_scope: AbstractContextManager[None] = nullcontext()
         if overrides:
             target_override_scope = _override_scope_normalized(
                 _normalize_module_overrides(target_module_name, overrides),
                 preserve_existing=True,
             )
 
-        target_self_suppression = nullcontext()
+        target_self_suppression: AbstractContextManager[None] = nullcontext()
         if isinstance(
             resolve_override(target_module_name, target_attr_name, _MISSING),
             _ProjectedSourceOverride,
@@ -522,7 +524,7 @@ def make_compat_wrapper(
             target_self_suppression,
             target_override_scope,
         ):
-            active_target = resolve_override(target_module_name, target_attr_name, current_target)
+            active_target: Callable[P, R] = resolve_override(target_module_name, target_attr_name, current_target)
             return active_target(*args, **kwargs)
 
     wrapper.__module__ = source_module_name

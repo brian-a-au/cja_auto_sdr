@@ -9,6 +9,7 @@ import pytest
 from cja_auto_sdr.diff.comparator import DataViewComparator
 from cja_auto_sdr.diff.models import ChangeType, DataViewSnapshot
 from cja_auto_sdr.diff.snapshot import SnapshotManager
+from tests.cja_mock import make_cja_mock
 
 INVENTORIES = [
     ("segments_inventory", "include_segments", "segments", "SegmentsInventoryBuilder", "segment_id", "segments"),
@@ -84,7 +85,7 @@ def test_requested_collection_failure_preserves_files(
         DataViewSnapshot(data_view_id="dv_test", data_view_name="Test", **{field: [{id_key: "item_1"}]}), str(baseline)
     )
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataViews.return_value = [{"id": "dv_test", "name": "Test"}]
     cja.getDataView.return_value = {"id": "dv_test", "name": "Test"}
     cja.getMetrics.return_value = []
@@ -172,7 +173,7 @@ def test_cli_requested_collection_failure_exit_and_summary(
     else:
         args += ["--auto-snapshot", "--auto-prune", "--keep-last", "1", "--snapshot-dir", str(tmp_path)]
         args += ["--diff-snapshot", str(baseline)] if flow == "diff_snapshot" else ["--compare-with-prev"]
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getDataViews.return_value = [{"id": "dv_test", "name": "Test"}]
     cja.getDataView.return_value = {"id": "dv_test", "name": "Test"}
     cja.getMetrics.return_value = []
@@ -185,7 +186,9 @@ def test_cli_requested_collection_failure_exit_and_summary(
         "403": RuntimeError("HTTP 403 Forbidden"),
         "content": KeyError("content"),
     }[error_kind]
-    api_method.side_effect = failure
+    text = "Adobe sent an answer without the expected data" if error_kind == "content" else str(failure)
+    # A source without the inventory stops the run before it asks for the inventory of the target.
+    api_method.side_effect = AssertionError("not needed") if missing_source else failure
     with (
         patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "test", None)),
         patch("cja_auto_sdr.generator.cjapy.CJA", return_value=cja),
@@ -200,7 +203,7 @@ def test_cli_requested_collection_failure_exit_and_summary(
     if missing_source:
         assert "source" in error["error"] and label in error["error"]
     else:
-        assert error["error"] == str(failure)
+        assert error["error"] == text
         if error_kind != "timeout":
             assert "Hint:" in error["hint"]
             assert "Developer Console" in error["hint"]

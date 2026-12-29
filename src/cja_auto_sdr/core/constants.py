@@ -22,7 +22,7 @@ MIN_PYTHON_VERSION: tuple[int, int] = (3, 11)
 # ==================== FORMAT ALIASES ====================
 
 # Shorthand format aliases for common output combinations
-FORMAT_ALIASES: dict[str, list] = {
+FORMAT_ALIASES: dict[str, list[str]] = {
     "reports": ["excel", "markdown"],  # Documentation: Excel + Markdown
     "data": ["csv", "json"],  # Data pipelines: CSV + JSON
     "ci": ["json", "markdown"],  # CI/CD logs: JSON + Markdown
@@ -114,7 +114,7 @@ RETRY_JITTER_RANGE: tuple[float, float] = (0.5, 1.5)
 
 # HTTP status codes that should trigger a retry at the project layer.
 #
-# cjapy's (0.3.1 and later) AdobeRequest._build_session installs a urllib3.Retry adapter that
+# The AdobeRequest class of cjapy (0.3.1 and later) installs a urllib3.Retry adapter that
 # handles 429/500/502/503/504 with exponential backoff (status_forcelist). By the
 # time responses for those statuses reach us, cjapy has already retried. Keeping
 # them in this set would stack project retries on top of the adapter's retries
@@ -153,7 +153,7 @@ DEFAULT_AUTO_PRUNE_KEEP_SINCE: str = "30d"
 #   - Missing required fields (CRITICAL severity)
 #   - Null values in critical fields (MEDIUM severity)
 # Modify these lists as the CJA API evolves or validation requirements change.
-VALIDATION_SCHEMA: dict[str, list] = {
+VALIDATION_SCHEMA: dict[str, list[str]] = {
     "required_metric_fields": ["id", "name", "type"],
     "required_dimension_fields": ["id", "name", "type"],
     "critical_fields": ["id", "name", "title", "description"],
@@ -212,7 +212,7 @@ def auto_detect_workers(num_data_views: int = 1, total_components: int = 0) -> i
     # Get CPU count, default to 4 if detection fails
     try:
         cpu_count = os.cpu_count() or 4
-    except Exception:  # Intentional: CPU detection can fail on exotic platforms; safe fallback to 4 cores
+    except Exception:  # noqa: BLE001 - CPU detection can fail on exotic platforms; safe fallback to 4 cores
         cpu_count = 4
 
     # Base workers on CPU count (leave some headroom for system)
@@ -277,7 +277,7 @@ def should_generate_format(output_format: str, target_format: str) -> bool:
     return False
 
 
-def _get_credential_fields() -> dict[str, set]:
+def _get_credential_fields() -> dict[str, set[str]]:
     """
     Get all credential field names from the config schema.
 
@@ -294,4 +294,4 @@ def _get_credential_fields() -> dict[str, set]:
 
 
 # Pre-computed credential fields for faster access
-CREDENTIAL_FIELDS: dict[str, set] = _get_credential_fields()
+CREDENTIAL_FIELDS: dict[str, set[str]] = _get_credential_fields()

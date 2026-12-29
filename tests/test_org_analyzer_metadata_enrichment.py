@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import logging
-from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
 
 from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
 from cja_auto_sdr.org.models import OrgReportConfig
+from tests.cja_mock import make_cja_mock
 
 
 @pytest.fixture
 def analyzer_with_metadata_enabled(monkeypatch):
-    cja = MagicMock()
+    cja = make_cja_mock(magic=True)
     cja.getMetrics.return_value = pd.DataFrame([{"id": "metrics/pageviews", "name": "Page Views", "type": "count"}])
     cja.getDimensions.return_value = pd.DataFrame([{"id": "variables/page", "name": "Page", "type": "string"}])
     config = OrgReportConfig(include_metadata=True)

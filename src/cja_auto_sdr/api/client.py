@@ -7,7 +7,7 @@ import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import cjapy
 
@@ -24,7 +24,12 @@ from cja_auto_sdr.core.exceptions import (
     CredentialSourceError,
     ProfileConfigError,
     ProfileNotFoundError,
+    error_text,
 )
+
+if TYPE_CHECKING:
+    from cja_auto_sdr.core.api_types import DataViewPayload
+    from cja_auto_sdr.core.logging import AnyLogger
 
 _LEGACY_TEMP_CONFIG_PREFIXES = ("cja_env_config_", "cja_profile_test_")
 _LEGACY_TEMP_CONFIG_SUFFIX = ".json"
@@ -33,18 +38,18 @@ _temp_cleanup_next_check_monotonic = 0.0
 CredentialConfigValue = str | Sequence[str] | None
 
 
-def _cleanup_stale_temp_configs(logger: logging.Logger) -> float:
+def _cleanup_stale_temp_configs(logger: AnyLogger) -> float:
     """Remove leftover temp credential files from older releases.
 
     Returns the number of seconds to wait before the next cleanup scan.
     """
     temp_dir = Path(tempfile.gettempdir())
-    now = time.time()
+    now = time.time()  # noqa: TID251 - compared with a file time
     next_scan_in = _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS
     retry_immediately = False
 
     try:
-        candidates = set()
+        candidates: set[Path] = set()
         for prefix in _LEGACY_TEMP_CONFIG_PREFIXES:
             candidates.update(temp_dir.glob(f"{prefix}*{_LEGACY_TEMP_CONFIG_SUFFIX}"))
     except OSError as e:
@@ -52,10 +57,10 @@ def _cleanup_stale_temp_configs(logger: logging.Logger) -> float:
         return 0.0
 
     removed = 0
-    for candidate in candidates:
+    for candidate in sorted(candidates):
         try:
             age_seconds = now - candidate.stat().st_mtime
-        except OSError:
+        except OSError:  # noqa: S112 - the file is gone, so there is nothing to clean
             continue
         if age_seconds < _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS:
             next_scan_in = min(next_scan_in, _LEGACY_TEMP_CONFIG_MAX_AGE_SECONDS - age_seconds)
@@ -90,7 +95,7 @@ def _temp_cleanup_due(now: float) -> bool:
     return now >= _temp_cleanup_next_check_monotonic
 
 
-def _config_from_env(credentials: dict[str, str], logger: logging.Logger):
+def _config_from_env(credentials: dict[str, str], logger: AnyLogger) -> None:
     """
     Configure cjapy directly from in-memory OAuth credentials.
 
@@ -115,7 +120,7 @@ def _config_from_env(credentials: dict[str, str], logger: logging.Logger):
 def configure_cjapy(
     profile: str | None = None,
     config_file: str = "config.json",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
 ) -> tuple[bool, str, dict[str, str] | None]:
     """
     Configure cjapy with the credential that the lookup finds.
@@ -219,13 +224,14 @@ def _describe_unexpected_probe_payload(payload: object) -> str:
     return f"type={type(payload).__name__}"
 
 
-def _normalize_dataview_listing_payload(payload: object) -> list[Any] | None:
+def _normalize_dataview_listing_payload(payload: object) -> list[DataViewPayload] | None:
     """Normalize a getDataViews() payload into rows, or return None when invalid."""
     if payload is None:
         return []
 
     if type(payload).__name__ == "DataFrame" and hasattr(payload, "to_dict"):
-        return payload.to_dict("records")
+        records: list[DataViewPayload] = payload.to_dict("records")
+        return records
 
     if isinstance(payload, list):
         return payload
@@ -255,7 +261,7 @@ def _normalize_dataview_listing_payload_or_raise(
     payload: object,
     *,
     operation: str = "getDataViews",
-) -> list[Any]:
+) -> list[DataViewPayload]:
     """Normalize a getDataViews() payload or raise when the shape is invalid."""
     normalized = _normalize_dataview_listing_payload(payload)
     if normalized is None:
@@ -265,7 +271,7 @@ def _normalize_dataview_listing_payload_or_raise(
 
 def initialize_cja(
     config_file: str | Path = "config.json",
-    logger: logging.Logger | None = None,
+    logger: AnyLogger | None = None,
     profile: str | None = None,
     *,
     verify_connection: bool = True,
@@ -348,7 +354,7 @@ def initialize_cja(
             try:
                 # Attempt to list data views to verify connection with retry
                 test_call = make_api_call_with_retry(
-                    cja.getDataViews,
+                    cja.getDataViews,  # type: ignore[deprecated]  # one page is enough for a connection test
                     logger=logger,
                     operation_name="getDataViews (connection test)",
                 )
@@ -364,7 +370,7 @@ def initialize_cja(
                     logger.warning("API connection test returned unexpected payload: %s", detail)
                     logger.warning("Proceeding anyway - errors may occur during data fetching")
             except RECOVERABLE_CONNECTION_TEST_EXCEPTIONS as test_error:
-                logger.warning("Could not verify connection with test call: %s", test_error)
+                logger.warning("Could not verify connection with test call: %s", error_text(test_error))
                 logger.warning("Proceeding anyway - errors may occur during data fetching")
         else:
             logger.debug("Skipping API connection test (verified by caller)")
@@ -389,11 +395,12 @@ def initialize_cja(
         logger.critical("Please ensure cjapy is installed: pip install cjapy")
         return None
 
+    # cja-rule: allow CJA017 cjapy raises it for a bad credential, and the text is logged
     except AttributeError as e:
         logger.critical("=" * BANNER_WIDTH)
         logger.critical("CJA CONFIGURATION ERROR")
         logger.critical("=" * BANNER_WIDTH)
-        logger.critical("Configuration error: %s", e)
+        logger.critical("Configuration error: %s", error_text(e))
         logger.critical("This usually indicates an issue with the authentication credentials")
         logger.critical("Please verify all fields in your configuration file are correct")
         return None
@@ -410,7 +417,7 @@ def initialize_cja(
         logger.critical("=" * BANNER_WIDTH)
         logger.critical("CJA INITIALIZATION FAILED")
         logger.critical("=" * BANNER_WIDTH)
-        logger.critical("Unexpected error: %s", e)
+        logger.critical("Unexpected error: %s", error_text(e))
         logger.critical("Error type: %s", type(e).__name__)
         logger.exception("Full error details:")
         logger.critical("")
