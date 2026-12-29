@@ -281,6 +281,7 @@ STORES = (
 )
 
 NOT_A_STORE = {
+    "core/json_io.py:load_json": "the shared parse step; its callers are listed as readers",
     "core/json_io.py:parse_json": "the shared parse step; its callers are listed as readers",
     "core/json_io.py:_load_json_cached_by_stat": "the shared parse step; its callers are listed as readers",
     "core/locks/backends.py:_read_info_path": "tests/test_contract_locks.py damages the lock files",

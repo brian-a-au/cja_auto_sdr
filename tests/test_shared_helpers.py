@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import io
 import json
 import os
 import threading
@@ -12,7 +13,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import pytest
 
-from cja_auto_sdr.core.json_io import dumps_json, write_csv_atomic_compatible, write_text_atomic_compatible
+from cja_auto_sdr.core.json_io import (
+    dumps_json,
+    load_json,
+    parse_json,
+    write_csv_atomic_compatible,
+    write_text_atomic_compatible,
+)
 from cja_auto_sdr.core.pools import cancel_on_error
 from cja_auto_sdr.core.profiles import load_profile_config_json, read_secret
 from cja_auto_sdr.core.text import cut_text
@@ -39,6 +46,13 @@ def test_dumps_json_keeps_other_errors():
         dumps_json(loop)
     with pytest.raises(TypeError):
         dumps_json(object())
+
+
+@pytest.mark.parametrize("read", [parse_json, lambda text: load_json(io.StringIO(text))], ids=["text", "file"])
+def test_json_with_too_many_levels_is_a_bad_file(read):
+    """json raises a RecursionError here, which no handler for a damaged file expects."""
+    with pytest.raises(json.JSONDecodeError, match="Too many levels"):
+        read("[" * 200_000)
 
 
 def test_csv_writer_has_the_bytes_of_pandas(tmp_path):

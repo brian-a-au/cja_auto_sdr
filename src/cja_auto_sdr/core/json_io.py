@@ -46,6 +46,9 @@ JsonValue: TypeAlias = "dict[str, JsonValue] | list[JsonValue] | str | int | flo
 JsonObject: TypeAlias = dict[str, JsonValue]
 
 
+_TOO_DEEP = "Too many levels of brackets"
+
+
 def load_json(file: IO[str] | IO[bytes]) -> JsonValue:
     """Parse JSON from an open file. Use this in place of ``json.load``, which ruff forbids in ``src/``.
 
@@ -53,7 +56,11 @@ def load_json(file: IO[str] | IO[bytes]) -> JsonValue:
     or edited, so its root can be a list or a number, and a field can have any type. With
     ``JsonValue``, mypy reports each ``.get()`` or index that has no ``isinstance`` check before it.
     """
-    return parse_json(file.read())
+    try:
+        value: JsonValue = json.load(file)  # noqa: TID251 - this is the helper
+    except RecursionError:
+        raise json.JSONDecodeError(_TOO_DEEP, "", 0) from None
+    return value
 
 
 def parse_json(text: str | bytes) -> JsonValue:
@@ -65,7 +72,7 @@ def parse_json(text: str | bytes) -> JsonValue:
     try:
         value: JsonValue = json.loads(text)  # noqa: TID251 - this is the helper
     except RecursionError:
-        raise json.JSONDecodeError("Too many levels of brackets", "", 0) from None
+        raise json.JSONDecodeError(_TOO_DEEP, "", 0) from None
     return value
 
 
