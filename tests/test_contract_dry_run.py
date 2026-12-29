@@ -9,10 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from cja_auto_sdr.cli.option_scope import OPTION_COMMANDS
+from tests.cli_lab import command_of
 from tests.contract_harness import MODES, Workspace, mode_ids, run_cli
 
 IN_PROCESS = [mode for mode in MODES if not mode.subprocess_only]
 [PRUNE] = [mode for mode in IN_PROCESS if "--prune-snapshots" in mode.argv]
+DIFFS = [mode for mode in IN_PROCESS if command_of(mode) in OPTION_COMMANDS["auto_snapshot"]]
 
 
 def _workspace(folder: Path) -> Workspace:
@@ -67,3 +70,23 @@ def test_the_preview_names_the_files_that_the_command_deletes(tmp_path):
     assert (preview["deleted_count"], preview["deleted_files"]) == (0, [])
     assert {Path(path).resolve() for path in deleted["deleted_files"]} == gone
     assert "dry_run" not in deleted
+
+
+@pytest.mark.parametrize("retention", [("--keep-last", "1"), ("--keep-since", "1d"), ("--auto-prune",)], ids=" ".join)
+@pytest.mark.parametrize("mode", DIFFS, ids=mode_ids(DIFFS))
+def test_a_diff_that_deletes_snapshots_rejects_a_dry_run(mode, retention, tmp_path):
+    workspace = _workspace(tmp_path)
+    argv = (*mode.argv, "--snapshot-dir", str(workspace.make_snapshot_dir()), "--auto-snapshot", *retention)
+    workspace.expand(argv)
+    before = _files(workspace)
+    result = run_cli((*argv, "--dry-run"), workspace)
+    assert result.exit_code == 1, result.describe()
+    assert "--prune-snapshots --dry-run" in result.stderr
+    assert not result.requests
+    assert _files(workspace) == before
+
+
+def test_every_command_with_a_retention_option_is_checked_here():
+    """A new command that deletes snapshots needs a preview or must reject ``--dry-run``."""
+    checked = {command_of(mode) for mode in (*DIFFS, PRUNE)}
+    assert OPTION_COMMANDS["keep_last"] | OPTION_COMMANDS["keep_since"] | OPTION_COMMANDS["auto_prune"] == checked
