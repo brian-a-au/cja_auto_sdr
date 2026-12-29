@@ -243,5 +243,5 @@ def test_every_writer_accepts_every_shape_of_a_table(format_name, tmp_path, monk
         problem for problem in problems if not re.search("(calculated_metrics|segments).csv has no header", problem)
     ]
     problems += [f"Notion refused: {text}" for text in notion.refused]
-    assert documents or notion.pages, f"The writer of {format_name} made nothing."
+    assert len(documents) + len(notion.pages) > 0, f"The writer of {format_name} made nothing."
     assert not problems, "\n".join(problems)
