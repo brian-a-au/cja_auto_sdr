@@ -305,10 +305,10 @@ class ErrorMessageHelper:
                 "reason": "Cannot establish connection to Adobe API servers",
                 "suggestions": [
                     "Check your internet connection",
-                    "Verify you can reach adobe.io in your browser",
+                    "Open cja.adobe.io and ims-na1.adobelogin.com (HTTPS) in your firewall",
                     "Check if you're behind a corporate firewall or proxy",
                     "Temporarily disable VPN if you're using one",
-                    "Verify DNS is working (try: ping adobe.io)",
+                    "Verify DNS is working (try: ping cja.adobe.io)",
                 ],
             },
             "TimeoutError": {

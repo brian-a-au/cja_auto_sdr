@@ -644,3 +644,14 @@ def test_an_org_report_names_the_sections_that_its_format_leaves_out(tmp_path, o
 
     assert run.exit_code == 0, run.describe()
     assert ("--audit-naming are not in the" in run.stderr) is warns, run.describe()
+
+
+@pytest.mark.parametrize("option", ["--filter", "--exclude"])
+@pytest.mark.parametrize("pattern", ["(", ".*.*.*x"], ids=["invalid", "slow"])
+def test_an_org_report_does_not_ignore_a_bad_pattern(tmp_path, option, pattern):
+    """The report covered all data views and exited 0, so a check in CI passed on the wrong data."""
+    run = run_cli(["--org-report", option, pattern], Workspace.create(tmp_path))
+
+    assert run.exit_code == 1, run.describe()
+    assert f"Invalid {option} regex '{pattern}'" in run.stderr
+    assert not run.requests

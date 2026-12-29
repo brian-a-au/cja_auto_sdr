@@ -67,7 +67,7 @@ class TestErrorMessageHelper:
         msg = ErrorMessageHelper.get_network_error_message(error, "fetchData")
         assert "ConnectionError" in msg
         assert "internet connection" in msg
-        assert "reach adobe.io in your browser" in msg
+        assert "cja.adobe.io" in msg
 
     def test_timeout_error_message(self):
         """Test timeout error message"""

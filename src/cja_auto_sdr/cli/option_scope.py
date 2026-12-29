@@ -352,7 +352,7 @@ OWN_WARNINGS: Mapping[str, frozenset[str]] = {
     "git_commit": _DIFF | {"quality_report", "snapshot", "inventory_summary"},
     "git_push": _DIFF | {"quality_report", "snapshot", "inventory_summary"},
     # The rest are errors.
-    "include_derived_inventory": _DIFF | {"snapshot"},
+    "include_derived_inventory": frozenset({"diff", "snapshot"}),
     "include_calculated_metrics": frozenset({"diff"}),
     "include_segments_inventory": frozenset({"diff"}),
     "include_all_inventory": frozenset({"diff"}),

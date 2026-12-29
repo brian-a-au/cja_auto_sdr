@@ -41,7 +41,11 @@ _SUPPORTED_SHELLS = frozenset({"bash", "zsh", "fish"})
 
 _COMPLETION_SCRIPT_TEMPLATES: dict[str, str] = {
     "bash": 'eval "$(register-python-argcomplete {command})"',
-    "zsh": ('autoload -U bashcompinit && bashcompinit\neval "$(register-python-argcomplete {command})"'),
+    # The script of argcomplete calls compdef, which a plain Zsh does not have before compinit ran.
+    "zsh": (
+        "(( $+functions[compdef] )) || {{ autoload -Uz compinit && compinit; }}\n"
+        'eval "$(register-python-argcomplete {command})"'
+    ),
     # cja-rule: allow CJA038 an option of argcomplete
     "fish": "register-python-argcomplete --shell fish {command} | source",
 }
