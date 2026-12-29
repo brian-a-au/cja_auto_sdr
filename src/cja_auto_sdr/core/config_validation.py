@@ -17,6 +17,8 @@ from cja_auto_sdr.core.exceptions import error_text
 from cja_auto_sdr.core.json_io import load_json
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cja_auto_sdr.core.logging import AnyLogger
 
 
@@ -124,6 +126,20 @@ class ConfigValidator:
         return True, None
 
     @classmethod
+    def form_issues(cls, credentials: Mapping[str, str]) -> list[str]:
+        """Return what is wrong with the form of the organization ID, the client ID and the secret.
+
+        A field that is not in *credentials* is not checked. No message shows a part of the secret.
+        """
+        checks = (
+            ("org_id", cls.validate_org_id),
+            ("client_id", cls.validate_client_id),
+            ("secret", cls.validate_secret),
+        )
+        errors = [check(credentials[name])[1] for name, check in checks if name in credentials]
+        return [error for error in errors if error is not None]
+
+    @classmethod
     def validate_all(cls, credentials: dict[str, str], logger: AnyLogger) -> list[str]:
         """
         Run all validations and return list of issues.
@@ -135,28 +151,9 @@ class ConfigValidator:
         Returns:
             List of validation issues (empty if all valid)
         """
-        issues = []
-
-        # Validate ORG_ID
-        if "org_id" in credentials:
-            _valid, error = cls.validate_org_id(credentials["org_id"])
-            if error is not None:
-                issues.append(error)
-                logger.warning("Configuration issue: %s", error)
-
-        # Validate CLIENT_ID
-        if "client_id" in credentials:
-            _valid, error = cls.validate_client_id(credentials["client_id"])
-            if error is not None:
-                issues.append(error)
-                logger.warning("Configuration issue: %s", error)
-
-        # Validate SECRET
-        if "secret" in credentials:
-            _valid, error = cls.validate_secret(credentials["secret"])
-            if error is not None:
-                issues.append(error)
-                logger.warning("Configuration issue: %s", error)
+        issues = cls.form_issues(credentials)
+        for issue in issues:
+            logger.warning("Configuration issue: %s", issue)
 
         # Validate SCOPES (warning only - not strictly required)
         if "scopes" in credentials:

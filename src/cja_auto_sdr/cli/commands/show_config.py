@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cja_auto_sdr.core.config_validation import ConfigValidator
 from cja_auto_sdr.core.constants import BANNER_WIDTH, HIDDEN_VALUE_DISPLAY
 from cja_auto_sdr.core.credential_notices import (
     CONFIG_CHECK_SCHEMA,
@@ -28,6 +29,8 @@ from cja_auto_sdr.core.json_io import dumps_json
 from cja_auto_sdr.core.version import __version__
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from cja_auto_sdr.core.logging import AnyLogger
 
 __all__ = ["build_config_check", "config_check_report", "render_config_check", "show_config"]
@@ -98,8 +101,11 @@ def _source_status(entry: dict[str, Any]) -> str:
     return "not used"
 
 
-def render_config_check(report: dict[str, Any]) -> str:
-    """Return the config check as text for a person."""
+def render_config_check(report: dict[str, Any], form_issues: Sequence[str] = ()) -> str:
+    """Return the config check as text for a person.
+
+    *form_issues* are in the text only. The standard fixes the shape of the JSON report.
+    """
     credential = report["credential"]
     lines = ["", "=" * BANNER_WIDTH, "CREDENTIAL CONFIGURATION", "=" * BANNER_WIDTH, ""]
     lines.append(f"Result: {'ready' if report['ok'] else 'not ready'}")
@@ -132,6 +138,10 @@ def render_config_check(report: dict[str, Any]) -> str:
             lines.append("")
             lines.append(f"{title}:")
             lines.extend(f"  - [{item['code']}] {item['message']}" for item in report[key])
+    if form_issues:
+        lines.append("")
+        lines.append("Values that may be wrong:")
+        lines.extend(f"  - {issue}" for issue in form_issues)
     lines.append("")
     if report["ok"]:
         lines.append("To test the credential against Adobe, run:")
@@ -153,14 +163,15 @@ def show_config(
     With *debug_lines*, which ``--log-level DEBUG`` sets, the debug lines of the
     check go to stderr, e.g. the line that names an unknown key of a file.
     """
-    report = build_config_check(
+    found = lookup_credential(
         profile_flag=profile_flag,
         config_file=config_file,
         config_file_given=config_file_given,
-        logger=stderr_debug_logger(f"{__name__}.debug") if debug_lines else None,
+        logger=stderr_debug_logger(f"{__name__}.debug") if debug_lines else logging.getLogger(__name__),
     )
+    report = config_check_report(found)
     if output_json:
         print(dumps_json(report, indent=2))
     else:
-        print(render_config_check(report))
+        print(render_config_check(report, ConfigValidator.form_issues(found.credential)))
     return bool(report["ok"])
