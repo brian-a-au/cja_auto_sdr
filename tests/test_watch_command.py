@@ -504,7 +504,8 @@ def test_run_watch_prints_one_error_line_when_the_client_cannot_be_built(error, 
     captured = capsys.readouterr()
     assert captured.out == ""
     error_lines = [line for line in captured.err.splitlines() if line.startswith("ERROR:")]
-    assert error_lines == [f"ERROR: Failed to connect to CJA API: {error}"]
+    text = "the expected key 'access_token' is missing" if isinstance(error, KeyError) else str(error)
+    assert error_lines == [f"ERROR: Failed to connect to CJA API: {text}"]
     assert "Traceback" not in captured.err
 
 

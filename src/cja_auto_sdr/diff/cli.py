@@ -146,17 +146,19 @@ def _resolve_data_view_inputs_or_exit_on_config_error(
     return resolved_ids
 
 
-def _exit_ambiguous_name(label: str, name: str, matches: list[str]) -> NoReturn:
+def _exit_ambiguous_name(subject: str, name: str, matches: list[str]) -> NoReturn:
     """Report a name that several data views have, with their IDs, and exit 1."""
     if errors_as_json():
         report_error(
-            f"{label} '{name}' is ambiguous and matches {len(matches)} data views. Specify an exact data view ID.",
+            f"{subject} '{name}' is ambiguous and matches {len(matches)} data views. Specify an exact data view ID.",
             error_type="ambiguous_name",
             data_view_name=name,
             matches=matches,
         )
     else:
-        report_error(f"{label} '{name}' is ambiguous - matches {len(matches)} data views:", error_type="ambiguous_name")
+        report_error(
+            f"{subject} '{name}' is ambiguous - matches {len(matches)} data views:", error_type="ambiguous_name"
+        )
         for dv_id in matches:
             print(f"  • {dv_id}", file=sys.stderr)
         print("\nPlease specify the exact data view ID instead of the name.", file=sys.stderr)

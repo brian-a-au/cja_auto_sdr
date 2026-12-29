@@ -362,9 +362,11 @@ def error_text(exc: BaseException) -> str:
     in_client, answer = _client_answer(exc)
     if answer is not None:
         from cja_auto_sdr.core.discovery_exceptions import extract_http_status_codes
+        from cja_auto_sdr.core.logging import redact_text
 
         status = min(extract_http_status_codes(answer), default=None)
         message = next((answer[key] for key in ("message", "error", "errorCode") if answer.get(key)), "no message")
+        message = redact_text(str(message))  # An error body can quote the request with its token.
         return f"Adobe answered with HTTP {status}: {message}" if status else f"Adobe answered with an error: {message}"
     if in_client or (isinstance(exc, KeyError) and exc.args == ("content",)):
         return "Adobe sent an answer without the expected data"

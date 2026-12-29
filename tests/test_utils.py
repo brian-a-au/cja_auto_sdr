@@ -802,7 +802,7 @@ class TestErrorMessageFormatting:
         """Test formatting with exception that has no message"""
         err = Exception()
         msg = _format_error_msg("processing", error=err)
-        assert msg == "Error processing: "
+        assert msg == "Error processing: Exception"
 
     def test_format_error_msg_special_characters(self):
         """Test formatting with special characters in error"""

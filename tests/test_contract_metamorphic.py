@@ -347,7 +347,8 @@ def test_reverse_diff_equals_swapped_inputs(tmp_path):
 
     def comparison(text: str) -> str:
         """The console output from the report on. The lines before it name the inputs in the order of the command."""
-        return _without_times(text).partition("Loading target snapshot")[2]
+        report = _without_times(text).partition("Loading target snapshot")[2]
+        return re.sub(r"(?m)^Diff output written to: .*", "", report)  # The file is named after the inputs.
 
     texts = []
     for argv in (("{snapshot}", "{snapshot_2}", "--reverse-diff"), ("{snapshot_2}", "{snapshot}")):

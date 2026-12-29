@@ -575,7 +575,7 @@ class TestRunListCommand:
         captured = capsys.readouterr()
         assert captured.out == ""
         payload = json.loads(captured.err)
-        assert payload["error"] == "Failed to connect to CJA API: 'content'"
+        assert payload["error"] == "Failed to connect to CJA API: Adobe sent an answer without the expected data"
         assert payload["error_type"] == "connectivity_error"
 
     @patch("cja_auto_sdr.generator.cjapy")
@@ -590,7 +590,7 @@ class TestRunListCommand:
         )
         assert result is False
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -630,7 +630,7 @@ class TestRunListCommand:
         )
         assert result is False
         out = capsys.readouterr().out
-        assert "Failed to connect to CJA API: 'name'" in out
+        assert "Failed to connect to CJA API: the expected key 'name' is missing" in out
         assert "AEP API" not in out
         assert "OAuth credentials" not in out
 
@@ -780,7 +780,7 @@ class TestInteractiveSelectDataviews:
         result = interactive_select_dataviews("config.json")
         assert result == []
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -1197,7 +1197,7 @@ class TestInteractiveWizard:
         result = interactive_wizard("config.json")
         assert result is None
         captured = capsys.readouterr()
-        assert "Failed to connect to CJA API: 'content'" in captured.out
+        assert "Failed to connect to CJA API: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 

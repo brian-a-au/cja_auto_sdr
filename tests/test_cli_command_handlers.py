@@ -867,7 +867,7 @@ class TestHandleDiffCommand:
         assert has_changes is False
         assert exit_override is None
         captured = capsys.readouterr()
-        assert "Failed to compare data views: 'content'" in captured.err
+        assert "Failed to compare data views: Adobe sent an answer without the expected data" in captured.err
         assert "AEP API" in captured.err
         assert captured.out == ""
 
@@ -2798,7 +2798,7 @@ class TestDiscoveryInspectionNameResolution:
         mock_fn.assert_not_called()
         payload = json.loads(capsys.readouterr().err)
         assert payload["error_type"] == "connectivity_error"
-        assert payload["error"] == "Failed to resolve data view names: 'content'"
+        assert payload["error"] == "Failed to resolve data view names: Adobe sent an answer without the expected data"
 
     @patch("cja_auto_sdr.generator._cli_option_specified", _mock_cli_option_specified)
     @patch("cja_auto_sdr.generator.prompt_for_selection")

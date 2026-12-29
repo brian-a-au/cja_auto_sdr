@@ -67,10 +67,18 @@ def _print_diff_output_destination_error(error: OutputError) -> None:
     report_error(f"Cannot write --diff-output: {error!s}", error_type="output_error")
 
 
+def _report_files(output_dir: str | Path, base_filename: str) -> dict[Path, int]:
+    """The files and folders of the report *base_filename*, with the time of their last change."""
+    if not base_filename:
+        return {}
+    paths = sorted(Path(output_dir).glob(f"{glob.escape(base_filename)}[._]*"))
+    return {path: path.stat().st_mtime_ns for path in paths}
+
+
 def _write_diff_report(
     render: Callable[[str | Path], str | None],
     *,
-    base_filename: str,
+    base_filename: str = "",
     output_format: str,
     output_dir: str | Path,
     diff_output: str | None,
@@ -107,8 +115,9 @@ def _write_diff_report(
             print(f"Diff output written to: {diff_output}")
         return
 
+    before = _report_files(output_dir, base_filename)
     output_content = render(output_dir)
-    files = sorted(Path(output_dir).glob(f"{glob.escape(base_filename)}[._]*"))
+    files = [path for path, changed in _report_files(output_dir, base_filename).items() if before.get(path) != changed]
     name_output_files(files)
     if not quiet:
         for path in files:

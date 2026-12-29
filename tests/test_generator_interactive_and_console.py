@@ -1174,7 +1174,7 @@ def test_run_org_report_hint_stays_on_stdout_for_console_errors(tmp_path: Path, 
     assert ok is False
     assert exceeded is False
     captured = capsys.readouterr()
-    assert "ERROR: Org report failed: 'content'" in captured.out
+    assert "ERROR: Org report failed: Adobe sent an answer without the expected data" in captured.out
     assert "AEP API" in captured.out
     assert captured.err == ""
 

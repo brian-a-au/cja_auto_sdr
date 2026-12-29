@@ -144,6 +144,12 @@ def test_each_name_finds_its_own_data_view(mode, tmp_path):
     settle(mode.name, problems, ACCEPTED_NAMES, NAME_RULE)
 
 
+USE_OR_NEED_NO_DATA_VIEW = {
+    "list_snapshots": "It lists the snapshots of this data view only.",
+    "prune_snapshots": "It deletes the snapshots of this data view only.",
+    "exit_codes": "It prints a fixed text.",
+    "completion": "It prints a fixed text.",
+}
 OTHER_MODES = [mode for mode in MODES if mode not in WITH_DATA_VIEW and not mode.subprocess_only]
 
 
@@ -152,9 +158,9 @@ def test_data_view_argument_is_used_or_named_as_ignored(mode, tmp_path):
     """As ``--org-report ID``, where a user believes that the report is about this data view only."""
     result = run_cli((*mode.argv, DV_ID), Workspace.create(tmp_path))
     text = re.sub(r"(?s)\A.*usage:", "", result.stderr)
-    if mode.name in ("list_snapshots", "prune_snapshots") or result.exit_code == 1:
-        return  # The first two show the snapshots of this data view only.
-    assert DV_ID in text or mode.name in ("exit_codes", "completion"), (  # These two only print a fixed text.
+    if mode.name in USE_OR_NEED_NO_DATA_VIEW or result.exit_code == 1:
+        return
+    assert DV_ID in text, (
         f"The command does not use the data view argument, and it does not say so.\n{result.describe()}\n"
         "Fix: add the run mode to _MODES_WITHOUT_POSITIONAL_DATA_VIEWS, or reject the argument."
     )

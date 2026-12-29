@@ -191,7 +191,8 @@ def _stages(run: Run, folder: Path) -> tuple[CliResult, dict[str, Stage]]:
 
     healthy = run_cli(run.argv, Workspace.create(folder / "healthy"), patches=[lambda: Tracer(remember)])
     assert healthy.exit_code == before.exit_code
-    assert healthy.exit_code != 1 or run.name not in RICH, healthy.describe()
+    if run.name in RICH:
+        assert healthy.exit_code != 1, healthy.describe()
     return healthy, found
 
 

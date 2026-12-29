@@ -186,6 +186,7 @@ def test_cli_requested_collection_failure_exit_and_summary(
         "403": RuntimeError("HTTP 403 Forbidden"),
         "content": KeyError("content"),
     }[error_kind]
+    text = "Adobe sent an answer without the expected data" if error_kind == "content" else str(failure)
     api_method.side_effect = failure
     with (
         patch("cja_auto_sdr.generator.configure_cjapy", return_value=(True, "test", None)),
@@ -201,7 +202,7 @@ def test_cli_requested_collection_failure_exit_and_summary(
     if missing_source:
         assert "source" in error["error"] and label in error["error"]
     else:
-        assert error["error"] == str(failure)
+        assert error["error"] == text
         if error_kind != "timeout":
             assert "Hint:" in error["hint"]
             assert "Developer Console" in error["hint"]

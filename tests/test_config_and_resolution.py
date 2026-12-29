@@ -1410,7 +1410,7 @@ class TestShowStats:
 
         assert show_stats(["dv_test"]) is False
         captured = capsys.readouterr()
-        assert "Failed to get stats: 'content'" in captured.out
+        assert "Failed to get stats: Adobe sent an answer without the expected data" in captured.out
         assert "AEP API" in captured.out
         assert captured.err == ""
 
@@ -1432,7 +1432,7 @@ class TestShowStats:
         captured = capsys.readouterr()
         assert captured.out == ""
         payload = json.loads(captured.err)
-        assert payload["error"] == "Failed to get stats: 'content'"
+        assert payload["error"] == "Failed to get stats: Adobe sent an answer without the expected data"
         assert payload["error_type"] == "connectivity_error"
 
     @patch("cja_auto_sdr.cli.commands.stats._collect_stats_rows", side_effect=KeyError("name"))
@@ -1453,7 +1453,7 @@ class TestShowStats:
 
         assert show_stats(["dv_test"]) is False
         captured = capsys.readouterr()
-        assert "Failed to get stats: 'name'" in captured.out
+        assert "Failed to get stats: the expected key 'name' is missing" in captured.out
         assert "AEP API" not in captured.out
         assert "OAuth credentials" not in captured.out
 

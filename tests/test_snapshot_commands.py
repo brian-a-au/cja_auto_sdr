@@ -252,7 +252,7 @@ class TestHandleSnapshotCommand:
 
         assert result is False
         captured = capsys.readouterr()
-        assert "Failed to create snapshot: 'content'" in captured.err
+        assert "Failed to create snapshot: Adobe sent an answer without the expected data" in captured.err
         assert "AEP API" in captured.err
         assert captured.out == ""
 
