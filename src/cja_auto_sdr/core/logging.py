@@ -535,15 +535,18 @@ def with_log_context(logger: AnyLogger, **context: object) -> AnyLogger:
 
 
 def release_abandoned_log_locks() -> None:
-    """Give back the locks of the log handlers that this thread still holds. Call it before a wait for other threads.
+    """Give back the locks of the logging module that this thread still holds. Call it before a wait for other threads.
 
-    Before Python 3.13, a Ctrl+C that arrives right after a handler took its lock leaves the lock taken. The
+    Before Python 3.13, a Ctrl+C that arrives right after a log call took a lock leaves the lock taken. The
     next log record of each worker thread then waits for ever, and so does the wait for these threads.
     """
-    for handler in logging.root.handlers:
+    # The lock of the module itself, and the lock of every handler. A handler that was replaced a moment ago is on
+    # no logger any more, but another thread can still be about to write to it.
+    handlers = [reference() for reference in list(getattr(logging, "_handlerList", []))]
+    for lock in (getattr(logging, "_lock", None), *(handler.lock for handler in handlers if handler is not None)):
         with contextlib.suppress(RuntimeError):  # This thread does not hold the lock, or not any more.
-            while handler.lock is not None:
-                handler.release()
+            while lock is not None:
+                lock.release()
 
 
 def flush_logging_handlers(logger: logging.Logger | logging.LoggerAdapter[Any] | None = None) -> None:
