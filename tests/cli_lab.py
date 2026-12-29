@@ -418,7 +418,8 @@ def lab_org(*, earlier: bool = False) -> FakeOrg:
         orders, revenue, visits, _ = org.metrics[DV_ID]
         orders["description"] = "A new description"
         revenue["description"] = "Another new description"
-        visits["hidden"] = True
+        # Not "hidden": Adobe leaves a hidden component out, so the data views would no longer be equal.
+        visits["precision"] = 3
         org.data_views[0].update(description="A new description of the data view", modifiedDate="2026-03-05T10:00:00Z")
     return org
 
