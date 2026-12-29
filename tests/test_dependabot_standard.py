@@ -35,6 +35,8 @@ REQUIRED_CHECKS = [
     "dependabot-policy",
     "analyze (python, none)",
     "analyze (actions, none)",
+    "mypy",
+    "test-counts",
 ]
 
 
@@ -115,7 +117,15 @@ def test_auto_merge_listens_to_every_workflow_that_makes_a_required_check():
     match = re.search(r"workflows: \[([^\]]+)\]", AUTO_MERGE)
     assert match
     listed = [w.strip() for w in match.group(1).split(",")]
-    assert set(listed) == {"dependabot-policy", "tests", "lint", "version-sync", "dependency-review", "codeql"}
+    assert set(listed) == {
+        "dependabot-policy",
+        "tests",
+        "lint",
+        "version-sync",
+        "dependency-review",
+        "codeql",
+        "test-counts",
+    }
     for name in listed:
         assert re.search(rf"(?m)^name: {name}$", (WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
 
