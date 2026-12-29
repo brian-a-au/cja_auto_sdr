@@ -68,7 +68,10 @@ def _warn_diff_output_ignored(output_path: str | None, *, command: str) -> None:
 
 
 def _warn_diff_stdout_non_json(output_path: str | None, *, output_format: str, format_pr_comment: bool = False) -> None:
-    """Warn that ``--output -`` streams only JSON and the console report; console and PR-comment output write no file, so they are skipped."""
+    """Warn that ``--output -`` streams only JSON and the console report.
+
+    Console and PR-comment output write no file, so they give no warning.
+    """
     if format_pr_comment:
         return
     if output_path in ("-", "stdout") and output_format not in ("json", "console"):
