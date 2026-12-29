@@ -7,11 +7,13 @@ come from ``MODES`` and the formats from the parser, so a new one is covered wit
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from cja_auto_sdr.core.constants import EXTENSION_TO_FORMAT
@@ -32,9 +34,10 @@ from tests.contract_harness import (
     mode_ids,
     run_cli,
 )
-from tests.contract_notion import NOTION_ENV, FakeNotion
+from tests.contract_notion import MAX_TEXT, NOTION_ENV, FakeNotion
 from tests.contract_oracles import (
     ANSI_CODE,
+    CUT_MARKS,
     Document,
     crash_problems,
     file_name_problems,
@@ -239,28 +242,93 @@ def test_data_views_with_equal_names_do_not_overwrite_each_other(command, tmp_pa
         assert not [problem for name in written for problem in file_name_problems(Path(name).name)], written
 
 
-def test_a_report_in_a_file_has_no_terminal_codes(tmp_path):
-    """The screen gets color codes and a file gets plain text, in each format and each layout of the diff."""
+LAYOUTS = {"diff": ((), ("--side-by-side",), ("--group-by-field",))}
+"""Run mode -> the options that give the text of the mode another layout."""
+
+
+@pytest.mark.parametrize("mode", IN_PROCESS, ids=mode_ids(IN_PROCESS))
+def test_a_report_in_a_file_has_no_terminal_codes(mode, tmp_path):
+    """The screen gets color codes and a file gets plain text, for each command that can write its text to a file."""
     workspace = Workspace.create(tmp_path)
-    problems, files = [], 0
-    for argv, layouts in (
-        (("--diff", DV_ID, DV_ID_2, "--diff-output"), ((), ("--side-by-side",), ("--group-by-field",))),
-        (("--org-report", "--output"), ((),)),
-        (("--list-dataviews", "--output"), ((),)),
-        ((DV_ID, "--stats", "--output"), ((),)),
+    problems = []
+    env = {**NOTION_ENV, "NO_COLOR": "", "FORCE_COLOR": "1"}
+    for option, layout, output_format in itertools.product(
+        ("--output", "--diff-output"), LAYOUTS.get(mode.run_mode, ((),)), (None, "console", "markdown")
     ):
-        for layout in layouts:
-            for output_format in single_formats():
-                place = f"file_{len(list(workspace.root.iterdir()))}.txt"
-                command = (*argv, place, *layout, "--format", output_format)
-                run_cli(command, workspace, org=healthy_org(), env={"NO_COLOR": "", "FORCE_COLOR": "1"})
-                path = workspace.root / place
-                if path.is_file():
-                    files += 1
-                    if ANSI_CODE.search(path.read_bytes().decode("utf-8", "replace")):
-                        problems.append(" ".join(command))
-    assert files > 10, "The commands of this test write no files any more."
+        if output_format and "--format" in mode.argv:
+            continue
+        command = [*mode.argv, option, "report.txt", *layout]
+        command += ["--format", output_format] if output_format else []
+        result = run_cli(command, workspace, org=healthy_org(), env=env, patches=[FakeNotion().patcher])
+        assert "unrecognized arguments" not in result.stderr, f"The CLI has no {option} now. Use the new name here."
+        for name, path in result.written.items():
+            content = path.read_bytes()
+            if not content.startswith(b"PK") and ANSI_CODE.search(content.decode("utf-8", "replace")):  # Not in a zip
+                problems.append(f"{' '.join(command)} writes them to {name}")
     assert not problems, "Remove the color codes before the text goes into a file:\n" + "\n".join(problems)
+
+
+def _component_ids(result: CliResult, output_format: str) -> list[list[str]]:
+    """The IDs in each cell of the column "Component IDs" of the quality issues, and the note at the end of a cell."""
+    name = next(
+        name for name in result.written if name.endswith({"excel": ".xlsx", "csv": "data_quality.csv"}[output_format])
+    )
+    options = {"sheet_name": "Data Quality", "header": None} if output_format == "excel" else {"header": None}
+    read = pd.read_excel if output_format == "excel" else pd.read_csv
+    rows = read(result.written[name], **options).fillna("").astype(str).to_numpy().tolist()
+    header = next(index for index, row in enumerate(rows) if "Component IDs" in row)
+    column = rows[header].index("Component IDs")
+    return [row[column].split(", ") for row in rows[header + 1 :] if row[column]]
+
+
+def test_a_long_quality_issue_shows_that_it_is_cut_and_keeps_its_short_facts(tmp_path):
+    """An issue can list more components than a cell or a Notion block can hold."""
+    org = _hostile()
+    workspace = Workspace.create(tmp_path)
+    known = {str(row["id"]) for table in (org.metrics, org.dimensions) for row in table[DV_ID]}
+    results = {}
+    for name in ("json", "excel", "csv"):
+        results[name] = run_cli((DV_ID, "--format", name, "--output-dir", name), workspace, org=org)
+        assert results[name].exit_code == 0, results[name].describe()
+    report = json.loads(
+        next(
+            iter(results["json"].written[name] for name in results["json"].written if name.endswith(".json"))
+        ).read_text("utf-8")
+    )
+    issues = report["data_quality"]
+    assert max(len(", ".join(issue["Component IDs"])) for issue in issues) > 32_767, "No issue is too long for Excel."
+
+    for name in ("excel", "csv"):
+        for pieces, issue in zip(
+            _component_ids(results[name], name), [i for i in issues if i["Component IDs"]], strict=True
+        ):
+            left_out = re.search(r"\+(\d+) more", pieces[-1])
+            shown = pieces[:-1] if left_out else pieces
+            assert known.issuperset(shown), f"{name} cuts in the middle of an ID: {pieces[-1][-80:]!r}"
+            total = len(shown) + (int(left_out[1]) if left_out else 0)
+            assert total == len(issue["Component IDs"]), f"{name} names {total} of {len(issue['Component IDs'])} IDs."
+
+    notion = FakeNotion()
+    argv = (DV_ID, "--format", "notion")
+    result = run_cli(argv, workspace, org=org, env=NOTION_ENV, patches=[notion.patcher])
+    assert result.exit_code == 0, result.describe()
+    cells = notion.cells()
+    for issue in issues:
+        facts = [
+            f"{key}: {value}"
+            for key, value in issue.items()
+            if value not in (None, "", 0, [])
+            and len(str(value)) < 200
+            and key not in ("Severity", "Item Name", "Details", "Component IDs")
+        ]
+        blocks = [
+            cell for cell in cells if cell.startswith(f"[{issue['Severity']}]") and f"Issue: {issue['Issue']}" in cell
+        ]
+        assert any(all(fact in block for fact in facts) for block in blocks), (
+            f"No Notion block has all of {facts}. Write the short facts first and the long lists last."
+        )
+    whole = [cell for cell in cells if len(cell) >= MAX_TEXT and not cell.endswith(CUT_MARKS)]
+    assert not whole, f"Notion cuts these without a sign: {[cell[-80:] for cell in whole]}"
 
 
 FOREIGN_FILE = "notes_of_the_user.txt"

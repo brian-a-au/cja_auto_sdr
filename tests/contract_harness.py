@@ -320,7 +320,11 @@ def hostile_org() -> FakeOrg:
         org.data_views.append(data_view(f"dv_hostile_{key}", text, description=text, owner={"name": text}))
         org.metrics[f"dv_hostile_{key}"] = [component("metrics", "orders", text)]
         org.dimensions[f"dv_hostile_{key}"] = [component("dimensions", "page", text)]
-    org.metrics[DV_ID].append(component("metrics", "hostile_long", "Long", description=LONG_TEXT))
+    org.metrics[DV_ID].append(component("metrics", "hostile_long", LONG_TEXT, title=LONG_TEXT, description=LONG_TEXT))
+    # All of them miss a description, so one quality issue lists more IDs than any cell or block can hold.
+    org.metrics[DV_ID] += [
+        component("metrics", f"long_{number}_{'x' * 3000}", f"Long {number}", description=None) for number in range(12)
+    ]
     org.metrics[DV_ID].append({"id": "metrics/only_id"})
     org.dimensions[DV_ID].append({"id": "dimensions/only_id"})
     org.data_views.append({"id": "dv_only_id"})

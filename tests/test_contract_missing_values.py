@@ -191,14 +191,16 @@ def test_a_diff_sees_no_change_between_two_forms_of_nothing(tmp_path):
 def test_a_diff_shows_a_missing_value_as_empty(name, tmp_path):
     stored = _stored(tmp_path / "stored")
     problems = []
-    for number, (form, value) in enumerate(MISSING.items()):
+    forms = {**MISSING, "None": None}
+    for number, (form, value, side) in enumerate((*item, side) for item in forms.items() for side in ("old", "new")):
         folder = tmp_path / str(number)
         folder.mkdir()
-        result = _compare(_with(stored, value), _with(stored, "text"))
+        sides = [_with(stored, value), _with(stored, "text")]
+        result = _compare(*(sides if side == "old" else sides[::-1]))
         shown = _render(DIFF_RENDERERS[name], result, folder, use_color=False, limit=0, side_by_side=True)
         files = [read_document(path) for path in sorted(folder.rglob("*")) if path.is_file()]
         for document in files or [read_text(name, shown)]:
-            problems += [f"{form}: {document.name} {problem}" for problem in text_problems(document)]
+            problems += [f"{form} on the {side} side: {document.name} {problem}" for problem in text_problems(document)]
     assert not problems, "Show the value with _format_diff_value() of output/diff/common.py.\n" + "\n".join(
         problems[:10]
     )

@@ -442,7 +442,7 @@ class SegmentsInventoryBuilder:
 
         # Get definition
         definition = segment_data.get("definition", {})
-        if not definition or not isinstance(definition, dict):
+        if not isinstance(definition, dict) or not definition:
             self.logger.warning(f"Skipping segment '{segment_name}' ({segment_id}) - no valid definition")
             if stats:
                 stats.record_skip("no valid definition", segment_id)

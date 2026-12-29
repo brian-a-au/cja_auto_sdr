@@ -365,7 +365,7 @@ class DerivedFieldInventoryBuilder:
         except (TypeError, ValueError):
             is_na = field_def_str is None
 
-        if is_na or field_def_str in ("NaN", "", "null", None):
+        if is_na or (isinstance(field_def_str, str) and field_def_str in ("NaN", "", "null")):
             return None  # Empty definition for derived field is unexpected but not an error
 
         # Parse JSON

@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, get_type_hints
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -603,3 +604,57 @@ def test_a_summary_does_not_depend_on_other_fields(name):
         cases["a concatenate rule"] = [*_INPUTS, *_CONCATENATE, function]
     changed = {case: text for case, rows in cases.items() if (text := _derived(rows).logic_summary) != alone}
     assert not changed, f"The summary is {alone!r}, and with the same function it is {changed}."
+
+
+FILTERED_FORMULAS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "beside the formula": lambda node: {"formula": _metric("one"), "filters": [node]},
+    "inside the formula": lambda node: {
+        "formula": {
+            "func": "divide",
+            "col1": {"func": "calc-metric", "formula": _metric("one"), "filters": [node]},
+            "col2": _metric("two"),
+        }
+    },
+    "around a metric": lambda node: {"formula": {**node, "metric": _metric("one")}},
+}
+"""The places where the definition of a calculated metric can name a segment."""
+
+
+@pytest.mark.parametrize("place", FILTERED_FORMULAS)
+@pytest.mark.parametrize("func", sorted(vocabulary.SEGMENT_REFERENCES))
+def test_a_calculated_metric_names_its_segment(func, place):
+    """A metric with a filter counts something else than the metric, so the segment must show."""
+    definition = {"func": "calc-metric", **FILTERED_FORMULAS[place]({"func": func, "id": "s_inside"})}
+    item = _items(_build("calculated", [{"id": "c1", "name": "Metric", "definition": definition}]))[0]
+    assert item.segment_references == ["s_inside"], f"The parser does not read {func!r} {place}."
+    assert re.search(r"filter|\[|segment", item.formula_summary, re.IGNORECASE), (
+        f"{item.formula_summary!r} reads like the metric with no filter. Name the segment in the summary."
+    )
+
+
+CELLS = {
+    "list": ["a", "b"],
+    "nested list": [["a"], ["b", "c"]],
+    "tuple": ({"func": "raw-field", "id": "a"}, {"func": "raw-field", "id": "b"}),
+    "array": np.array(["a", "b"]),
+    "empty array": np.array([]),
+    "dictionary": {"a": 1, "b": 2},
+    "NaN": float("nan"),
+    "NA": pd.NA,
+}
+"""What pandas can hold in the cell of a definition."""
+
+
+@pytest.mark.parametrize("cell", CELLS)
+@pytest.mark.parametrize("kind", ["calculated", "segment", "derived"])
+def test_a_definition_in_any_container_does_not_stop_the_inventory(kind, cell):
+    """pd.isna() of a list gives a list, and an "if" on it raises. The next item must still be there."""
+    good = {
+        "calculated": {"definition": {"func": "calc-metric", "formula": _metric("a")}},
+        "segment": {"definition": {"func": "segment", "container": {"func": "container", "pred": _BESIDE}}},
+        "derived": {"sourceFieldType": "derived", "fieldDefinition": json.dumps(_INPUTS)},
+    }[kind]
+    key = "fieldDefinition" if kind == "derived" else "definition"
+    rows = [{"id": "bad", "name": "Bad", **good, key: CELLS[cell]}, {"id": "good", "name": "Good", **good}]
+    names = [value for item in _items(_build(kind, rows)) for value in vars(item).values()]
+    assert "Good" in names, f"The {kind} inventory loses the items after a definition that is a {cell}."

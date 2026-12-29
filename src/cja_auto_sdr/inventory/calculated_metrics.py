@@ -469,7 +469,7 @@ class CalculatedMetricsInventoryBuilder:
 
         # Get definition
         definition = metric_data.get("definition", {})
-        if not definition or not isinstance(definition, dict):
+        if not isinstance(definition, dict) or not definition:
             self.logger.warning(f"Skipping metric '{metric_name}' ({metric_id}) - no valid definition")
             if stats:
                 stats.record_skip("no valid definition", metric_id)

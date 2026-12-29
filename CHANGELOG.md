@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A long data view name in the Top Drift list of the trending report now ends with `...`** when it is cut.
 - **The calculated metrics inventory reads the creation date also from the key `createDate`,** as the segments inventory does.
 - **Values that pandas marks as missing (`NA` and `NaT`) are written as `null` in JSON,** and they are shown as empty dates and owners. Before, they stopped the JSON output or showed as text.
+- **A definition with an unexpected type no longer stops a whole inventory.** The item is skipped with a warning, as for other invalid definitions.
 
 ## [3.18.0] - 2026-12-24
 
