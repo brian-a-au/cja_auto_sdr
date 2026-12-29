@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -814,49 +814,49 @@ class LeaseFileLockBackend:
                     handle=_LeaseLockHandle(lock_path=lock_path, fd=fd, lock_id=lock_id),
                 )
             except FileExistsError:
-                path_inode = self._stat_inode(lock_path)
-                if path_inode is None:
-                    continue
-
-                info_outcome = self._read_info_with_retries(lock_path)
-                if info_outcome.info is not None:
-                    if _is_lock_info_stale(
-                        info_outcome.info,
-                        stale_threshold_seconds,
-                        lock_path=lock_path,
-                    ):
-                        if not self._remove_lock_files(lock_path, path_inode, info_outcome.info.lock_id):
-                            return AcquireResult(status=AcquireStatus.CONTENDED)
+                with self._pinned_inode(lock_path) as path_inode:
+                    if path_inode is None:
                         continue
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
 
-                lock_active = _is_fcntl_lock_active(lock_path)
-                if lock_active is True:
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-                if info_outcome.state == "missing" and not _is_missing_metadata_stale(
-                    lock_path,
-                    stale_threshold_seconds,
-                ):
-                    # Fresh missing metadata is usually a transient bootstrap window.
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-
-                if info_outcome.state == "unreadable":
-                    stale_ref = info_outcome.source_path or _metadata_path(lock_path)
-                    if (
-                        stale_ref == lock_path
-                        and _path_looks_like_json(lock_path)
-                        and not os.path.exists(_metadata_path(lock_path))
-                    ):
-                        pass
-                    elif not _is_path_stale_by_mtime(stale_ref, stale_threshold_seconds):
+                    info_outcome = self._read_info_with_retries(lock_path)
+                    if info_outcome.info is not None:
+                        if _is_lock_info_stale(
+                            info_outcome.info,
+                            stale_threshold_seconds,
+                            lock_path=lock_path,
+                        ):
+                            if not self._remove_lock_files(lock_path, path_inode, info_outcome.info.lock_id):
+                                return AcquireResult(status=AcquireStatus.CONTENDED)
+                            continue
                         return AcquireResult(status=AcquireStatus.CONTENDED)
 
-                if not self._remove_lock_files(lock_path, path_inode, None):
-                    return AcquireResult(status=AcquireStatus.CONTENDED)
-                # For missing/unreadable metadata we cannot prove ownership, so
-                # sidecar cleanup is intentionally skipped to avoid deleting a
-                # just-acquired contender's metadata.
-                continue
+                    lock_active = _is_fcntl_lock_active(lock_path)
+                    if lock_active is True:
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+                    if info_outcome.state == "missing" and not _is_missing_metadata_stale(
+                        lock_path,
+                        stale_threshold_seconds,
+                    ):
+                        # Fresh missing metadata is usually a transient bootstrap window.
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+
+                    if info_outcome.state == "unreadable":
+                        stale_ref = info_outcome.source_path or _metadata_path(lock_path)
+                        if (
+                            stale_ref == lock_path
+                            and _path_looks_like_json(lock_path)
+                            and not os.path.exists(_metadata_path(lock_path))
+                        ):
+                            pass
+                        elif not _is_path_stale_by_mtime(stale_ref, stale_threshold_seconds):
+                            return AcquireResult(status=AcquireStatus.CONTENDED)
+
+                    if not self._remove_lock_files(lock_path, path_inode, None):
+                        return AcquireResult(status=AcquireStatus.CONTENDED)
+                    # For missing/unreadable metadata we cannot prove ownership, so
+                    # sidecar cleanup is intentionally skipped to avoid deleting a
+                    # just-acquired contender's metadata.
+                    continue
             except OSError as e:
                 return AcquireResult(status=AcquireStatus.METADATA_ERROR, error=e)
 
@@ -918,13 +918,14 @@ class LeaseFileLockBackend:
 
     def _remove_own_files(self, handle: LockHandle) -> None:
         held_inode = self._fstat_inode(handle.fd)
-        with contextlib.suppress(OSError):
-            os.close(handle.fd)
-        handle.closed = True
+        with self._pinned_inode(handle.lock_path):
+            with contextlib.suppress(OSError):
+                os.close(handle.fd)
+            handle.closed = True
+            if held_inode is not None:
+                self._remove_held_files(handle, held_inode)
 
-        if held_inode is None:
-            return
-
+    def _remove_held_files(self, handle: LockHandle, held_inode: tuple[int, int]) -> None:
         for attempt in range(self.release_unlink_attempts):
             path_inode = self._stat_inode(handle.lock_path)
             if path_inode is None or path_inode != held_inode:
@@ -1040,6 +1041,24 @@ class LeaseFileLockBackend:
             return False
 
         return self._safe_unlink_if_inode(metadata_path, inode_after)
+
+    @contextlib.contextmanager
+    def _pinned_inode(self, lock_path: Path) -> Iterator[tuple[int, int] | None]:
+        """Give the inode of the lock file, or None if there is no file. No other file gets it inside the block.
+
+        Linux gives the number of a removed file to the next new file. A run that looked at a stale lock could
+        then take the new lock of another run for the stale one and remove it. An open file keeps its number.
+        """
+        fd = None
+        if fcntl is not None:  # Windows does not use a number twice, and it cannot remove an open file.
+            with contextlib.suppress(OSError):
+                fd = os.open(str(lock_path), os.O_RDONLY)
+        try:
+            yield self._stat_inode(lock_path) if fd is None else self._fstat_inode(fd)
+        finally:
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
 
     @staticmethod
     def _fstat_inode(fd: int) -> tuple[int, int] | None:

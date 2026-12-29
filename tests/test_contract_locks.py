@@ -685,12 +685,15 @@ def test_a_run_that_stalls_in_acquire_does_not_keep_a_lock_that_was_taken_over(t
     )
 
 
-UNSUPPORTED = sorted({getattr(errno, name) for name in ("ENOTSUP", "EOPNOTSUPP", "ENOSYS") if hasattr(errno, name)})
+UNSUPPORTED = ("ENOTSUP", "EOPNOTSUPP", "ENOSYS")
+"""The names and not the numbers: two of them are equal on Linux, and the number of tests must not depend on the system."""
 
 
 @pytest.mark.skipif(lock_backends.fcntl is None, reason="needs flock")
-@pytest.mark.parametrize("error", UNSUPPORTED, ids=errno.errorcode.__getitem__)
-def test_a_file_system_without_flock_uses_the_other_backend(error, tmp_path):
+@pytest.mark.parametrize("name", UNSUPPORTED)
+def test_a_file_system_without_flock_uses_the_other_backend(name, tmp_path):
+    error = getattr(errno, name)
+
     def before(name: str) -> None:
         if name == "flock":
             raise OSError(error, os.strerror(error))
