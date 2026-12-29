@@ -279,10 +279,9 @@ cja_auto_sdr --org-report --audit-naming
 cja_auto_sdr --org-report --flag-stale
 
 # --- Governance & CI/CD ---
-# CI/CD with governance thresholds
-cja_auto_sdr --org-report --fail-on-threshold
-
-# Custom thresholds (duplicate-threshold is max allowed high-similarity pairs as int)
+# CI/CD with governance thresholds: exit 2 when a threshold is exceeded.
+# --fail-on-threshold needs at least one of the two thresholds.
+# --duplicate-threshold is the largest allowed number of pairs with high similarity.
 cja_auto_sdr --org-report --fail-on-threshold \
   --duplicate-threshold 5 \
   --isolated-threshold 0.25
@@ -291,8 +290,8 @@ cja_auto_sdr --org-report --fail-on-threshold \
 # Disable component type breakdown
 cja_auto_sdr --org-report --no-component-types
 
-# Include owner/team summary
-cja_auto_sdr --org-report --owner-summary
+# Include owner/team summary (needs --include-metadata)
+cja_auto_sdr --org-report --include-metadata --owner-summary
 
 # Include metadata in output
 cja_auto_sdr --org-report --include-metadata

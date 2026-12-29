@@ -8,6 +8,7 @@ import importlib.metadata
 import io
 import json
 import logging
+import math
 import os
 import platform
 import shlex
@@ -17,6 +18,7 @@ import sys
 import textwrap
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
@@ -735,9 +737,17 @@ def _resolve_command_output_format(
     if normalized_format is None:
         return effective_fallback
 
+    # "table" is the internal name of the console output. --format does not accept it.
+    supported_list = ", ".join(
+        sorted(
+            name
+            for name, canonical in supported_formats.items()
+            if (name != "table" or "console" not in supported_formats)
+            and not (output_to_stdout and allowed_stdout_formats and canonical not in allowed_stdout_formats)
+        )
+    )
     resolved_format = supported_formats.get(normalized_format)
     if resolved_format is None:
-        supported_list = ", ".join(sorted(supported_formats.keys()))
         active_logger.warning(
             "--format %s is not supported for %s (supported: %s); using %s",
             raw_format,
@@ -748,7 +758,6 @@ def _resolve_command_output_format(
         return effective_fallback
 
     if output_to_stdout and allowed_stdout_formats and resolved_format not in allowed_stdout_formats:
-        supported_list = ", ".join(sorted(supported_formats.keys()))
         active_logger.warning(
             "--format %s is not supported for %s with --output stdout (supported: %s); using %s",
             raw_format,
@@ -759,6 +768,19 @@ def _resolve_command_output_format(
         return effective_fallback
 
     return resolved_format
+
+
+def _resolve_table_output_format(raw_format: str | None, *, command: str, output_to_stdout: bool) -> str:
+    """Return ``table``, ``json`` or ``csv`` for a command that prints a table, and warn about any other format."""
+    return _resolve_command_output_format(
+        raw_format,
+        supported_formats={"json": "json", "csv": "csv", "console": "table", "table": "table"},
+        fallback_format="table",
+        warning_scope=command,
+        output_to_stdout=output_to_stdout,
+        stdout_fallback_format="json",
+        stdout_allowed_formats=("json", "csv"),
+    )
 
 
 def _print_error_list_to_stderr(
@@ -806,6 +828,16 @@ def _profile_flag_given(args: argparse.Namespace | None = None) -> bool:
     if any(token.startswith("-p") and not token.startswith("--") for token in sys.argv[1:]):
         return True
     return _cli_option_specified("--profile")
+
+
+@lru_cache(maxsize=1)
+def _option_flags() -> dict[str, str]:
+    """Return parser dest -> the name that messages use for it, in the order of the parser."""
+    parser = parse_arguments(return_parser=True, enable_autocomplete=False)
+    return {
+        action.dest: action.option_strings[0] if action.option_strings else "a data view argument"
+        for action in parser._actions
+    }
 
 
 @lru_cache(maxsize=1)
@@ -1769,7 +1801,8 @@ def _validate_org_report_snapshot_cli_args(
             _exit_error("Org-report snapshot maintenance commands cannot be combined with --org-report")
         conflict_labels = ", ".join(mode.value for mode in conflicting_modes)
         _exit_error(
-            f"Org-report snapshot maintenance commands cannot be combined with other command modes ({conflict_labels})",
+            "Org-report snapshot maintenance commands cannot be combined with other command modes "
+            f"({active_actions[0]} with {conflict_labels})",
         )
 
     if getattr(args, "data_views", []):
@@ -1957,6 +1990,77 @@ def _run_standalone_prevalidation_guardrails(
         _validate_org_report_mode_scoped_cli_args(args, inferred_mode=inferred_mode)
 
 
+_PREVALIDATION_DISPATCH_MODES = frozenset(
+    {RunMode.COMPLETION, RunMode.EXPLAIN_EXIT_CODE, RunMode.EXIT_CODES, RunMode.SAMPLE_CONFIG}
+)
+"""Modes that ``_dispatch_prevalidation_mode`` runs itself."""
+
+
+def _command_uses(args: argparse.Namespace, inferred_mode: RunMode, dest: str) -> bool:
+    """Return True when the command of this run uses the option *dest*."""
+    from cja_auto_sdr.cli.option_scope import OPTION_COMMANDS, active_command
+
+    return active_command(args, inferred_mode.value) in OPTION_COMMANDS[dest]
+
+
+def _warn_ineffective_options(args: argparse.Namespace, inferred_mode: RunMode) -> None:
+    """Name every option on the command line that this command does not use.
+
+    This is the last step before a command runs. ``cli/option_scope.py`` holds the table.
+    """
+    from cja_auto_sdr.cli.option_scope import active_command, describe_ineffective_options
+
+    given = getattr(args, "options_given", None)
+    if not isinstance(given, frozenset):
+        return
+    policy = _standalone_prevalidation_policy(inferred_mode)
+    tolerated: frozenset[str] = frozenset()
+    if policy is not None:
+        # Wrappers may add these to every call, see cli/standalone_policy.py.
+        informational = inferred_mode in _PREVALIDATION_DISPATCH_MODES - {RunMode.SAMPLE_CONFIG}
+        tolerated = policy.tolerated_fast_path_dests() if informational else policy.ignored_semantic_dests
+    for sentence in describe_ineffective_options(
+        args,
+        given=given,
+        command=active_command(args, inferred_mode.value),
+        flags=_option_flags(),
+        tolerated=tolerated,
+    ):
+        _print_setting_warning(args, sentence, warning_type="ineffective_option")
+
+
+def _print_setting_warning(args: argparse.Namespace, sentence: str, *, warning_type: str) -> None:
+    """Print a warning about an option or a variable on stderr, as JSON in the machine-readable modes."""
+    if _stderr_errors_as_json(args):
+        print(dumps_json({"warning": sentence, "warning_type": warning_type}), file=sys.stderr)
+    else:
+        print(ConsoleColors.warning(f"Warning: {sentence}."), file=sys.stderr)
+
+
+_RETRY_VARIABLES: tuple[tuple[str, str, str, type[int] | type[float]], ...] = (
+    ("--max-retries", "max_retries", "MAX_RETRIES", int),
+    ("--retry-base-delay", "retry_base_delay", "RETRY_BASE_DELAY", float),
+    ("--retry-max-delay", "retry_max_delay", "RETRY_MAX_DELAY", float),
+)
+"""Option, its dest, the variable that sets its default, and the type of the number."""
+
+
+def _warn_invalid_retry_variables(args: argparse.Namespace) -> None:
+    """Name each retry variable that is not a number. The parser uses the normal default instead of it."""
+    for option, _dest, variable, cast in _RETRY_VARIABLES:
+        value = os.environ.get(variable, "")
+        if (
+            value.strip()
+            and not _cli_option_specified(option)
+            and math.isnan(_safe_env_number(variable, math.nan, cast))
+        ):
+            _print_setting_warning(
+                args,
+                f"The environment variable {variable}={value} is not a valid number, so the default is used",
+                warning_type="invalid_environment_variable",
+            )
+
+
 def _dispatch_prevalidation_mode(
     args: argparse.Namespace,
     inferred_mode: RunMode,
@@ -1965,6 +2069,9 @@ def _dispatch_prevalidation_mode(
     """Dispatch standalone early-exit modes after semantic validation passes."""
     if _standalone_prevalidation_policy(inferred_mode) is None:
         return
+
+    if inferred_mode in _PREVALIDATION_DISPATCH_MODES:
+        _warn_ineffective_options(args, inferred_mode)
 
     if inferred_mode == RunMode.COMPLETION:
         completion_shell = _completion_shell_from_args(args)
@@ -2306,8 +2413,6 @@ def _validate_semantic_flag_relationships(
         # _validate_semantic_flag_relationships that MUTATES args rather than
         # only validating — intentional because the alternative (a separate
         # normalization pass in _main_impl) adds more surface area than it saves.
-        from collections import Counter
-
         counts = Counter(args.watch_data_views)
         duplicates = sorted(dv for dv, n in counts.items() if n > 1)
         if duplicates:
@@ -2323,6 +2428,28 @@ def _validate_semantic_flag_relationships(
                     seen.add(dv)
                     deduped.append(dv)
             args.watch_data_views = deduped
+    _reject_second_command(args, inferred_mode=inferred_mode)
+
+
+def _reject_second_command(args: argparse.Namespace, *, inferred_mode: RunMode) -> None:
+    """Reject a command that must run alone together with any other command.
+
+    The checks above have a better text for the usual pairs. This one covers every pair,
+    so a new command cannot take the place of a publish or of a watch loop in silence.
+    """
+    from cja_auto_sdr.cli.option_scope import SINGLE_PURPOSE_COMMANDS, active_command, single_purpose_conflict
+
+    given = getattr(args, "options_given", None)
+    if not isinstance(given, frozenset):
+        return
+    conflict = single_purpose_conflict(given, active_command(args, inferred_mode.value))
+    if conflict is not None:
+        single, other = conflict
+        flags = _option_flags()
+        _exit_error(
+            f"{flags[single]} cannot be combined with {flags[other]}: "
+            f"{SINGLE_PURPOSE_COMMANDS[single]}, and only one command runs at a time"
+        )
 
 
 def _sync_run_summary_cli_metadata(
@@ -7378,13 +7505,18 @@ def _warn_git_commit_ignored(args: argparse.Namespace, *, scope: str | None) -> 
     )
 
 
-def _warn_describe_dataview_ignored_options(args: argparse.Namespace) -> None:
+def _warn_describe_dataview_ignored_options(args: argparse.Namespace, *, is_machine_readable: bool = False) -> None:
     """Warn when describe_dataview is invoked with ignored discovery options."""
     ignored_options = _describe_dataview_ignored_options(args)
     if not ignored_options:
         return
     verb = "is" if len(ignored_options) == 1 else "are"
     option_label = "option" if len(ignored_options) == 1 else "options"
+    if is_machine_readable:
+        # stderr holds only JSON in the machine-readable modes.
+        message = f"{', '.join(ignored_options)} {option_label} {verb} without effect in this command"
+        print(dumps_json({"warning": message, "warning_type": "ineffective_option"}), file=sys.stderr)
+        return
     print(
         ConsoleColors.warning(
             f"Warning: {', '.join(ignored_options)} {option_label} {verb} ignored with --describe-dataview."
@@ -7430,7 +7562,8 @@ def _resolve_org_report_snapshot_prune_retention(args: argparse.Namespace) -> tu
     keep_since_days = None
     if keep_since_specified:
         keep_since_days = parse_retention_period(effective_keep_since or "")
-        if keep_since_days is None:
+        # Zero days means every snapshot. A negative period has no meaning.
+        if keep_since_days is None or keep_since_days < 0:
             _exit_error(f"Invalid --org-report-keep-since value: {effective_keep_since}")
 
     return effective_keep_last, keep_since_days, effective_keep_since
@@ -7450,9 +7583,9 @@ def _handle_org_report_snapshot_cli(
 
     if getattr(args, "list_org_report_snapshots", False):
         snapshots = snapshot_cache.list_org_report_snapshots(org_id=org_id)
-        output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and output_format == "table":
-            output_format = "json"
+        output_format = _resolve_table_output_format(
+            args.format, command="--list-org-report-snapshots", output_to_stdout=output_to_stdout
+        )
 
         if output_format == "json":
             try:
@@ -7521,9 +7654,9 @@ def _handle_org_report_snapshot_cli(
         except (OSError, ValueError) as exc:
             _exit_error(str(exc))
 
-        output_format = args.format if args.format in ("json", "csv") else "table"
-        if output_to_stdout and output_format == "table":
-            output_format = "json"
+        output_format = _resolve_table_output_format(
+            args.format, command="--inspect-org-report-snapshot", output_to_stdout=output_to_stdout
+        )
 
         if output_format == "json":
             try:
@@ -7597,9 +7730,9 @@ def _handle_org_report_snapshot_cli(
         keep_since_days=keep_since_days,
     )
 
-    output_format = args.format if args.format in ("json", "csv") else "table"
-    if output_to_stdout and output_format == "table":
-        output_format = "json"
+    output_format = _resolve_table_output_format(
+        args.format, command="--prune-org-report-snapshots", output_to_stdout=output_to_stdout
+    )
 
     if output_format == "json":
         try:
@@ -7817,18 +7950,22 @@ def _dispatch_post_validation_report_modes(
                     human_to_stderr=True,
                 )
                 sys.exit(1)
+        repeated = sorted(dv_id for dv_id, count in Counter(resolved_ids).items() if count > 1)
+        if repeated:
+            _print_setting_warning(
+                args,
+                f"--stats counts each data view once. Given more than once: {', '.join(repeated)}",
+                warning_type="repeated_data_view",
+            )
+            resolved_ids = list(dict.fromkeys(resolved_ids))
         # A name that matched nothing must not vanish silently: report it as a failed row.
         stats_unresolved_names = [
-            item for item in data_view_inputs if not is_data_view_id(item) and item not in stats_name_map
+            item for item in dict.fromkeys(data_view_inputs) if not is_data_view_id(item) and item not in stats_name_map
         ]
         if run_state is not None:
             run_state["resolved_data_views"] = list(resolved_ids)
 
-        stats_format = "table"
-        if args.format in ("json", "csv"):
-            stats_format = args.format
-        elif output_to_stdout:
-            stats_format = "json"
+        stats_format = _resolve_table_output_format(args.format, command="--stats", output_to_stdout=output_to_stdout)
 
         success = show_stats(
             resolved_ids,
@@ -7846,6 +7983,15 @@ def _dispatch_post_validation_report_modes(
 
     if getattr(args, "org_report", False):
         output_format = args.format or "console"
+        stats_only = getattr(args, "org_stats_only", False)
+        if output_format == "console" or (
+            stats_only and "json" not in _resolve_requested_output_formats(output_format)
+        ):
+            _warn_output_ignored(
+                getattr(args, "output", None),
+                scope=f"with {'--org-stats' if stats_only else '--org-report'} --format {output_format}",
+                hint=f"use --format json{'' if stats_only else ', excel, csv, html or markdown'} to write a file",
+            )
         resolved_output_path = _resolve_org_report_output_path(args, output_format=output_format)
         org_report_quiet = _resolve_org_report_quiet(args, output_path=resolved_output_path)
 
@@ -7949,6 +8095,19 @@ def _notion_setting(name: str) -> str | None:
     return notion_setting(name)
 
 
+def _retry_values_from_environment(args: argparse.Namespace) -> str:
+    """Return the retry variables that set a value of this run, as the end of an error text.
+
+    Each option takes its default from a variable, so the user may have given no flag at all.
+    """
+    found = [
+        f"{variable}={os.environ[variable]}"
+        for option, dest, variable, cast in _RETRY_VARIABLES
+        if _safe_env_number(variable, math.nan, cast) == getattr(args, dest) and not _cli_option_specified(option)
+    ]
+    return f" From the environment: {', '.join(found)}" if found else ""
+
+
 @scoped_error_output
 def _main_impl(run_state: dict[str, Any] | None = None) -> None:
     """Main CLI implementation."""
@@ -8031,23 +8190,13 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
     if args.max_issues < 0:
         _exit_error("--max-issues cannot be negative")
     if args.max_retries < 0:
-        _exit_error("--max-retries cannot be negative")
+        _exit_error(f"--max-retries cannot be negative.{_retry_values_from_environment(args)}")
     if args.retry_base_delay < 0:
-        _exit_error("--retry-base-delay cannot be negative")
+        _exit_error(f"--retry-base-delay cannot be negative.{_retry_values_from_environment(args)}")
     if args.retry_max_delay < args.retry_base_delay:
-        # Each option takes its default from a variable, so the user may have given no flag at all.
-        from_environment = [
-            f"{variable}={os.environ[variable]}"
-            for option, variable, value in (
-                ("--retry-base-delay", "RETRY_BASE_DELAY", args.retry_base_delay),
-                ("--retry-max-delay", "RETRY_MAX_DELAY", args.retry_max_delay),
-            )
-            if _safe_env_number(variable, float("nan"), float) == value and not _cli_option_specified(option)
-        ]
-        origin = f" From the environment: {', '.join(from_environment)}" if from_environment else ""
         _exit_error(
             "--retry-max-delay must be >= --retry-base-delay "
-            f"({args.retry_max_delay} is less than {args.retry_base_delay}).{origin}"
+            f"({args.retry_max_delay} is less than {args.retry_base_delay}).{_retry_values_from_environment(args)}"
         )
 
     # Track whether retention flags were explicitly provided so auto-prune
@@ -8057,6 +8206,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
 
     _validate_org_report_mode_scoped_cli_args(args, inferred_mode=inferred_mode)
 
+    _warn_invalid_retry_variables(args)
     # Propagate retry config via env vars so both the current process
     # (read by _effective_retry_config in resilience.py) and child
     # processes (ProcessPoolExecutor workers) pick up CLI overrides.
@@ -8074,7 +8224,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
 
     # Auto-detect format from output file extension if --format not explicitly set
     output_path = getattr(args, "output", None)
-    if output_path and not args.format:
+    if output_path and not args.format and _command_uses(args, inferred_mode, "output"):
         inferred_format = infer_format_from_path(output_path)
         if inferred_format:
             args.format = inferred_format
@@ -8085,6 +8235,8 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
     # repeats this check after the wizard runs.
     if inferred_mode == RunMode.SDR and not getattr(args, "interactive", False):
         _validate_json_typed_format(args)
+
+    _warn_ineffective_options(args, inferred_mode)
 
     if inferred_mode == RunMode.ORG_REPORT_SNAPSHOTS:
         _handle_org_report_snapshot_cli(args, output_to_stdout=output_to_stdout, run_state=run_state)
@@ -8323,8 +8475,8 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
         if resource_id_or_name:
             list_format = _resolve_discovery_output_format(args.format, output_to_stdout=output_to_stdout)
             is_machine_readable_discovery = _is_machine_readable_output(list_format, getattr(args, "output", None))
-            if attr == "describe_dataview" and not is_machine_readable_discovery:
-                _warn_describe_dataview_ignored_options(args)
+            if attr == "describe_dataview":
+                _warn_describe_dataview_ignored_options(args, is_machine_readable=is_machine_readable_discovery)
             resolved_resource_name: str | None = None
             # Resolve name → ID if needed (IDs pass through without API call)
             if is_data_view_id(resource_id_or_name):
@@ -8467,7 +8619,7 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
         # should not include it.
         snapshot_like_mode = (
             getattr(args, "snapshot", None)
-            or getattr(args, "git_commit", False)
+            or (getattr(args, "git_commit", False) and inferred_mode == RunMode.SDR)
             or getattr(args, "diff_snapshot", None)
             or getattr(args, "compare_snapshots", None)
             or getattr(args, "compare_with_prev", False)
@@ -8475,7 +8627,8 @@ def _main_impl(run_state: dict[str, Any] | None = None) -> None:
         if not snapshot_like_mode:
             args.include_derived_inventory = True
 
-        if not args.quiet:
+        applies = inferred_mode == RunMode.DRY_RUN or _command_uses(args, inferred_mode, "include_all_inventory")
+        if not args.quiet and applies:
             enabled = ["--include-segments", "--include-calculated"]
             if not snapshot_like_mode:
                 enabled.append("--include-derived")

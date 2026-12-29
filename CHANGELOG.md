@@ -9,8 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Every option that a command does not use now gives a warning on stderr.** Version 3.18.0 did this for a few options, such as `--git-commit` with `--diff`. Now each command knows which options it uses, and a warning names the others, for example `Warning: --workers has no effect with --list-snapshots.` An option that needs another one, such as `--cache-size` without `--enable-cache`, and an option with an empty value also give a warning. The exit code does not change. In the JSON modes the warning is one JSON line on stderr. See [Options That a Command Does Not Use](docs/CLI_REFERENCE.md#options-that-a-command-does-not-use).
+- **`--push-to-notion`, `--notion-repair-database`, `--notion-prune-orphans` and `--watch` can no longer be combined with another command.** Some pairs, such as `--push-to-notion` with `--compare-with-prev`, ran only the other command and exited 0, so the publish was lost without a message. These pairs now exit 1.
+- **Whole numbers above 2147483647 are now a usage error (exit 2).** `--cache-max-age` with a larger number ended in a traceback in the log.
+
 ### Fixed
 
+- **A format that a command does not support** was ignored without a message by `--stats`, `--inventory-summary`, `--list-snapshots`, `--prune-snapshots` and the three org report snapshot commands, for example with `--format html`. They now print a warning that names the supported formats.
+- **`--org-report --output FILE` without a file format** wrote no file and gave no message. It now prints a warning that names the formats that write a file.
+- **`--show-config --output x.json` and `--profile-list --output x.json`** changed the output to JSON because of the file name, although `--output` has no effect there. The format now stays as it is, and the warning is still printed.
+- **`--org-report-keep-since` with a negative period**, such as `-1d`, deleted every org report snapshot that the retention rules can delete. It is now an error (exit 1).
+- **`--org-verbose` never changed the org report.** The help now says so, and the option gives a warning.
+- **`--inventory-summary --include-all-inventory --git-commit` left out the derived fields**, although `--git-commit` has no effect there.
+- **`--stats` with the same data view twice** counted it twice in the totals and fetched it twice. It now counts each data view once and prints a warning.
+- **Messages about the formats of `--output -` name the formats that work.** The list and snapshot commands named `console` and `table`, the diff commands did not name `console`, and `--inventory-summary` named `console`, which it rejects.
+- **`--batch --output -`** wrote the files as usual and printed nothing on stdout, without a message. It now prints a warning.
+- **A retry variable that is not a number**, such as `MAX_RETRIES=five`, was replaced by the default without a message. The tool now prints a warning that names the variable.
+- **The error for a negative retry value names the environment variable** when the value comes from `MAX_RETRIES` or `RETRY_BASE_DELAY` and not from an option.
 - **Ctrl+C, SIGTERM and a closed pipe no longer end in a Python traceback:** Ctrl+C now prints `Interrupted.` and exits 130, as the documentation says. SIGTERM exits 143, and the worker processes of a batch run stop too. Before, they stayed alive. A command whose reader closes the pipe early, for example `cja_auto_sdr --exit-codes | head -1`, stops without a message.
 - **More failures now follow the documented JSON error line:** with `--format json`, `--output -`, `--agent-mode` or `--log-format json`, a failed SDR, batch, quality report, inventory summary, diff, snapshot or org report now writes `{"error": ..., "error_type": ...}` to stderr. Before, these modes printed plain text. `--stats` now also writes the reason of each failed row to stderr.
 - **A service failure is no longer reported as `not_found`:** when Adobe answered a data view lookup with HTTP 401, 429 or 500, or with a page that is not JSON, the discovery commands said that the data view does not exist. The error type is now `connectivity_error`. Diff, snapshot and inventory summary runs accepted such a page as a data view with the name `Unknown`. They now fail.

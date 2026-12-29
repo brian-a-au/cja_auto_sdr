@@ -380,7 +380,7 @@ cja_auto_sdr --validate-config
 cja_auto_sdr --config-file /path/to/config.json --validate-config
 
 # Dry run (validates and shows what would happen)
-cja_auto_sdr --dry-run
+cja_auto_sdr dv_12345 --dry-run
 ```
 
 **`--validate-config` runs 5 steps:**
@@ -1076,7 +1076,7 @@ cja_auto_sdr --config-status
 cja_auto_sdr --validate-config
 
 # Dry run (validate + simulate)
-cja_auto_sdr --dry-run
+cja_auto_sdr dv_12345 --dry-run
 
 # Debug logging (see credential source)
 cja_auto_sdr --list-dataviews --log-level DEBUG

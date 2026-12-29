@@ -1212,7 +1212,7 @@ def test_compare_snapshots_stdout_non_json_warns(tmp_path, monkeypatch, capsys):
     code = _run_main(monkeypatch, ["--compare-snapshots", a, b, "--format", "markdown", "--output", "-"])
     assert code == 0
     assert (
-        "Warning: --output - is only supported with --format json for diff commands; "
+        "Warning: --output - is only supported with --format json or --format console for diff commands; "
         "writing markdown output to a file instead."
     ) in capsys.readouterr().err
     assert list(tmp_path.glob("diff_*.md"))

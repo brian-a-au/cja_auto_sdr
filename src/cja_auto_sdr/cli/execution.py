@@ -174,6 +174,14 @@ def dispatch_inventory_summary_mode(
         summary_format = "json"
     else:
         summary_format = args.format if args.format in ("json", "all") else "console"
+        if args.format not in (None, "json", "all", "console"):
+            print(
+                generator.ConsoleColors.warning(
+                    f"Warning: --format {args.format} is not supported with --inventory-summary "
+                    "(supported: all, json); printing the summary on the console."
+                ),
+                file=sys.stderr,
+            )
     if run_state is not None:
         run_state["output_format"] = summary_format
         run_state["details"] = {"operation_success": True}
@@ -410,7 +418,7 @@ def prepare_sdr_execution_context(
             min_workers=getattr(args, "api_min_workers", 1),
             max_workers=getattr(args, "api_max_workers", 10),
         )
-        if not args.quiet:
+        if not args.quiet and not getattr(args, "inventory_summary", False):
             print(
                 generator.ConsoleColors.info(
                     f"API auto-tuning enabled (workers: {api_tuning_config.min_workers}-{api_tuning_config.max_workers})",
@@ -423,7 +431,7 @@ def prepare_sdr_execution_context(
             failure_threshold=getattr(args, "circuit_failure_threshold", 5),
             timeout_seconds=getattr(args, "circuit_timeout", 30.0),
         )
-        if not args.quiet:
+        if not args.quiet and not getattr(args, "inventory_summary", False):
             print(
                 generator.ConsoleColors.info(
                     f"Circuit breaker enabled (threshold: {circuit_breaker_config.failure_threshold}, timeout: {circuit_breaker_config.timeout_seconds}s)",
@@ -588,6 +596,14 @@ def _run_batch_mode(
         scope="with --batch",
         hint="use --output-dir to choose the folder for batch output",
     )
+    # --agent-mode sets --output - for every command, so only an option that the user typed is named.
+    output = getattr(args, "output", None)
+    if output in ("-", "stdout") and "output" in (getattr(args, "options_given", None) or ()):
+        generator._print_setting_warning(
+            args,
+            f"--output {output} is ignored with --batch, because a batch writes a file for each data view",
+            warning_type="ineffective_option",
+        )
 
     processor = generator.BatchProcessor(
         config_file=args.config_file,

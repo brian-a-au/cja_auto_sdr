@@ -99,6 +99,21 @@ class _ProfileFlagAction(argparse.Action):
         namespace.profile_given = True
 
 
+def _given_dests(parser: _CliArgumentParser, argv: list[str] | None) -> frozenset[str]:
+    """Return the dests of all options and arguments that are on the command line.
+
+    argparse itself decides, so an alias, an abbreviation, ``--option=value`` and a group
+    of short options all count. It fills in a default only for a missing attribute, so an
+    attribute that still holds the marker was not given.
+    """
+    marker = object()
+    probe = argparse.Namespace(**{action.dest: marker for action in parser._actions})
+    # The plain argparse method: the checks of this parser compare values, and they already ran.
+    argparse.ArgumentParser.parse_known_args(parser, argv, probe)
+    # A positional argument with nargs="*" is always set, also to an empty list.
+    return frozenset(dest for dest, value in vars(probe).items() if value is not marker and value != [])
+
+
 def _apply_agent_mode_defaults(
     args: argparse.Namespace,
     argv: list[str] | None,
@@ -167,16 +182,40 @@ def _min_float(min_val: float) -> Callable[[str], float]:
     return _type
 
 
+_LARGEST_INT = 2**31 - 1
+"""No option needs more, and larger numbers overflow in timedelta and in C code."""
+
+
 def _min_int(min_val: int) -> Callable[[str], int]:
-    """Argparse type factory for an integer of at least min_val."""
+    """Argparse type factory for an integer of at least min_val and at most ``_LARGEST_INT``."""
 
     def _type(value: str) -> int:
         n = int(value)
         if n < min_val:
             raise argparse.ArgumentTypeError(f"must be at least {min_val}, got {n}")
+        if n > _LARGEST_INT:
+            raise argparse.ArgumentTypeError(f"must be at most {_LARGEST_INT}, got {n}")
         return n
 
     _type.__name__ = f"int>={min_val}"
+    return _type
+
+
+def _int_checked_by(check: str) -> Callable[[str], int]:
+    """Argparse type factory for an integer whose range a later check knows.
+
+    *check* names that check, for the reader. Use it only where the later check has an
+    exit code or a text that users know. A new option takes ``_min_int()``.
+    """
+
+    def _type(value: str) -> int:
+        n = int(value)
+        if abs(n) > _LARGEST_INT:
+            raise argparse.ArgumentTypeError(f"must be at most {_LARGEST_INT}, got {n}")
+        return n
+
+    _type.__name__ = "int"
+    _type.__doc__ = f"An integer. Its range is checked by {check}."
     return _type
 
 
@@ -191,7 +230,7 @@ def _safe_env_number(env_var: str, default: int | float, cast: Callable[[str], i
         return default
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> _CliArgumentParser:
     """Return a new parser with every option, and with the defaults that the environment sets."""
     # The defaults of options such as --output-dir, --log-level, --max-retries and
     # --profile come from the environment. The .env file is not loaded into the
@@ -382,7 +421,7 @@ Requirements:
 
     parser.add_argument(
         "--explain-exit-code",
-        type=int,
+        type=_int_checked_by("explain_exit_code(), which has a text for every number"),
         metavar="CODE",
         dest="explain_exit_code",
         help="Explain a single exit code and exit (e.g. --explain-exit-code 2)",
@@ -479,21 +518,21 @@ Requirements:
 
     parser.add_argument(
         "--cache-size",
-        type=int,
+        type=_int_checked_by("generator._main_impl()"),
         default=DEFAULT_CACHE_SIZE,
         help=f"Maximum number of cached validation results (default: {DEFAULT_CACHE_SIZE})",
     )
 
     parser.add_argument(
         "--cache-ttl",
-        type=int,
+        type=_int_checked_by("generator._main_impl()"),
         default=DEFAULT_CACHE_TTL,
         help=f"Cache time-to-live in seconds (default: {DEFAULT_CACHE_TTL} = 1 hour)",
     )
 
     parser.add_argument(
         "--max-retries",
-        type=int,
+        type=_int_checked_by("generator._main_impl()"),
         default=int(_safe_env_number("MAX_RETRIES", DEFAULT_RETRY_CONFIG["max_retries"], int)),
         help=f"Maximum API retry attempts (default: {DEFAULT_RETRY_CONFIG['max_retries']}, or MAX_RETRIES env var)",
     )
@@ -731,7 +770,7 @@ Requirements:
 
     parser.add_argument(
         "--max-issues",
-        type=int,
+        type=_int_checked_by("generator._main_impl()"),
         default=0,
         metavar="N",
         help="Limit data quality issues to top N by severity (0 = show all, default: 0)",
@@ -1243,7 +1282,7 @@ Requirements:
 
     org_group.add_argument(
         "--limit",
-        type=int,
+        type=_int_checked_by("the validation of --org-report and the discovery commands"),
         metavar="N",
         dest="org_limit",
         help="For discovery commands and --org-report: limit the number of data views to analyze (useful for testing or large orgs)",
@@ -1315,7 +1354,7 @@ Requirements:
     org_group.add_argument(
         "--org-verbose",
         action="store_true",
-        help="Include full component lists and detailed breakdowns in output",
+        help="Has no effect at present: the report already holds the full component lists",
     )
 
     # Component type breakdown (enabled by default)
@@ -1354,7 +1393,7 @@ Requirements:
     # Sampling options
     org_group.add_argument(
         "--sample",
-        type=int,
+        type=_int_checked_by("ORG_REPORT_MODE_SCOPED_OPTION_SPECS"),
         metavar="N",
         dest="org_sample_size",
         help="Randomly sample N data views (useful for very large orgs)",
@@ -1362,7 +1401,7 @@ Requirements:
 
     org_group.add_argument(
         "--sample-seed",
-        type=int,
+        type=_int_checked_by("nobody, because every integer is a valid seed"),
         metavar="SEED",
         dest="org_sample_seed",
         help="Random seed for reproducible sampling",
@@ -1491,7 +1530,7 @@ Requirements:
     )
     org_group.add_argument(
         "--trending-window",
-        type=int,
+        type=_int_checked_by("ORG_REPORT_MODE_SCOPED_OPTION_SPECS"),
         nargs="?",
         const=10,
         default=None,
@@ -1528,7 +1567,7 @@ Requirements:
     )
     org_group.add_argument(
         "--org-report-keep-last",
-        type=int,
+        type=_int_checked_by("_resolve_org_report_snapshot_prune_retention()"),
         default=0,
         metavar="N",
         dest="org_report_keep_last",
@@ -1562,7 +1601,7 @@ Requirements:
     # Lock stale-threshold control
     org_group.add_argument(
         "--lock-stale-threshold",
-        type=int,
+        type=_int_checked_by("ORG_REPORT_MODE_SCOPED_OPTION_SPECS"),
         metavar="SECONDS",
         default=3600,
         dest="org_lock_stale_threshold",
@@ -1733,5 +1772,6 @@ def parse_arguments(
     args = parser.parse_args(argv)
     # Record the user's own quiet choice (-q, -qy, --quiet) before any mode logic adjusts args.quiet.
     args.quiet_explicit = bool(getattr(args, "quiet", False))
+    args.options_given = _given_dests(parser, argv)
     _apply_agent_mode_defaults(args, argv, known_long_options=_configured_long_options(parser))
     return args

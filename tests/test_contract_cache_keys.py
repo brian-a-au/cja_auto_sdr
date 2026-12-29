@@ -48,6 +48,7 @@ CACHES = {
     "output/sdr/__init__.py:ExcelFormatCache": "no result: format objects of one workbook, keyed by all their properties",
     "core/config.py:CacheConfig": "no cache: the settings of one",
     "__main__.py:_fast_path_option_spec": "no input: the options of the parser",
+    "generator.py:_option_flags": "no input: the options of the parser",
     "generator.py:_known_long_options": "no input: the options of the parser",
     "cli/agent_output.py:_known_long_options": "no input: the options of the parser",
     "pipeline/single.py:_process_single_dataview_signature": "no input: a function signature",

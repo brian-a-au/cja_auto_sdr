@@ -17,6 +17,7 @@ from tests.contract_harness import (
     run_cli,
     run_cli_subprocess,
 )
+from tests.logging_isolation import snapshot_logging_state
 
 
 def test_every_run_mode_has_a_command_line():
@@ -77,3 +78,15 @@ def test_run_cli_looks_like_a_process_of_its_own(tmp_path):
     run_cli(["--exit-codes"], workspace, patches=[Look])
     assert len(found) == 1
     assert found != [str(workspace.root / ".env")], "A guard for the lookup of .env proves nothing when this happens."
+
+
+def test_a_run_leaves_the_logging_state_as_it_was(tmp_path):
+    """A lab that a module shares is made before conftest.py saves the state, so a level that stays reaches other tests."""
+    before = snapshot_logging_state()
+    run_cli((DV_ID, "--quiet", "--log-level", "ERROR", "--format", "json"), Workspace.create(tmp_path))
+    after = snapshot_logging_state()
+    assert after.disable_level == before.disable_level
+    changed = {name for name, state in before.loggers.items() if after.loggers[name] != state}
+    assert not changed, f"The run changed the loggers {sorted(map(str, changed))}."
+    levels = {name: state.level for name, state in after.loggers.items() if name not in before.loggers and state.level}
+    assert not levels, f"The run left a level on the new loggers {levels}."

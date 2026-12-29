@@ -7,7 +7,6 @@ No test here holds an expected text. It compares the two halves.
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
@@ -18,6 +17,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from cja_auto_sdr.cli.parser import parse_arguments
+from tests.cli_lab import is_number
 from tests.contract_harness import (
     DV_ID,
     DV_ID_2,
@@ -153,8 +153,7 @@ def _numeric_options() -> list[str]:
     return sorted(
         action.option_strings[-1]
         for action in parser._actions
-        if action.option_strings and action.nargs is None and action.type in (int, float) and not action.choices
-        if not isinstance(action, argparse._HelpAction)
+        if action.option_strings and action.nargs is None and is_number(action) and not action.choices
     )
 
 
@@ -164,11 +163,13 @@ def test_an_option_of_another_mode_is_named_before_its_value(tmp_path):
     problems, refused = [], 0
     workspace = Workspace.create(tmp_path)
     for option in _numeric_options():
-        good, bad = (run_cli((DV_ID, "--dry-run", option, value), workspace) for value in ("2", "-1"))
-        if re.search(r"\b(only|requires?)\b", good.stderr):
+        good, *others = (run_cli((DV_ID, "--dry-run", option, value), workspace) for value in ("1", "0", "-1"))
+        if good.exit_code == 1 and re.search(r"\b(only|requires?)\b", good.stderr):
             refused += 1
-            if good.stderr != bad.stderr:
-                problems.append(f"{option} 2: {good.stderr.strip()}\n  {option} -1: {bad.stderr.strip()}")
+            for value, bad in zip(("0", "-1"), others, strict=True):
+                # Exit code 2: argparse rejects the number before the code knows the mode.
+                if bad.exit_code != 2 and good.stderr != bad.stderr:
+                    problems.append(f"{option} 1: {good.stderr.strip()}\n  {option} {value}: {bad.stderr.strip()}")
     assert refused, "No numeric option belongs to one mode any more, so this test checks nothing."
     assert not problems, "Check the mode of an option before its value:\n" + "\n".join(problems)
 

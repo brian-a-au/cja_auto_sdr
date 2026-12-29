@@ -144,6 +144,7 @@ tests/
 ├── test_release_workflow.py         # release.yml, codeql.yml, and action pin contracts
 ├── test_cli_color_policy_e2e.py     # End-to-end CLI color policy behavior tests
 ├── test_completion.py               # Shell completion flag (--completion bash/zsh/fish)
+├── cli_lab.py                      # Runs command lines with and without an option and compares them (used by test_contract_*.py)
 ├── contract_harness.py              # Runs the real CLI against a fake Adobe API (used by test_contract_*.py)
 ├── contract_site/                   # Installs the fake Adobe API in new Python processes
 ├── cja_mock.py                     # make_cja_mock(): a mock client with only the methods of cjapy.CJA
@@ -152,11 +153,21 @@ tests/
 ├── suite_rules.py                  # Static rules for the test files, with the list of exceptions
 ├── test_contract_dependencies.py   # Every imported package is declared in pyproject.toml
 ├── test_contract_doc_links.py      # Links, anchors and file names in the docs and in messages exist
+├── test_contract_entry_points.py  # The fast path and the full parser give the same answer, as a script, with python -m and for tab completion
+├── test_contract_examples_integration.py # The example scripts work with the real CLI, and each file that they announce exists
+├── test_contract_option_combinations_integration.py # Rules for two options or two values in one command line
+├── test_contract_org_baseline.py  # Other settings are never reported as drift by --compare-org-report
 ├── test_contract_packaging.py      # Checks of scripts/check_dist.py: package contents and the installed tool
 ├── test_contract_repository.py     # Ignored files, changelog versions, counts typed by hand, slow test files
 ├── test_contract_test_suite.py     # The rules for the tests themselves, static and at run time
+├── test_contract_text_parsers.py  # Every function that reads a value from text stands any text
 ├── test_contract_workflows.py      # CI workflows: local checks match CI, gates, time limits, versions
 ├── test_contract_harness.py         # Checks of the contract harness itself
+├── test_contract_cli_docs.py       # Every command, option, default and variable in the docs, the examples and the messages is right
+├── test_contract_option_effects_integration.py # Every option has an effect in every command, or a message names it
+├── test_contract_option_names.py   # The code reads only options that the parser has
+├── test_contract_option_scope.py   # The table of commands and options is complete, and two commands never run as one
+├── test_contract_option_values.py  # No value of an option or a variable makes a traceback or is ignored in silence
 ├── state_harness.py                 # Failing file calls, damaged files and thread interleaving for the tests below
 ├── test_contract_locks.py           # Org lock promises for every backend, leftover file and failing OS call
 ├── test_contract_persisted_files.py # Every stored JSON file when it is damaged, cut, or written by two runs
@@ -389,14 +400,24 @@ tests/
 | `test_completion.py` | 56 | Shell completion flag (--completion bash/zsh/fish) |
 | `test_contract_dependencies.py` | 0 | Every imported package is declared in pyproject.toml |
 | `test_contract_doc_links.py` | 0 | Links, anchors and file names in the docs and in messages exist |
+| `test_contract_entry_points.py` | 0 | The fast path and the full parser give the same answer, as a script, with python -m and for tab completion |
+| `test_contract_examples_integration.py` | 0 | The example scripts work with the real CLI, and each file that they announce exists |
+| `test_contract_option_combinations_integration.py` | 0 | Rules for two options or two values in one command line |
+| `test_contract_org_baseline.py` | 0 | Other settings are never reported as drift by --compare-org-report |
 | `test_contract_packaging.py` | 0 | Checks of scripts/check_dist.py: package contents and the installed tool |
 | `test_contract_repository.py` | 0 | Ignored files, changelog versions, counts typed by hand, slow test files |
 | `test_contract_test_suite.py` | 0 | The rules for the tests themselves, static and at run time |
+| `test_contract_text_parsers.py` | 0 | Every function that reads a value from text stands any text |
 | `test_contract_workflows.py` | 0 | CI workflows: local checks match CI, gates, time limits, versions |
 | `test_contract_harness.py` | 49 | Checks of the contract harness itself |
 | `test_contract_faults.py` | 230 | Every mode with API, file system and input file faults, and its streams |
 | `test_contract_pipeline_faults.py` | 51 | Each stage of the pipeline raises once, and Notion fails |
 | `test_contract_inputs_and_gates.py` | 77 | Names, credentials, questions and thresholds in every mode |
+| `test_contract_cli_docs.py` | 0 | Every command, option, default and variable in the docs, the examples and the messages is right |
+| `test_contract_option_effects_integration.py` | 0 | Every option has an effect in every command, or a message names it |
+| `test_contract_option_names.py` | 0 | The code reads only options that the parser has |
+| `test_contract_option_scope.py` | 0 | The table of commands and options is complete, and two commands never run as one |
+| `test_contract_option_values.py` | 0 | No value of an option or a variable makes a traceback or is ignored in silence |
 | `test_contract_faults_e2e.py` | 19 | Faults that need real processes: workers, pipes, signals |
 | `test_contract_locks.py` | 0 | Org lock promises for every backend, leftover file and failing OS call |
 | `test_contract_persisted_files.py` | 0 | Every stored JSON file when it is damaged, cut, or written by two runs |
