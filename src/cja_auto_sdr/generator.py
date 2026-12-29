@@ -4158,6 +4158,11 @@ def process_single_dataview(
             if payload is None:
                 inventory_statuses[key] = INVENTORY_STATUS_FAILED
                 return
+            if key == "derived" and payload[1].empty and component_failures:
+                # The rows that could hold a derived field were not read, so the number of them is not known.
+                logger.warning("Derived fields are unavailable, because metrics or dimensions could not be read.")
+                inventory_statuses[key] = INVENTORY_STATUS_FAILED
+                return
             inventory_statuses[key] = INVENTORY_STATUS_COMPLETED
             if key == "derived":
                 derived_inventory_obj, derived_inventory_df = payload
