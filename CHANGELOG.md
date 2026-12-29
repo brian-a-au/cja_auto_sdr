@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Text that is cut now ends with `...`** in the console org report, in the progress lines and in long texts on a Notion page.
 - **After an error or Ctrl+C, waiting requests are cancelled** while the tool fetches components, checks the data quality, fetches inventories or deletes old Notion blocks. Before, all waiting requests still ran first.
 - **Git integration on Windows:** messages from Git, and the files that the tool writes into a new snapshot repository, are now always read and written as UTF-8. Before, Python used the encoding of the system.
+- **An error message no longer shows only a key such as `'content'`.** When Adobe answers with an error, every message now says what the answer was, e.g. `Adobe answered with HTTP 403: ...`. When the answer is not known, it says that Adobe sent an answer without the expected data. Tokens and secrets in the answer stay hidden.
+- **`--push-to-notion` without a connection to Notion no longer ends in a traceback.** Every command that publishes to Notion now says that the Notion API did not answer, and tells you to check the network connection.
+- **A file that could not go to stdout is now named:** with `--output -` or `--agent-mode` and a format such as Excel, the run wrote a file, and no message said where. Batch, single SDR and diff runs now write one line for each file to stderr, as text or as `{"output_file": ...}`. A diff in the terminal also names its files. With `--quiet` nothing is printed, as before.
+- **An SDR run that fails late keeps its finished files in the run summary:** after an unexpected error or a Notion failure, `output_files` was empty, although the files were on the disk.
+- **A name that several data views have now gives a JSON error line in the diff and snapshot modes** when errors are JSON. It has `error_type: ambiguous_name` and the list of matching IDs. The error about `--output` with `--inventory-summary` and several data views is now JSON too.
+- **`--stats` no longer says that no valid data views were found when the credentials cannot be used.** It now shows the credential error.
+- **Data view arguments that a command ignores are now named in a warning,** e.g. the second ID in `--list-metrics ID ANOTHER_ID` or an ID after `--org-report`.
+- **A failed advisory summary is now a warning** and no longer only a log line at the level DEBUG. The same applies to a profile whose organization ID cannot be read in `--profile-list`.
 
 ## [3.18.0] - 2026-12-24
 

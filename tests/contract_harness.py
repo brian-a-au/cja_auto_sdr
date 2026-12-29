@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import builtins
 import copy
+import functools
 import io
 import json
 import logging
@@ -717,6 +718,30 @@ def _environment(workspace: Workspace, env: dict[str, str] | None) -> dict[str, 
     return kept
 
 
+PARSER_SOURCE = Path(__file__).resolve().parent.parent / "src" / "cja_auto_sdr" / "cli" / "parser.py"
+
+
+@functools.cache
+def _parser_variables() -> tuple[str, ...]:
+    """The names in capital letters in the source of the parser. The environment variables of its defaults are in it."""
+    return tuple(sorted(set(re.findall(r'"([A-Z][A-Z_]+)"', PARSER_SOURCE.read_text(encoding="utf-8")))))
+
+
+def _cached_parser(build: Callable[[], argparse.ArgumentParser]) -> Callable[[], argparse.ArgumentParser]:
+    """Build the parser once for each set of defaults. A run needs it more than twice, and that is a quarter of its time."""
+
+    def cached() -> argparse.ArgumentParser:
+        key = tuple(os.environ.get(name) for name in _parser_variables())
+        if key not in _PARSERS:
+            _PARSERS[key] = build()
+        return _PARSERS[key]
+
+    return cached
+
+
+_PARSERS: dict[tuple[str | None, ...], argparse.ArgumentParser] = {}
+
+
 def run_cli(
     argv: Iterable[str],
     workspace: Workspace,
@@ -734,6 +759,7 @@ def run_cli(
     from cja_auto_sdr import __main__ as entry
     from cja_auto_sdr import generator
     from cja_auto_sdr.api import sign_in
+    from cja_auto_sdr.cli import parser as parser_module
 
     # The first expansion can run the CLI itself, so it comes before the state is saved.
     arguments = tuple(workspace.expand(argv))
@@ -760,8 +786,7 @@ def run_cli(
             patch.object(sys, "stdin", io.StringIO("")),
             patch.object(logging.root, "handlers", []),  # pytest adds handlers that hide records on stderr.
             patch.object(generator, "ProcessPoolExecutor", ThreadPoolExecutor),
-            # The help texts are the same in every run, and Python 3.14 needs half of the time of the parser to check them.
-            patch.object(argparse._ActionsContainer, "_check_help", lambda _parser, _action: None, create=True),
+            patch("cja_auto_sdr.cli.parser.build_parser", _cached_parser(parser_module.build_parser)),
             patch.object(sign_in, "post_token_request", _token),
             fake.installed(),
             redirect_stdout(out),

@@ -29,8 +29,9 @@ FAILURE_WORDS = re.compile(
 INTERPRETER_MESSAGE = re.compile(
     r"not supported between instances of|object has no attribute|object is not (?:subscriptable|iterable|callable)"
     r"|unexpected keyword argument|(?:list|string) indices must be|object of type '\w+' has no len"
+    r"|If using all scalar values|must be of the same length|truth value of a \w+ is ambiguous"
 )
-"""What Python says about a bug in the code. A broad ``except`` can print it as if a request had failed."""
+"""What Python and pandas say about a bug in the code. A broad ``except`` can print it as if a request had failed."""
 PROGRESS_LINE = re.compile(r"\W*[A-Z][a-z]+ing\b.*\.\.\.\s*$")
 """A line like ``Connecting to CJA API...``."""
 SUCCESS_CLAIM = re.compile(
@@ -105,6 +106,8 @@ def stream_problems(result: CliResult) -> list[str]:
             problems.append("stdout is not one JSON document")
         if document == "csv" and json_document(result.stdout) is None and (problem := _csv_problem(result.stdout)):
             problems.append(problem)
+        if document == "csv" and json_document(result.stdout) is not None and "csv" not in result.stderr.lower():
+            problems.append("--format csv gives JSON, and no message says so")
     to_stdout = document or args.output in STDOUT_NAMES
     if to_stdout and result.exit_code in (0, 2, 3) and not result.stdout.strip() and not report_files(result):
         problems.append("the run succeeded, but the document is neither on stdout nor in a file")
@@ -169,19 +172,18 @@ def echoed_messages(result: CliResult) -> list[str]:
 
 
 BLOCK_LINES = 5
-RULER = re.compile(r"[\W_]*")
 
 
 def repeated_blocks(result: CliResult) -> list[str]:
-    """The first line of each block of text that the run prints twice, such as a summary table."""
-    lines = [line.strip() for line in (result.stdout + "\n" + result.stderr).splitlines()]
-    lines = [line for line in lines if not RULER.fullmatch(line)]
+    """The first text line of each block that the run prints twice, such as a summary table with its rulers."""
+    lines = [line.strip() for line in (result.stdout + "\n" + result.stderr).splitlines() if line.strip()]
     seen: set[tuple[str, ...]] = set()
     repeated = []
     for start in range(len(lines) - BLOCK_LINES + 1):
         block = tuple(lines[start : start + BLOCK_LINES])
-        if len(set(block)) == BLOCK_LINES and block in seen:
-            repeated.append(block[0])
+        texts = [line for line in block if re.search(r"\w", line)]
+        if len(set(texts)) >= 3 and block in seen:
+            repeated.append(texts[0])
         seen.add(block)
     return repeated
 

@@ -108,6 +108,10 @@ ACCEPTED_STREAMS = (
         Accepted(name, "csv to stdout", _NO_DOCUMENT, "JSON is the only machine format, and a warning says so.")
         for name in ("show_config", "profile_list", "profile_test")
     ),
+    *(
+        Accepted(name, "csv to stdout", "gives JSON", "docs/CLI_REFERENCE.md: stdout has only JSON in this mode.")
+        for name in ("quality_report", "inventory_summary", "config_json")
+    ),
     Accepted("notion_prune_orphans", _TO_STDOUT, _NO_DOCUMENT, "The mode has no document."),
     *(
         Accepted(name, "quiet( json)?", "--quiet and the result", "The text is the only answer of a setup command.")
@@ -248,7 +252,7 @@ SMALL_REPORT = dict.fromkeys(("batch", "sdr_inventory_only"), ("--format", "mark
 
 
 def _api_problems(mode: Mode, org: FakeOrg, options: tuple[str, ...], workspace: Workspace) -> dict[str, list[str]]:
-    argv = (*mode.argv, *SMALL_REPORT.get(mode.name, ()))
+    argv = (*mode.argv, *SMALL_REPORT.get("batch" if mode.name == "sdr" else mode.name, ()))
     if options:  # The run with JSON output also covers the lookup by name.
         argv = (*by_name(mode.argv), *options)
     with_inventory = (*argv, "--include-segments", "--include-calculated")
@@ -464,9 +468,11 @@ def test_write_failure_is_reported_and_loses_nothing(mode, tmp_path):
         deletes = bool(inputs - set(workspace.root.rglob("*")))
         made = [path for path in healthy.written if path.startswith(TARGET)]
         if not made and healthy.exit_code == 1:
-            (workspace.root / TARGET_PARENT).mkdir(exist_ok=True)
-            if any(path.startswith(TARGET) for path in run_cli(argv, workspace).written):
-                problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
+            for folder in (TARGET_PARENT, TARGET):  # With the folder it works, so only the folder was the problem.
+                (workspace.root / folder).mkdir()
+                if any(path.startswith(TARGET) for path in run_cli(argv, workspace).written):
+                    problems[f"{name} / folder is missing"] = ["the folder of the output is not created"]
+                    break
         if not made:
             continue
         folder = (workspace.root / TARGET).is_dir()

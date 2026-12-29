@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import json
 import re
 import sys
 import threading
@@ -21,6 +22,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+import cja_auto_sdr
 from tests.contract_harness import DV_ID, DV_ID_2, MODES, CliResult, Workspace, run_cli
 from tests.contract_notion import NOTION_ENV, FakeNotion
 from tests.contract_run_oracles import (
@@ -32,7 +34,7 @@ from tests.contract_run_oracles import (
     traceback_problems,
 )
 
-PACKAGE = str(Path(__file__).resolve().parent.parent / "src" / "cja_auto_sdr")
+PACKAGE = str(Path(cja_auto_sdr.__file__).resolve().parent)
 LIBRARIES = ("api", "core", "inventory", "output")
 """Folders whose functions work the same in every mode. Their stages fail in one mode only, the cheapest."""
 SUMMARY = "run_summary.json"
@@ -59,7 +61,11 @@ RUNS = {
     run.name: run
     for run in (
         *(
-            Run(mode.name, (*mode.argv, *RICH.get(mode.name, ())), "sdr" if mode.run_mode == "sdr" else "")
+            Run(
+                mode.name,
+                (*mode.argv, *RICH.get(mode.name, ())),
+                "sdr" if mode.name in ("sdr_inventory_only", "batch") else "",
+            )
             for mode in MODES
             if not mode.subprocess_only
         ),
@@ -107,7 +113,7 @@ def _stage_of(frame: FrameType) -> Stage | None:
     code, caller = frame.f_code, frame.f_back
     if not code.co_filename.startswith(PACKAGE) or code.co_name.startswith("<"):
         return None
-    while caller is not None and caller.f_code.co_name == "<genexpr>":
+    while caller is not None and caller.f_code.co_name in ("<genexpr>", "<lambda>"):
         caller = caller.f_back
     if caller is None:
         return None
@@ -122,10 +128,12 @@ def _stage_of(frame: FrameType) -> Stage | None:
 class Tracer:
     """Calls ``on_stage`` for each stage that a run enters. An exception from there comes out of the stage."""
 
-    def __init__(self, on_stage: Callable[[Stage], None]) -> None:
-        self.on_stage = on_stage
+    def __init__(self, on_stage: Callable[[Stage], None], only: CodeType | None = None) -> None:
+        self.on_stage, self.only = on_stage, only
 
     def _trace(self, frame: FrameType, _event: str, _argument: object) -> None:
+        if self.only is not None and frame.f_code is not self.only:
+            return
         stage = _stage_of(frame)
         if stage is not None:
             self.on_stage(stage)
@@ -156,6 +164,23 @@ def unlisted_file_problems(result: CliResult) -> list[str]:
     return [f"the run wrote {name}, but its summary does not list it" for name in sorted(names) if name not in listed]
 
 
+REPORT_FILE = re.compile(r"[^\s/'\"]+\.(?:xlsx|csv|json|html|md)\b")
+ERROR_RECORD = re.compile(r"^(?:\W*|.* - )(?:ERROR|CRITICAL)\b.*", re.MULTILINE)
+
+
+def ignored_error_problems(result: CliResult) -> list[str]:
+    """An error is a failure of the run. A part that may be missing gets a warning."""
+    record = ERROR_RECORD.search(result.stdout + "\n" + result.stderr) if result.exit_code != 1 else None
+    return [f"the run reports an error and still exits {result.exit_code}: {record[0].strip()!r}"] if record else []
+
+
+def wrong_file_problems(result: CliResult) -> list[str]:
+    """After the file DENIED could not be written, no message about a denied file names another report."""
+    lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if "denied writing" in line]
+    named = {name for line in lines for name in REPORT_FILE.findall(line)}
+    return [f"the message names {name}, but another file could not be written" for name in sorted(named)]
+
+
 STAGE_RULE = (
     "Why: a stage that fails without a word leaves a report that looks complete, and a program that reads the exit "
     "code goes on with it.\n"
@@ -164,6 +189,18 @@ STAGE_RULE = (
 )
 _REPORT_IS_THERE = "The report itself was written, and an error line follows."
 ACCEPTED_STAGES = (
+    Accepted(
+        "sdr",
+        r"process_single_dataview\.<locals>\._build_(derived|calculated|segments)_inventory -> .*",
+        "reports an error and still exits 0: .* inventory:",
+        "An inventory is an optional part. The report has its status, and the run goes on.",
+    ),
+    Accepted(
+        "library",
+        "make_api_call_with_retry -> .*",
+        "reports an error and still exits 0: .* non-retryable",
+        "The next way to read the same data works, so nothing is missing.",
+    ),
     Accepted("sdr", "main -> write_run_summary_output .*", "claims success", _REPORT_IS_THERE),
     Accepted("sdr in git", "_refetch_git_snapshot_for_commit -> .*", "claims success", _REPORT_IS_THERE),
     Accepted(
@@ -205,7 +242,7 @@ def _fail(argv: tuple[str, ...], stage: Stage, fault: str, workspace: Workspace)
             error = FAULTS[fault]()
             raise error
 
-    return run_cli(argv, workspace, patches=[lambda: Tracer(on_stage)])
+    return run_cli(argv, workspace, patches=[lambda: Tracer(on_stage, stage.code)])
 
 
 def _stage_problems(
@@ -214,11 +251,13 @@ def _stage_problems(
     for fault in FAULTS if stage.writes else ("RuntimeError",):
         result = _fail(argv, stage, fault, Workspace.create(folder / f"{abs(hash(stage))} {fault}"))
         found = [*traceback_problems(result), *error_report_problems(result, json_expected=False)]
-        found += hidden_failure_problems(result, healthy)
+        found += [*hidden_failure_problems(result, healthy), *ignored_error_problems(result)]
         if not unlisted_file_problems(healthy):
             found += unlisted_file_problems(result)
         if fault == "PermissionError" and DENIED not in result.stdout + result.stderr:
             found.append("no message names the file that could not be written")
+        if fault == "PermissionError":
+            found += wrong_file_problems(result)
         yield f"{stage.name} {fault}", found
 
 
@@ -281,7 +320,7 @@ NOTION_FAULTS = {
 _NEW_DATABASE = ("--notion-create-database",)
 NOTION_COMMANDS = {
     "sdr": (*SDR, "--format", "notion", *_NEW_DATABASE),
-    "batch": ("--batch", DV_ID, DV_ID_2, "--format", "notion", "--continue-on-error"),
+    "batch": ("--batch", DV_ID, DV_ID_2, "--format", "notion", "--continue-on-error", *WITH_SUMMARY),
     "push": ("--push-to-notion", "{sdr_json}", *_NEW_DATABASE),
     "org report": ("--org-report", "--format", "notion", *_NEW_DATABASE),
 }
@@ -328,6 +367,12 @@ def _notion_problems(result: CliResult) -> list[str]:
     return found
 
 
+def _data_views_with_a_result(result: CliResult) -> set[str]:
+    summary = result.written.get(SUMMARY)
+    entries = json.loads(summary.read_text(encoding="utf-8"))["results"] if summary else []
+    return {entry["data_view_id"] for entry in entries}
+
+
 @pytest.mark.parametrize("command", NOTION_COMMANDS)
 def test_notion_failure_is_reported(command, no_waiting, tmp_path):
     argv = NOTION_COMMANDS[command]
@@ -340,8 +385,8 @@ def test_notion_failure_is_reported(command, no_waiting, tmp_path):
         workspace = Workspace.create(tmp_path / fault)
         result = run_cli(argv, workspace, env=NOTION_ENV, patches=[notion.patcher])
         found = _notion_problems(result)
-        if command == "batch" and not notion.pages:
-            found.append("the other data view of the batch was not published")
+        if command == "batch" and (missing := {DV_ID, DV_ID_2} - _data_views_with_a_result(result)):
+            found.append(f"the run has no result for {missing}, although each data view must run on its own")
         problems[f"{fault} for request {notion.position}"] = found
     missing_package = patch.dict(sys.modules, {"notion_client": None})
     for case, env, patches in (("no token", {}, []), ("no package", NOTION_ENV, [lambda: missing_package])):

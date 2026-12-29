@@ -498,6 +498,7 @@ class ParallelAPIFetcher:
                             pbar.set_postfix_str(f"\u2713 {task_name}", refresh=True)
                             self.logger.info("\u2713 %s fetch completed", task_name.capitalize())
                     except Exception as e:  # noqa: BLE001 - per-task boundary for heterogeneous worker failures
+                        results[task_name] = None  # A failed task has no result, also when only its status failed.
                         errors[task_name] = error_text(e)
                         self._record_fetch_status(
                             task_name,

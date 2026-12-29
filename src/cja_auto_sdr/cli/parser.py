@@ -191,27 +191,8 @@ def _safe_env_number(env_var: str, default: int | float, cast: Callable[[str], i
         return default
 
 
-@overload
-def parse_arguments(
-    argv: list[str] | None = None, *, return_parser: Literal[False] = False, enable_autocomplete: bool = True
-) -> argparse.Namespace: ...
-@overload
-def parse_arguments(
-    argv: list[str] | None = None, *, return_parser: Literal[True], enable_autocomplete: bool = True
-) -> argparse.ArgumentParser: ...
-def parse_arguments(
-    argv: list[str] | None = None,
-    *,
-    return_parser: bool = False,
-    enable_autocomplete: bool = True,
-) -> argparse.Namespace | argparse.ArgumentParser:
-    """Build and parse CLI arguments.
-
-    Args:
-        argv: Optional argv list to parse. Defaults to sys.argv when None.
-        return_parser: When True, return the configured parser without parsing.
-        enable_autocomplete: Enable argcomplete integration when available.
-    """
+def build_parser() -> argparse.ArgumentParser:
+    """Return a new parser with every option, and with the defaults that the environment sets."""
     # The defaults of options such as --output-dir, --log-level, --max-retries and
     # --profile come from the environment. The .env file is not loaded into the
     # environment (rule L3.1 of the credentials standard), so it does not set them.
@@ -1715,6 +1696,32 @@ Requirements:
             "Existing stdout behavior still implies --quiet."
         ),
     )
+
+    return parser
+
+
+@overload
+def parse_arguments(
+    argv: list[str] | None = None, *, return_parser: Literal[False] = False, enable_autocomplete: bool = True
+) -> argparse.Namespace: ...
+@overload
+def parse_arguments(
+    argv: list[str] | None = None, *, return_parser: Literal[True], enable_autocomplete: bool = True
+) -> argparse.ArgumentParser: ...
+def parse_arguments(
+    argv: list[str] | None = None,
+    *,
+    return_parser: bool = False,
+    enable_autocomplete: bool = True,
+) -> argparse.Namespace | argparse.ArgumentParser:
+    """Build and parse CLI arguments.
+
+    Args:
+        argv: Optional argv list to parse. Defaults to sys.argv when None.
+        return_parser: When True, return the configured parser without parsing.
+        enable_autocomplete: Enable argcomplete integration when available.
+    """
+    parser = build_parser()
 
     # Enable shell tab-completion if argcomplete is installed
     if enable_autocomplete and _ARGCOMPLETE_AVAILABLE:

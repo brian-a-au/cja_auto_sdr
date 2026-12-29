@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
+import cja_auto_sdr
 from cja_auto_sdr.cli.interactive import interactive_select_dataviews
 from tests.contract_harness import (
     CREDENTIALS,
@@ -330,7 +331,7 @@ PROMPT_FUNCTIONS = {"input": "builtins.input", "getpass": "getpass.getpass"}
 def _question_sites() -> set[str]:
     """Every call in src that waits for a person, as ``file:line``."""
     sites = set()
-    for path in (Path(__file__).parent.parent / "src").rglob("*.py"):
+    for path in Path(cja_auto_sdr.__file__).parent.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call):
                 name = getattr(node.func, "attr", getattr(node.func, "id", ""))
