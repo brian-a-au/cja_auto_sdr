@@ -1,6 +1,116 @@
 {
-  "metadata": {"generated_at": "2026-03-28T00:00:00Z", "tool_version": "3.5.0"},
-  "summary": {"has_changes": true, "total_changes": 3, "metrics_removed": 1},
+  "metadata": {
+    "generated_at": "2026-12-29 21:46:07",
+    "tool_version": "3.19.0",
+    "source_label": "Source",
+    "target_label": "Target"
+  },
+  "source": {
+    "id": "dv_12345",
+    "name": "Web Production",
+    "owner": "Sample Owner",
+    "description": "Website"
+  },
+  "target": {
+    "id": "dv_67890",
+    "name": "Web Staging",
+    "owner": "Sample Owner",
+    "description": "Website"
+  },
+  "summary": {
+    "source_metrics_count": 3,
+    "target_metrics_count": 2,
+    "source_dimensions_count": 2,
+    "target_dimensions_count": 2,
+    "metrics_added": 0,
+    "metrics_removed": 1,
+    "metrics_modified": 1,
+    "metrics_unchanged": 1,
+    "metrics_change_percent": 66.66666666666666,
+    "dimensions_added": 0,
+    "dimensions_removed": 0,
+    "dimensions_modified": 0,
+    "dimensions_unchanged": 2,
+    "dimensions_change_percent": 0.0,
+    "has_changes": true,
+    "total_changes": 2,
+    "total_added": 0,
+    "total_removed": 1,
+    "total_modified": 1,
+    "total_summary": "1 removed, 1 modified",
+    "metadata_changes": 1,
+    "metadata_policy": "reported"
+  },
+  "coverage": {
+    "compare_fields": [
+      "name",
+      "title",
+      "description",
+      "type",
+      "schemaPath"
+    ],
+    "ignored_fields": [],
+    "component_types": [
+      "metrics",
+      "dimensions"
+    ],
+    "inventories": [],
+    "metadata_fields": [
+      "name",
+      "owner",
+      "description"
+    ],
+    "metadata_policy": "reported",
+    "show_only": null,
+    "limitations": [
+      "warn_threshold_uses_component_percent_only"
+    ]
+  },
+  "metric_diffs": [
+    {
+      "id": "metrics/pageviews_app",
+      "name": "Page Views",
+      "change_type": "removed",
+      "changed_fields": {},
+      "source_data": {
+        "id": "metrics/pageviews_app",
+        "name": "Page Views",
+        "title": "Page Views",
+        "description": null,
+        "type": "int",
+        "schemaPath": "web.pageviews_app"
+      },
+      "target_data": null
+    },
+    {
+      "id": "metrics/revenue",
+      "name": "Revenue",
+      "change_type": "modified",
+      "changed_fields": {
+        "description": {
+          "source": "Total revenue",
+          "target": "Total revenue in USD"
+        }
+      },
+      "source_data": {
+        "id": "metrics/revenue",
+        "name": "Revenue",
+        "title": "Revenue",
+        "description": "Total revenue",
+        "type": "currency",
+        "schemaPath": "web.revenue"
+      },
+      "target_data": {
+        "id": "metrics/revenue",
+        "name": "Revenue",
+        "title": "Revenue",
+        "description": "Total revenue in USD",
+        "type": "currency",
+        "schemaPath": "web.revenue"
+      }
+    }
+  ],
+  "dimension_diffs": [],
   "advisories": {
     "advisories_version": "1.0",
     "severity": "critical",
@@ -8,12 +118,35 @@
       {
         "type": "breaking_changes",
         "severity": "critical",
-        "message": "1 component removed",
-        "details": {"removed_count": 1},
-        "recommended_actions": ["review_breaking_changes", "update_downstream_dependencies"]
+        "message": "1 breaking change(s) detected — downstream dependencies may break.",
+        "details": {
+          "count": 1,
+          "changes": [
+            {
+              "component_id": "metrics/pageviews_app",
+              "component_name": "Page Views",
+              "change_type": "removed",
+              "severity": "high",
+              "description": "Component 'Page Views' was removed"
+            }
+          ],
+          "total_components": 2
+        },
+        "recommended_actions": [
+          "review_breaking_changes",
+          "update_downstream_dependencies"
+        ]
       }
     ],
-    "summary": {"total_findings": 1, "by_severity": {"critical": 1}},
-    "recommended_actions": ["review_breaking_changes", "update_downstream_dependencies"]
+    "summary": {
+      "total_findings": 1,
+      "by_severity": {
+        "critical": 1
+      }
+    },
+    "recommended_actions": [
+      "review_breaking_changes",
+      "update_downstream_dependencies"
+    ]
   }
 }

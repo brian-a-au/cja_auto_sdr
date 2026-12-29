@@ -171,7 +171,7 @@ class TestQuickReferenceDoc:
         content = QUICK_REFERENCE_MD.read_text()
         assert "--list-dataviews --agent-mode" in content
         assert "--org-report --agent-mode" in content
-        assert "--diff dv_a dv_b --agent-mode" in content
+        assert "--diff dv_12345 dv_67890 --agent-mode" in content
         assert "dv_12345 --agent-mode | jq" in content
 
     def test_agent_mode_single_sdr_streaming_documented(self):

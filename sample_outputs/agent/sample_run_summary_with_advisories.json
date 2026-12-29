@@ -1,15 +1,85 @@
 {
   "summary_version": "1.1",
-  "exit_code": 0,
-  "mode": "org_report",
+  "tool_version": "3.19.0",
+  "environment": {
+    "python_version": "3.14.0",
+    "platform": "darwin",
+    "platform_version": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "dependencies": {
+      "cjapy": "0.3.2.post1",
+      "pandas": "3.1.2",
+      "numpy": "2.5.4",
+      "xlsxwriter": "3.3.7",
+      "tqdm": "4.70.2"
+    }
+  },
+  "started_at": "2026-12-29T21:46:07.656932+00:00",
+  "ended_at": "2026-12-29T21:46:07.665533+00:00",
+  "duration_seconds": 0.009,
+  "exit_code": 2,
+  "status": "policy_exit",
+  "mode": "diff",
+  "profile": null,
+  "config_file": "config.json",
+  "output_format": "json",
+  "allow_partial": false,
+  "command": {
+    "argv": [
+      "cja_auto_sdr",
+      "--diff",
+      "dv_12345",
+      "dv_67890",
+      "--changes-only",
+      "--agent-mode",
+      "--run-summary-json",
+      "summary.json"
+    ],
+    "cwd": "/work"
+  },
+  "inputs": {
+    "data_view_inputs": [
+      "dv_12345",
+      "dv_67890"
+    ],
+    "resolved_data_views": [
+      "dv_12345",
+      "dv_67890"
+    ],
+    "unresolved_data_view_inputs": []
+  },
+  "results": [],
+  "result_counts": {
+    "total": 0,
+    "successful": 0,
+    "failed": 0,
+    "quality_issues": 0
+  },
+  "failure_rollups": {
+    "by_code": {},
+    "by_reason": {}
+  },
+  "quality_gate_failed": false,
+  "quality_policy": null,
   "details": {
     "operation_success": true,
+    "has_changes": true,
+    "warn_threshold_exit_code": null,
     "advisories": {
       "advisories_version": "1.0",
-      "severity": "info",
-      "summary": {"total_findings": 0, "by_severity": {}},
-      "types": [],
-      "recommended_actions": []
+      "severity": "critical",
+      "summary": {
+        "total_findings": 1,
+        "by_severity": {
+          "critical": 1
+        }
+      },
+      "types": [
+        "breaking_changes"
+      ],
+      "recommended_actions": [
+        "review_breaking_changes",
+        "update_downstream_dependencies"
+      ]
     }
   }
 }

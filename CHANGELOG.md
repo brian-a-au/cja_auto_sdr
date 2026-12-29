@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The documentation is rewritten and has less than half of its old length.** Many wrong statements are corrected, and each topic now has one main page. The pages for segments, calculated metrics and derived fields are now one page, [Component Inventory Overview](docs/INVENTORY_OVERVIEW.md). The Ossie format has [its own page](docs/OSSIE.md).
 - **A failed `--git-push` now exits 1.** The tool printed "Push failed" and exited 0. This includes a new snapshot repository that has no remote. The commit is kept.
-- **The summary of a calculated metric shows its numbers.** A formula such as `revenue / orders * 100` lost the 100, and a percentile lost its number. A comparison with an older snapshot does not report the new text as a change.
+- **The summary of a calculated metric shows its numbers.** A formula such as `revenue / orders x 100` lost the 100, and a percentile lost its number. A comparison with an older snapshot does not report the new text as a change.
 - **Snapshots with inventories have `snapshot_version` 2.0,** as the documentation says. They were marked 1.0. The tool reads both.
 - **cjapy 0.3.2.post1 or later is required.** It reads all pages of the data view list, so the tool no longer needs its own warning about data views that may be missing.
 
@@ -28,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--org-report` with an invalid `--filter` or `--exclude` pattern** logged a warning, used all data views and exited 0. It now exits 1 and makes no request, like the list commands.
 - **`--include-derived` with `--diff-snapshot`, `--compare-snapshots` or `--compare-with-prev`** had no effect and gave no message. It now gives a warning.
 - **Tab completion in a plain Zsh** failed with `command not found: compdef`. The output of `--completion zsh` now loads the completion system of Zsh when it is missing. Add the new output to your `~/.zshrc` in place of the old lines.
-- **Help texts and error messages** named a speed gain of `--skip-validation` that nobody could measure, wrong hosts for a network check, and a wrong rule for `--format console`.
+- **Help texts and error messages** named a speed gain of `--skip-validation` that nobody could measure, wrong hosts for a network check, and a wrong rule for `--format console`. The help for HTTP 429 and 5xx no longer recommends the retry options, which have no effect on these answers.
 - **The list of highly complex items in the inventory summary started at a score of 70,** and the count started at 75. Both now use 75.
 - **A `config.json` that starts with a byte order mark** was rejected. Some Windows editors write this mark.
 - **Two examples in `--help` used `--batch dv_*`,** which does not work, because the tool does not expand wildcards.
@@ -120,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--inventory-summary` exits 1 when a requested inventory could not be read.** Before, it exited 0 and left the inventory out. The other inventories are still shown and saved. The JSON has the new entry `inventory_statuses`, with `completed` or `failed` for each requested inventory.
 - **`--trending-window` warns when the snapshots used different thresholds:** another `--core-threshold`, `--core-min-count` or `--overlap-threshold` changes the core counts, the high-similarity pairs and the drift scores, although no data view changed. The run now prints one warning with the values. The scores do not change.
 - **`--compare-org-report` warns when the scope differs:** with another `--filter`, `--exclude` or `--limit` than in the baseline, data views and components are listed as added or removed although they are only out of scope. The comparison now prints a warning, as it does for different thresholds. The comparison itself does not change.
-- **The similarity analysis of the org report is faster:** it now counts the shared components of two data views with integer bit masks instead of a new set for each pair. In a synthetic test with 1,300 components per data view, 250 data views took 0.06 s instead of 1.15 s, and 500 took 0.14 s instead of 4.5 s. The results are the same. See [`docs/performance/pairwise-bit-masks.md`](docs/performance/pairwise-bit-masks.md).
+- **The similarity analysis of the org report is faster:** it now counts the shared components of two data views with integer bit masks instead of a new set for each pair. In a synthetic test with 1,300 components per data view, 250 data views took 0.06 s instead of 1.15 s, and 500 took 0.14 s instead of 4.5 s. The results are the same. See [the benchmarks](docs/performance/README.md).
 - **Tool manifests in `tools/`:** `auto_snapshot` and `snapshot_dir` are no longer parameters of `cja_sdr_generate`, because the CLI ignores both when it generates an SDR. The texts of `max_issues`, `snapshot`, `profile`, `filter_pattern` and `exclude_pattern` now say what the options do.
 
 ### Fixed

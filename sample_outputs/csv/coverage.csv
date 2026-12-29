@@ -1,0 +1,7 @@
+Family,State,Count,Detail
+Metrics,collected,3,Collected
+Dimensions,collected,2,Collected
+Derived Fields,collected,1,Collected
+Calculated Metrics,collected,1,Collected
+Segments,collected,1,Collected
+Data Quality,ran,4,"Quality audit ran: 4 issues (HIGH: 1, MEDIUM: 1, LOW: 2)."

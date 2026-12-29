@@ -29,9 +29,7 @@ OWNER = "brian-a-au"
 HISTORY = {"CHANGELOG.md"}
 
 # "file: name" -> why the documentation names a file that is not in the repository.
-MISSING_ON_PURPOSE = {
-    "docs/DATA_VIEW_NAMES.md: .github/workflows/sdr-generation.yml": "The reader makes this file in a repository of their own.",
-}
+MISSING_ON_PURPOSE: dict[str, str] = {}
 
 
 @functools.cache

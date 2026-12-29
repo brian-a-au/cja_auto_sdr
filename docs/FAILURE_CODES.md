@@ -1,23 +1,24 @@
-# Failure Code Registry
+# Failure Codes
 
-Stable `failure_code` values used in `--run-summary-json` results.
+This page lists the values of `failure_code`, which say why a data view failed.
 
-Source of truth in code: `src/cja_auto_sdr/generator.py` `FAILURE_CODE_REGISTRY`.
+You find the code in two places. One is `results[]` in the [run summary](CLI_REFERENCE.md#run-summary). The other is the [JSON error](CLI_REFERENCE.md#machine-readable-errors) on stderr.
 
 | Failure Code | Meaning |
 |---|---|
-| `CJA_INIT_FAILED` | CJA client/configuration initialization failed before data retrieval. |
-| `DATAVIEW_LOOKUP_INVALID` | Data view lookup payload was invalid or did not pass validation checks. |
-| `COMPONENT_FETCH_FAILED` | Required component endpoint fetch failed (for example metrics or dimensions transport/runtime failure, or an API error response such as HTTP 403 or 500). An error response is no longer read as an empty component list. |
-| `REQUIRED_COMPONENTS_EMPTY` | Required component sets were both empty and run was fail-closed. |
-| `DQ_VALIDATION_RUNTIME_FAILED` | Data-quality validation failed due to runtime/processing failure. |
-| `OUTPUT_PERMISSION_DENIED` | Output write failed due to filesystem permission error. |
-| `OUTPUT_WRITE_FAILED` | Output write failed due to non-permission I/O or serialization error. |
-| `BATCH_WORKER_EXCEPTION` | Batch worker raised an exception at the worker boundary. |
-| `UNEXPECTED_RUNTIME_ERROR` | Unhandled runtime exception surfaced at top-level data-view processing boundary. |
-| `UNCLASSIFIED_FAILURE` | Legacy/unknown failure mapping fallback when no stable code was provided. |
+| `CJA_INIT_FAILED` | The tool could not start the connection to CJA, e.g., because the sign-in failed. |
+| `DATAVIEW_LOOKUP_INVALID` | Adobe did not return the data view. The ID is wrong, or your credential has no access to it. |
+| `COMPONENT_FETCH_FAILED` | The metrics or the dimensions could not be fetched, e.g., because of a network error or an HTTP 403 or 500 answer. |
+| `REQUIRED_COMPONENTS_EMPTY` | The data view has no metrics and no dimensions, or a part that this command needs is empty. |
+| `DQ_VALIDATION_RUNTIME_FAILED` | A quality check stopped with an error. This is not the code for quality issues. |
+| `OUTPUT_PERMISSION_DENIED` | The tool has no permission to write the output file. |
+| `OUTPUT_WRITE_FAILED` | The output could not be written for another reason. All Notion failures have this code, also a missing `NOTION_TOKEN`. |
+| `BATCH_WORKER_EXCEPTION` | A worker of a batch stopped with an error before it could return a result. |
+| `UNEXPECTED_RUNTIME_ERROR` | An error that the tool did not expect. |
+| `UNCLASSIFIED_FAILURE` | A failure without a code of its own. |
 
-## Compatibility
+There is no code when the run stops before it processes a data view, e.g., without a credential or with an unknown name. Then `results` is empty. Use `exit_code` and the JSON error line in this case.
 
-- These values are intended to be stable for automation and alerting.
-- New codes may be added in future releases; consumers should ignore unknown values safely.
+The existing codes do not change. A later version can add codes, so accept a code that you do not know.
+
+[When an SDR is blocked](CLI_REFERENCE.md#when-an-sdr-is-blocked) explains which failures `--allow-partial` accepts.

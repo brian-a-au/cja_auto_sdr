@@ -174,6 +174,6 @@ else
     echo "$LOG_PREFIX ERROR: Diff comparison failed; baseline preserved" >&2
 fi
 
-# Propagate the drift exit code so cron/monitoring can detect policy violations.
-# 0 = no drift, 1 = diff failed, 2 = policy threshold exceeded, 3 = warning threshold exceeded.
+# Pass on the exit code of the diff, so that cron or monitoring can react to it.
+# 0 = no drift, 1 = diff failed, 2 = differences found, 3 = above --warn-threshold.
 exit "$DIFF_EXIT"

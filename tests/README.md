@@ -159,6 +159,8 @@ tests/
 ├── test_contract_org_baseline.py  # Other settings are never reported as drift by --compare-org-report
 ├── test_contract_packaging.py      # Checks of scripts/check_dist.py: package contents and the installed tool
 ├── test_contract_repository.py     # Ignored files, changelog versions, counts typed by hand, slow test files
+├── test_docs_inventory.py          # The inventory page has the weights and summary texts of the code
+├── test_docs_repeated_text.py      # No long line stands in two guides
 ├── test_contract_test_suite.py     # The rules for the tests themselves, static and at run time
 ├── test_contract_text_parsers.py  # Every function that reads a value from text stands any text
 ├── test_contract_workflows.py      # CI workflows: local checks match CI, gates, time limits, versions
@@ -263,7 +265,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,751 comprehensive tests**
+**Total: 13,752 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -272,19 +274,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,690 | 223 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,691 | 225 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,782 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,751** | **235** | **unit + integration + e2e + smoke** |
+| `contract` | 2,764 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,752** | **237** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,690 | 223 | `-m "unit and not slow"` |
+| `test-unit` | 12,691 | 225 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,798 | 50 | `-m "smoke or contract"` |
+| `smoke-test` | 2,780 | 50 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -316,7 +318,7 @@ tests/
 | `test_excel_formatting.py` | 37 | Excel sheet formatting and styling |
 | `test_parallel_api_fetcher.py` | 41 | Parallel API data fetching |
 | `test_api_tuning.py` | 25 | API worker auto-tuning |
-| `test_error_messages.py` | 24 | Enhanced error messages and guidance |
+| `test_error_messages.py` | 29 | Enhanced error messages and guidance |
 | `test_explain_exit_code.py` | 45 | --explain-exit-code shared explainer, parser, fast-path, and run-summary behavior |
 | `test_circuit_breaker.py` | 25 | Circuit breaker pattern |
 | `test_retry.py` | 25 | Retry with exponential backoff |
@@ -355,7 +357,7 @@ tests/
 | `test_config_validation.py` | 64 | Configuration validation logic |
 | `test_credentials.py` | 81 | Credential resolution and source selection |
 | `test_credential_lookup_pinned.py` | 32 | Pins which credential the lookup returns for the main source combinations |
-| `test_credentials_standard.py` | 316 | Client ID mask, notices, file modes, sign-in codes, `--show-config`, `--profile-test` |
+| `test_credentials_standard.py` | 317 | Client ID mask, notices, file modes, sign-in codes, `--show-config`, `--profile-test` |
 | `test_standard_cases.py` | 96 | Shared cases of the Adobe credentials standard v1, checked against `known-differences.json` |
 | `test_performance_tracker.py` | 7 | Performance tracker (cache eviction, statistics) |
 | `test_snapshot.py` | 108 | Diff snapshot creation and comparison |
@@ -408,6 +410,8 @@ tests/
 | `test_contract_org_baseline.py` | 40 | Other settings are never reported as drift by --compare-org-report |
 | `test_contract_packaging.py` | 8 | Checks of scripts/check_dist.py: package contents and the installed tool |
 | `test_contract_repository.py` | 12 | Ignored files, changelog versions, counts typed by hand, slow test files |
+| `test_docs_inventory.py` | 7 | The inventory page has the weights and summary texts of the code |
+| `test_docs_repeated_text.py` | 6 | No long line stands in two guides |
 | `test_contract_test_suite.py` | 23 | The rules for the tests themselves, static and at run time |
 | `test_contract_text_parsers.py` | 12 | Every function that reads a value from text stands any text |
 | `test_contract_workflows.py` | 34 | CI workflows: local checks match CI, gates, time limits, versions |
@@ -415,7 +419,7 @@ tests/
 | `test_contract_faults.py` | 232 | Every mode with API, file system and input file faults, and its streams |
 | `test_contract_pipeline_faults.py` | 52 | Each stage of the pipeline raises once, and Notion fails |
 | `test_contract_inputs_and_gates.py` | 77 | Names, credentials, questions and thresholds in every mode |
-| `test_contract_cli_docs.py` | 183 | Every command, option, default and variable in the docs, the examples and the messages is right |
+| `test_contract_cli_docs.py` | 165 | Every command, option, default and variable in the docs, the examples and the messages is right |
 | `test_contract_option_effects_integration.py` | 615 | Every option has an effect in every command, or a message names it |
 | `test_contract_option_names.py` | 6 | The code reads only options that the parser has |
 | `test_contract_option_scope.py` | 212 | The table of commands and options is complete, and two commands never run as one |
@@ -488,10 +492,10 @@ tests/
 | `test_fetch_edge_cases.py` | 12 | Fetch edge-case tests |
 | `test_advisories.py` | 55 | Advisory model, builder, and rollup tests |
 | `test_agent_contract_docs.py` | 27 | Agent contract documentation validation tests |
-| `test_agent_contract_samples.py` | 6 | Agent contract sample fixture validation tests |
+| `test_agent_contract_samples.py` | 7 | Agent contract sample fixture validation tests |
 | `test_agent_mode.py` | 68 | --agent-mode CLI preset and resolution tests |
 | `test_agent_output_contract.py` | 46 | Centralized agent-output contract resolver tests |
-| `test_agent_playbooks.py` | 38 | Agent playbook structural validation tests |
+| `test_agent_playbooks.py` | 37 | Agent playbook structural validation tests |
 | `test_agent_workflows.py` | 70 | Agent workflow shell script validation tests |
 | `test_manifest_agent_contract.py` | 17 | Manifest vs runtime capability drift tests |
 | `test_tool_manifests.py` | 42 | Tool manifest schema and content tests |
@@ -527,7 +531,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,751** | **Collected via pytest --collect-only** |
+| **Total** | **13,752** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 

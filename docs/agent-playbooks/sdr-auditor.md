@@ -2,99 +2,73 @@
 
 ## Purpose
 
-Performs an org-wide governance review of all CJA data views, identifies data
-quality issues and coverage gaps, and triages findings by severity. Produces
-a structured advisory report suitable for automated decision-making or human
-escalation.
+This playbook reviews all data views of an organization and sorts the findings by severity.
 
 ## When To Use
 
-- Scheduled governance sweeps (weekly, monthly)
-- Pre-release validation before deploying schema changes
-- Post-migration audits after onboarding new data views
-- Any time a quality threshold violation is suspected org-wide
+- As a regular review, e.g. every month
+- After a migration that added data views
+- Before a large change of the data views
 
 ## Inputs
 
-**Required:**
-- `ORG_ID`, `CLIENT_ID`, `SECRET`, `SCOPES` — required API credentials (or use
-  a profile). The local validator warns rather than rejects when scopes are
-  missing, but authentication requires them.
-
-**Optional:**
-- `--profile <name>` — named credential profile (overrides env vars)
-- `--agent-mode` — machine-readable JSON on stdout (recommended for automation)
-- `--duplicate-threshold <n>` — maximum allowed high-overlap pairs
-- `--isolated-threshold <percent>` — maximum isolated-component percentage
-- `--fail-on-threshold` — exit 2 when a configured governance threshold is exceeded
-- `--trending-window <n>` — include drift analysis across the last N cached org-report snapshots
+- Credentials: see [AGENTS.md](../../AGENTS.md#credentials)
+- Optional: the highest number of similar pairs that you accept (`--duplicate-threshold`)
+- Optional: the highest share of isolated components that you accept, from 0.0 to 1.0 (`--isolated-threshold`)
 
 ## Constraints
 
-- Does not modify any data views or CJA configurations.
-- Does not auto-remediate quality issues; it only reports them.
-- Requires read access to all target data views; inaccessible views are logged and skipped.
-- Large orgs (100+ data views) may take several minutes; use `--workers` to tune parallelism.
-- Threshold-based exits are driven by governance thresholds, not by advisory severity alone.
+- The playbook only reports. It changes nothing in CJA.
+- The report leaves out a data view that it could not read, and names it in a `fetch_failures` finding.
+- An advisory alone does not change the exit code.
 
 ## Primary CLI Flows
 
-**1. Full org audit with JSON output (unattended):**
+**1. Make the report.**
 
 ```bash
-uv run cja_auto_sdr --org-report --agent-mode > /tmp/org-audit.json
-echo "Exit: $?"
+uv run cja_auto_sdr --org-report --agent-mode > org-audit.json
 ```
 
-Exit 0 — audit complete.
-Exit 1 — configuration, auth, or processing failure.
-
-**2. Audit with governance threshold enforcement:**
+**2. Or make the report with a gate.**
 
 ```bash
 uv run cja_auto_sdr --org-report --agent-mode \
-  --duplicate-threshold 5 \
-  --fail-on-threshold > /tmp/org-audit.json
+  --duplicate-threshold 5 --fail-on-threshold > org-audit.json
 ```
 
-**3. Triage advisories from JSON output:**
-
-Parse the `advisories.findings` array from the JSON report. Each finding has:
-- `type`
-- `severity`
-- `message`
-- `details`
-- `recommended_actions`
-
-Filter `severity == "critical"` for immediate action items.
-
-**4. Target a specific data view for deep audit:**
+**3. Read the findings, with the critical ones first.**
 
 ```bash
-uv run cja_auto_sdr <dv_id> \
-  --quality-report json \
-  --output /tmp/dv-audit.json \
-  --fail-on-quality HIGH
+jq '.advisories.findings[] | select(.severity == "critical")' org-audit.json
 ```
 
-**Tip: read nested fields as native JSON.** If you read nested fields such as `fieldDefinition`, or the full data view settings, from a single data view SDR, add `--json-typed` to `--format json` (or `--agent-mode`). Without it, those values arrive as JSON-encoded strings. The typed output sets `schema_version` to `cja-auto-sdr.sdr-typed/1`. See [OUTPUT_FORMATS.md](../OUTPUT_FORMATS.md#typed-json---json-typed) for the full contract.
+Each finding has `type`, `severity`, `message`, `details` and `recommended_actions`. The [Agent Automation Guide](../AGENT_AUTOMATION.md#advisories) explains the types.
+
+**4. Look at the changes over time.**
+
+```bash
+uv run cja_auto_sdr --org-report --trending-window 10 --agent-mode > org-trend.json
+```
+
+The number means the last 10 cached org-report snapshots, not 10 days.
+
+**5. Look at one data view in detail.**
+
+```bash
+uv run cja_auto_sdr <DATA_VIEW_ID> --agent-mode --json-typed > sdr.json
+```
+
+`--json-typed` gives nested fields such as `fieldDefinition` as real JSON. See [Typed JSON](../OUTPUT_FORMATS.md#typed-json---json-typed).
 
 ## Success Criteria
 
-- Exit code 0 means the default org-report run completed.
+- Exit code 0 means that the report is complete.
 - If `--fail-on-threshold` is used, exit code 2 indicates a configured governance threshold breach.
-- JSON output is valid and reports at least one analyzed data view.
-- If `--fail-on-threshold` is used, exit 0 means the configured governance thresholds passed.
-- Advisory findings are present and parseable when issues are detected.
-- Output file written to the expected path when stdout is redirected or a per-view quality report path is specified.
+- The JSON has at least one data view.
 
 ## Follow-Up Actions
 
-- **Critical advisories:** Open tickets for each affected data view; assign to schema owners.
-- **Warning advisories:** Log for next scheduled review; do not block pipeline.
-- **Clean audit:** Record timestamp and commit snapshot for drift tracking (see `snapshot-manager.md`).
-- **Recurring audits:** Schedule this playbook on a cron or CI trigger; compare results with previous run using `diff-reviewer.md`.
-
----
-
-> For authoritative CLI contracts, see [AGENTS.md](../../AGENTS.md).
+- **Critical findings:** tell the owners of the data views.
+- **Warnings:** put them on the list for the next review.
+- **Quality issues of one data view:** use `quality-monitor.md`.

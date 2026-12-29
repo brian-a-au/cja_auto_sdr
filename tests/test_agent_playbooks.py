@@ -34,9 +34,6 @@ class TestAgentPlaybooks:
     def test_readme_exists(self):
         assert (PLAYBOOKS_DIR / "README.md").exists()
 
-    def test_template_exists(self):
-        assert (PLAYBOOKS_DIR / "TEMPLATE.md").exists()
-
     @pytest.fixture(params=REQUIRED_PLAYBOOKS)
     def playbook_path(self, request):
         return PLAYBOOKS_DIR / request.param

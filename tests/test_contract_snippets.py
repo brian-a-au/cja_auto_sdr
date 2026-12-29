@@ -100,12 +100,13 @@ def snippet_problems(text: str) -> tuple[list[str], int]:
 
 
 def test_a_snippet_agrees_with_the_file_that_it_repeats():
-    problems, repeated = [], 0
+    problems, snippets = [], 0
     for name in DOCS:
-        found, number = snippet_problems((ROOT / name).read_text(encoding="utf-8"))
-        problems += [f"{name}, {problem}" for problem in found]
-        repeated += number
-    assert repeated, "No snippet repeats a file any more, so this test checks nothing."
+        text = (ROOT / name).read_text(encoding="utf-8")
+        problems += [f"{name}, {problem}" for problem in snippet_problems(text)[0]]
+        snippets += sum(1 for _ in _snippets(text))
+    # It is fine when no snippet repeats a file. The next test shows that a copy would be found.
+    assert snippets, "No snippet was read, so this test checks nothing."
     assert not problems, "Copy the values from the file, or leave the key out:\n" + "\n".join(problems)
 
 

@@ -40,7 +40,8 @@ src/cja_auto_sdr/
 ├── api/                     # API client, resilience & caching
 │   ├── client.py            # CJA API wrapper
 │   ├── sign_in.py           # Token request of the live test (--profile-test), with the standard's codes
-│   ├── dataview_listing.py  # list_data_views(): one large page (cjapy first-page bug)
+│   ├── time_limits.py       # Time limit for the requests of cjapy
+│   ├── dataview_listing.py  # list_data_views(): one page size for the whole package
 │   ├── resilience.py        # Circuit breaker, retry with jitter, batching
 │   ├── cache.py             # Response caching with TTL + size limits
 │   ├── fetch.py             # Parallel fetching with worker optimization
@@ -257,7 +258,7 @@ All of these files must be updated (validated by `scripts/check_version_sync.py`
 4. `CLAUDE.md` — "Current version" above
 5. `docs/QUICK_REFERENCE.md` — version string in header
 6. `docs/QUICKSTART_GUIDE.md` — version string in output example
-7. `docs/CONFIGURATION.md` — startup diagnostics version example
+7. `docs/CONFIGURATION.md` — version in the log sample and the JSON samples
 8. `CHANGELOG.md` — new version entry (first `## [x.y.z]` heading)
 9. `known-differences.json` — `tool_version`
 
@@ -289,11 +290,10 @@ Releasing publishes `cja-auto-sdr` to PyPI. The full runbook is [`RELEASING.md`]
 
 ## Test Count Tracking
 
-Test counts appear in **3 places** and are validated by `test_update_test_counts.py` and CI workflow `test-counts.yml`:
+Test counts appear in **2 places** and are validated by `test_update_test_counts.py` and CI workflow `test-counts.yml`:
 
-1. `README.md` — tree listing comment
-2. `tests/README.md` — "Total: N comprehensive tests" line
-3. `tests/README.md` — test count breakdown table total row
+1. `tests/README.md` — "Total: N comprehensive tests" line
+2. `tests/README.md` — test count breakdown table total row
 
 Always run `uv run pytest tests/ --collect-only -q` to get the accurate count before updating. The script `scripts/update_test_counts.py` can automate this (use `--check` for validation only).
 
@@ -303,19 +303,23 @@ Always run `uv run pytest tests/ --collect-only -q` to get the accurate count be
 
 When adding new CLI flags, update these docs:
 
-- `docs/CLI_REFERENCE.md` — options tables and usage examples
-- `docs/QUICK_REFERENCE.md` — common options table and quick recipes
-- `README.md` — common use cases table
-- Feature-specific docs (e.g. `DATA_QUALITY.md`, `DIFF_COMPARISON.md`, `CONFIGURATION.md`)
+- `docs/CLI_REFERENCE.md` — a row in the options table of its topic (a test requires it)
+- The guide of the feature (e.g. `DATA_QUALITY.md`, `DIFF_COMPARISON.md`, `CONFIGURATION.md`)
+- `docs/QUICK_REFERENCE.md` — an example, only if many users need the option
 - `tests/README.md` — tree listing and test count table (if new test files added)
-- `tools/*.json` — tool manifests for agent frameworks
-- `docs/agent-playbooks/*.md` — cross-agent task playbooks
-- `examples/agent-workflows/*.sh` — shell workflow examples
-- `docs/AGENT_AUTOMATION.md` — agent automation guide
+- `tools/*.json` — tool manifests, if agents need the option
+- `docs/agent-playbooks/*.md`, `examples/agent-workflows/*.sh`, `docs/AGENT_AUTOMATION.md` — only if a task there changes
+
+### Rules for the Documentation
+
+- Each topic has one main page, and the others link to it: options, environment variables and exit codes in `CLI_REFERENCE`; credentials and profiles in `CONFIGURATION`; Adobe Console steps in `QUICKSTART_GUIDE`; name matching in `DATA_VIEW_NAMES`; files and format aliases in `OUTPUT_FORMATS`; diff rules and the snapshot format in `DIFF_COMPARISON`; rule IDs in `DATA_QUALITY`; inventory columns, scores and summaries in `INVENTORY_OVERVIEW`; error texts in `TROUBLESHOOTING`; the agent contract in `AGENTS.md`.
+- `tests/test_docs_repeated_text.py` fails when a long line stands in two pages.
+- The first line of a page says what the page is for. Sample output is real output. Guides have no version history, except for a changed behavior that people may still meet.
+- The order of the pages and of their sections follows the sister project `aa_auto_sdr` where the products are alike. Heading names may differ.
 
 ### Documentation Inventory (`docs/`)
 
-The guides cover: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview, calculated metrics inventory, derived fields inventory, segments inventory, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/`.
+The guides cover: quickstart, CLI reference, quick reference, configuration, installation, use cases, agent automation, org-wide analysis, diff comparison, data quality, batch processing, output formats, performance, git integration, shell completion, troubleshooting, failure codes, data view names, inventory overview (the pages for calculated metrics, derived fields and segments only link to it), Apache Ossie, notion setup, dependabot automation, resilience layering. Subfolders: `agent-playbooks/` and `performance/` (benchmarks, for developers).
 
 ---
 
@@ -328,13 +332,13 @@ The guides cover: quickstart, CLI reference, quick reference, configuration, ins
 | `check_all.py` | Runs every static CI check in parallel with the commands that CI uses. `--fix` repairs what a tool can repair |
 | `lint_tools.py` | Downloads the pinned shellcheck and actionlint, checks their SHA-256 and runs them |
 | `check_dist.py` | Compares the wheel and the source package with the files in git, and tests the installed tool from an empty folder |
-| `update_test_counts.py` | Updates/validates test counts in README files (`--check` for CI) |
+| `update_test_counts.py` | Updates/validates the test counts in `tests/README.md` (`--check` for CI) |
 | `orchestrator.py` | Subprocess orchestration for programmatic automation |
 | `github_actions_audit.py` | Helpers for the example GitHub Actions SDR audit workflow in `examples/` |
-| `create_sample_outputs.py` | Generate sample output files |
+| `create_sample_outputs.py` | Generate the SDR and agent samples in `sample_outputs/` with the real tool over the fake API of the tests |
 | `stress_test.py` | Load/performance testing utilities |
-| `benchmark_workloads.py` | Deterministic offline workload baselines (`docs/performance/workloads.md`) |
-| `benchmark_pairwise_jaccard.py` | Compares the Jaccard helper with its version at a git ref (`docs/performance/pairwise-jaccard.md`) |
+| `benchmark_workloads.py` | Deterministic offline workload baselines (`docs/performance/README.md`) |
+| `benchmark_pairwise_jaccard.py` | Compares the Jaccard helper with its version at a git ref (`docs/performance/README.md`) |
 | `check_code_rules.py` | Checks the project code rules on `src/` (`--list` explains them, `--table` prints the table below) |
 | `check_pypi_readme_links.py` | Rejects repository-relative links in the PyPI long description |
 | `release_notes.py` | Prints the `CHANGELOG.md` section for one version (used by `release.yml`) |

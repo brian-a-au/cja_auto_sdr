@@ -1,2 +1,32 @@
-Generation Timestamp,Data View ID,Data View Name,Total Metrics,Total Dimensions,Tool Version
-2026-01-16 18:13:55 ,dv_sample_12345,Sample Production Analytics,25,15,3.0.9
+Property,Value
+Generated Date & timestamp and timezone,2026-12-29 13:46:07 PST
+Data View ID,dv_12345
+Data View Name,Web Production
+Tool Version,3.19.0
+Total Metrics,3
+Metrics Breakdown,"int: 2
+currency: 1"
+Total Dimensions,2
+Dimensions Breakdown,string: 2
+Data Quality Validation Status,Completed
+Data Quality Issues,4
+Data Quality Summary,"HIGH: 1
+MEDIUM: 1
+LOW: 2"
+--- Inventory Statistics ---,
+Segments Count,1
+Segments Complexity (Avg / Max),6.3 / 6.3
+Segments High Complexity (≥75),0
+Segments Elevated Complexity (50-74),0
+Calculated Metrics Count,1
+Calculated Metrics Complexity (Avg / Max),10.0 / 10.0
+Calculated Metrics High Complexity (≥75),0
+Calculated Metrics Elevated Complexity (50-74),0
+Derived Fields Count,1
+Derived Fields Breakdown,"Metrics: 0, Dimensions: 1"
+Derived Fields Complexity (Avg / Max),3.6 / 3.6
+Derived Fields High Complexity (≥75),0
+Derived Fields Elevated Complexity (50-74),0
+Derived Fields Inventory Status,completed
+Calculated Metrics Inventory Status,completed
+Segments Inventory Status,completed

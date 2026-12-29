@@ -1,4 +1,5 @@
-Severity,Category,Type,Item Name,Issue,Details
-HIGH,Duplicates,Metrics,Page Views,Duplicate name found 2 times,This metrics name appears 2 times in the data view
-MEDIUM,Null Values,Dimensions,Product Category,"Null values in ""description"" field",Missing description for better documentation
-LOW,Missing Fields,Metrics,Conversion Rate,Missing description,Description field is empty
+Severity,Category,Type,Item Name,Issue,Details,Rule ID,Component IDs,Occurrences,Unaddressable IDs
+HIGH,Duplicates,Metrics,Page Views,Duplicate name found 2 times,This metrics name appears 2 times in the data view,dq.duplicate_name.v1,"metrics/pageviews, metrics/pageviews_app",2,0
+MEDIUM,Null Values,Metrics,Page Views,"Null values in ""description"" field",1 item(s) missing description. Items: Page Views,dq.null_critical_field.v1,metrics/pageviews_app,1,0
+LOW,Missing Descriptions,Metrics,1 items,1 items without descriptions,Items: Page Views,dq.missing_description.v1,metrics/pageviews_app,1,0
+LOW,Missing Descriptions,Dimensions,1 items,1 items without descriptions,Items: Page Type,dq.missing_description.v1,dimensions/page_type,1,0

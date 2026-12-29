@@ -1,4 +1,4 @@
-"""Deterministic offline workload baselines; see docs/performance/workloads.md."""
+"""Deterministic offline workload baselines; see docs/performance/README.md."""
 
 import argparse
 import contextlib

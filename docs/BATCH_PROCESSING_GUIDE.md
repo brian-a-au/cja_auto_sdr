@@ -1,444 +1,153 @@
-# CJA SDR Generator - Batch Processing Guide
+# Batch Processing Guide
 
-## Overview
+This page explains how to create documents for several data views in one run, and how to run the tool on a schedule.
 
-The CJA SDR Generator now supports high-performance batch processing with **3-4x throughput improvement** through parallel multiprocessing.
+## Start a Batch
 
-## Quick Start
-
-### Single Data View
+Name more than one data view, by ID or by name. The tool then runs in batch mode.
 
 ```bash
-# Process a single data view
-cja_auto_sdr dv_677ea9291244fd082f02dd42
+cja_auto_sdr dv_12345 "Staging Analytics" --output-dir ./reports
 ```
 
-### Multiple Data Views (Automatic Batch Mode)
+`--batch` turns the same mode on for a list that can have only one data view. There are no wildcards, so `dv_*` does not work.
+
+You can keep the list in a file with one ID on each line:
 
 ```bash
-# Automatically triggers parallel batch processing
-cja_auto_sdr dv_12345 dv_67890 dv_abcde
+cja_auto_sdr --batch $(cat dataviews.txt) --output-dir ./reports
 ```
 
-**Note:** When you provide multiple data view IDs, the script automatically enables parallel processing with auto-detected workers (based on CPU cores and workload). The `--batch` flag is optional.
+In PowerShell, use `(Get-Content dataviews.txt)` in place of `$(cat dataviews.txt)`.
 
-### Batch Processing with Custom Configuration
+| Option | Effect in a batch |
+|---|---|
+| `--output-dir DIR` | Folder for all documents. `--output FILE` is ignored, and the tool prints a warning. |
+| `--continue-on-error` | Go on after a failure |
+| `--workers N` | Number of data views that the tool processes at the same time, from 1 to 256 |
+| `--log-level WARNING` | Print fewer log lines |
+| `--quiet` | Print only errors |
 
-```bash
-# Explicitly use batch mode with custom settings
-cja_auto_sdr --batch dv_12345 dv_67890 dv_abcde dv_11111 --workers 8
-```
+Without `--workers` the tool chooses the number from the data views and the processor cores. For three or more data views, it is the number of data views, but at most one less than the number of cores. Use a smaller number, such as `--workers 2`, if the API answers with [rate limits](TROUBLESHOOTING.md#network-errors). See also [Performance](PERFORMANCE.md).
 
-## Command-Line Arguments
+All other options of a normal document work too. With `--git-commit`, the tool commits a snapshot of each data view after the batch. See [Git Integration](GIT_INTEGRATION.md).
 
-### Required Arguments
+## When a Data View Fails
 
-- `DATA_VIEW_ID [DATA_VIEW_ID ...]` - One or more data view IDs (must start with `dv_`)
+By default the batch starts no more data views after the first failure. Data views that are already running are finished. The summary lists those that were not processed.
 
-### Optional Arguments
+With `--continue-on-error` the tool processes all data views. **The exit code is still 1 if at least one failed.** Your script must handle this code if it should go on.
 
-| Argument | Description | Default |
-|----------|-------------|---------|
-| `--profile NAME` / `-p` | Use named profile from `~/.cja/orgs/<NAME>/` | None |
-| `--batch` | Explicitly enable batch mode (optional with multiple data views) | Auto-detect (parallel if multiple data views) |
-| `--workers N` | Number of parallel workers (1-256), or `auto` for intelligent detection | auto |
-| `--log-format FORMAT` | Log output format: `text` or `json` (for Splunk/ELK/CloudWatch) | text |
-| `--output-dir PATH` | Output directory for generated files | Current directory |
-| `--config-file PATH` | Path to CJA configuration file (ignored if `--profile` used) | config.json |
-| `--continue-on-error` | Continue processing if one data view fails. The run still exits 1 when any data view failed | Stop on first error |
-| `--log-level LEVEL` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) | INFO |
-| `--api-auto-tune` | Log a suggested number of API workers for each data view. It does not change the number of batch workers | Disabled |
-| `--api-min-workers N` | Minimum API workers for each data view, with `--api-auto-tune` | 1 |
-| `--api-max-workers N` | Maximum API workers for each data view, with `--api-auto-tune` | 10 |
-| `--circuit-breaker` | Count failed API requests of one data view. It does not stop the requests of the other data views | Disabled |
-| `--circuit-failure-threshold N` | Failures before opening circuit | 5 |
-| `--circuit-timeout N` | Recovery timeout in seconds | 30 |
-| `--include-segments` | Include segments inventory in output | Disabled |
-| `--include-derived` | Include derived fields inventory in output | Disabled |
-| `--include-calculated` | Include calculated metrics inventory in output | Disabled |
-| `--inventory-only` | Output only inventory sheets (requires `--include-*`) | Disabled |
-| `-h, --help` | Show help message and exit | - |
+If the tool does not find a name in the list, it processes the other data views and ends with exit code 1.
 
-## Usage Examples
+## Summary and Logs
 
-### Basic Examples
-
-```bash
-# Single data view
-cja_auto_sdr dv_12345
-
-# Multiple data views (automatically triggers parallel batch processing)
-cja_auto_sdr dv_12345 dv_67890 dv_abcde
-
-# Explicitly use batch mode (same result as above when multiple data views)
-cja_auto_sdr --batch dv_12345 dv_67890 dv_abcde
-```
-
-### Advanced Examples
-
-```bash
-# Use a profile for credentials (recommended for multi-org)
-cja_auto_sdr --profile client-a dv_12345 dv_67890 dv_abcde
-
-# Custom number of workers (conservative for shared API)
-cja_auto_sdr --batch dv_12345 dv_67890 --workers 2
-
-# Custom output directory
-cja_auto_sdr dv_12345 --output-dir ./reports
-
-# Continue processing even if some data views fail
-cja_auto_sdr --batch dv_12345 dv_67890 dv_abcde --continue-on-error
-
-# Batch processing with custom log level
-cja_auto_sdr --batch dv_* --log-level WARNING
-
-# Full production example
-cja_auto_sdr --batch \
-  dv_12345 dv_67890 dv_abcde \
-  --workers 4 \
-  --output-dir ./sdr_reports \
-  --continue-on-error \
-  --log-level INFO
-```
-
-### Reading Data Views from a File
-
-```bash
-# Create a file with data view IDs (one per line)
-cat > dataviews.txt <<EOF
-dv_12345
-dv_67890
-dv_abcde
-dv_99999
-EOF
-
-# Process all data views from file
-cja_auto_sdr --batch $(cat dataviews.txt)
-
-# With continue-on-error
-cja_auto_sdr --batch \
-  $(cat dataviews.txt) \
-  --continue-on-error \
-  --output-dir ./batch_reports
-```
-
-## Error Handling
-
-### No Arguments Provided
+This is a real summary. The first data view failed.
 
 ```text
-$ cja_auto_sdr
-
-usage: cja_auto_sdr [-h] [--batch] ... DATA_VIEW_ID [DATA_VIEW_ID ...]
-cja_auto_sdr: error: the following arguments are required: DATA_VIEW_ID
-```
-
-### Invalid Data View ID Format
-
-```text
-$ cja_auto_sdr invalid_id test123
-
-ERROR: Invalid data view ID format: invalid_id, test123
-       Data view IDs should start with 'dv_'
-       Example: dv_677ea9291244fd082f02dd42
-```
-
-### Help Output
-
-```text
-$ cja_auto_sdr --help
-
-# Displays full help with all options and examples
-```
-
-## Performance Comparison
-
-### Single Data View Processing
-```
-1 data view × 35s = 35 seconds per data view
-```
-
-### Multiple Data Views (Automatic Parallel Batch Processing with 4 Workers)
-```
-10 data views / 4 workers × 35s = ~87.5 seconds (1.5 minutes)
-Improvement: 4x faster than processing individually (75% time savings)
-```
-
-**Note:** Multiple data views automatically trigger parallel batch processing for optimal performance.
-
-### Worker Optimization
-
-| Workers | Best For | Performance |
-|---------|----------|-------------|
-| 1 | Testing, debugging | Baseline (100%) |
-| 2 | Shared API, conservative | ~2x faster |
-| 4 | Default, balanced | ~4x faster |
-| 8 | Dedicated infrastructure | ~8x faster |
-
-**Note:** Actual performance depends on API rate limits, network latency, and system resources.
-
-## Batch Processing Output
-
-### Console Output
-
-```
-Processing 10 data view(s) in batch mode with 4 workers...
-
-2026-01-07 12:00:00 - INFO - ============================================================
-2026-01-07 12:00:00 - INFO - BATCH PROCESSING START
-2026-01-07 12:00:00 - INFO - ============================================================
-2026-01-07 12:00:00 - INFO - Data views to process: 10
-2026-01-07 12:00:00 - INFO - Parallel workers: 4
-2026-01-07 12:00:00 - INFO - Continue on error: False
-2026-01-07 12:00:00 - INFO - Output directory: .
-2026-01-07 12:00:00 - INFO - ============================================================
-
-2026-01-07 12:00:15 - INFO - ✓ dv_12345: SUCCESS (14.5s)
-2026-01-07 12:00:16 - INFO - ✓ dv_67890: SUCCESS (15.2s)
-2026-01-07 12:00:18 - ERROR - ✗ dv_abc123: FAILED - Data view validation failed
-2026-01-07 12:00:20 - INFO - ✓ dv_def456: SUCCESS (16.1s)
-...
-
-============================================================
+================================================================================
 BATCH PROCESSING SUMMARY
-============================================================
-Total data views: 10
-Successful: 8
-Failed: 2
-Success rate: 80.0%
-Total duration: 125.3s
-Average per data view: 15.7s
+================================================================================
+Total data views: 2
+Successful: 1
+Failed: 1
+Success rate: 50.0%
+Total output size: 11.3 KB
+Total duration: 1.0s
+Average per data view: 0.5s
+Throughput: 1.95 views/second
 
 Successful Data Views:
-  ✓ dv_12345         Production Analytics        14.5s
-  ✓ dv_67890         Development Analytics       15.2s
-  ✓ dv_def456        Testing Analytics           16.1s
-  ...
+  ✓ dv_67890              Staging Analytics                  11.3 KB    0.4s
 
 Failed Data Views:
-  ✗ dv_abc123        Data view validation failed
-  ✗ dv_xyz789        No metrics or dimensions found
-
-============================================================
-Throughput: 4.8 data views per minute
-============================================================
+  ✗ dv_12345              Data view validation failed: no
 ```
 
-### Log Files
+The tool writes these log files into the folder `logs`, below the folder in which you start it:
 
-**Batch Mode:**
+- `SDR_Batch_Generation_<time>.log` for the batch. Its lines have the ID of the batch in brackets, such as `[8740bd8d]`.
+- `SDR_Generation_<data view ID>_<time>.log` for each data view.
 
-- `logs/SDR_Batch_Generation_YYYYMMDD_HHMMSS.log` - Main batch log
+For a script, `--run-summary-json summary.json` writes the result of the run as JSON into the output folder.
 
-**Single Mode:**
+## Run on a Schedule
 
-- `logs/SDR_Generation_{DATA_VIEW_ID}_YYYYMMDD_HHMMSS.log` - Per data view log
+A scheduled job starts in another folder and with another environment than your terminal. Change to your folder first, because the tool looks there for `config.json` and `.env` and writes `logs` there. Give the full path of the program.
 
-## Scheduled Processing
+### macOS and Linux (cron)
 
-### Linux/macOS (Cron Job)
+Open the table with `crontab -e`. **A cron job must stand on one line**, so a `\` at the end of a line does not work. A `%` has a special meaning in cron and must be written as `\%`.
 
 ```bash
-# Add to crontab (crontab -e)
-# Note: In crontab, % has special meaning (newline), so it must be escaped with \
-
-# Process all data views nightly at 2 AM
-0 2 * * * cd /path/to/project && cja_auto_sdr \
-  --batch dv_12345 dv_67890 dv_abcde \
-  --output-dir /reports/$(date +\%Y\%m\%d) \
-  --continue-on-error \
-  --log-level WARNING
-
-# Process weekly on Sunday at midnight
-0 0 * * 0 cd /path/to/project && cja_auto_sdr \
-  --batch $(cat /path/to/dataviews.txt) \
-  --workers 8 \
-  --output-dir /weekly_reports/$(date +\%Y_week_\%V) \
-  --continue-on-error
+# Each night at 2:00
+0 2 * * * cd /path/to/folder && /path/to/cja_auto_sdr --batch $(cat dataviews.txt) --continue-on-error --output-dir reports/$(date +\%Y\%m\%d) --quiet
 ```
+
+`which cja_auto_sdr` shows the path of the program. The folder [`examples/automation`](../examples/automation/) has larger scripts for cron.
 
 ### Windows (Task Scheduler)
 
 ```powershell
-# Create a scheduled task to run nightly at 2 AM
-$action = New-ScheduledTaskAction -Execute "C:\path\to\project\.venv\Scripts\cja_auto_sdr.exe" `
-  -Argument "--batch dv_12345 dv_67890 dv_abcde --output-dir C:\reports --continue-on-error --log-level WARNING" `
-  -WorkingDirectory "C:\path\to\project"
+# Each night at 2:00
+$action = New-ScheduledTaskAction -Execute "C:\path\to\cja_auto_sdr.exe" `
+  -Argument "--batch dv_12345 dv_67890 --continue-on-error --output-dir reports --quiet" `
+  -WorkingDirectory "C:\path\to\folder"
 $trigger = New-ScheduledTaskTrigger -Daily -At 2am
-Register-ScheduledTask -Action $action -Trigger $trigger -TaskName "CJA SDR Nightly" -Description "Generate CJA SDR reports"
-
-# Or create a weekly task for Sunday at midnight
-$weeklyAction = New-ScheduledTaskAction -Execute "C:\path\to\project\.venv\Scripts\cja_auto_sdr.exe" `
-  -Argument "--batch dv_12345 dv_67890 --workers 8 --output-dir C:\weekly_reports --continue-on-error" `
-  -WorkingDirectory "C:\path\to\project"
-$weeklyTrigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 12am
-Register-ScheduledTask -Action $weeklyAction -Trigger $weeklyTrigger -TaskName "CJA SDR Weekly"
+Register-ScheduledTask -Action $action -Trigger $trigger -TaskName "CJA SDR"
 ```
 
-**Alternatively via Task Scheduler GUI:**
-1. Open Task Scheduler (search "Task Scheduler" in Start menu)
-2. Click "Create Basic Task..."
-3. Set schedule (Daily/Weekly)
-4. Action: "Start a program"
-5. Program: `C:\path\to\project\.venv\Scripts\cja_auto_sdr.exe`
-6. Arguments: `--batch dv_12345 --output-dir C:\reports`
-7. Start in: `C:\path\to\project`
+### GitHub Actions
 
-## Best Practices
+This workflow writes the documents each Monday and stores them with the run, where you can download them.
 
-### 1. Worker Configuration
+```yaml
+name: Weekly SDR
 
-```bash
-# Conservative (shared API with rate limits)
---workers 2
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
 
-# Balanced (default, works well for most cases)
---workers 4
+permissions: {}
 
-# Aggressive (dedicated infrastructure)
---workers 8
+jobs:
+  sdr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install cja-auto-sdr
+      - name: Write the documents
+        env:
+          ORG_ID: ${{ secrets.ORG_ID }}
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          SECRET: ${{ secrets.SECRET }}
+          SCOPES: ${{ secrets.SCOPES }}
+        run: cja_auto_sdr --batch dv_12345 dv_67890 --continue-on-error --output-dir reports
+      - name: Store the documents
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdr-reports
+          path: reports/
 ```
 
-### 2. Error Handling
-
-```bash
-# Stop on first error (default, good for testing). The summary names the data views that were not processed
-cja_auto_sdr --batch dv_1 dv_2 dv_3
-
-# Continue on error (good for production, get as many as possible)
-cja_auto_sdr --batch dv_1 dv_2 dv_3 --continue-on-error
-```
-
-### 3. Output Organization
-
-```bash
-# Organize by date
---output-dir ./reports/$(date +%Y/%m/%d)
-
-# Organize by environment
---output-dir ./reports/production
---output-dir ./reports/staging
-```
-
-### 4. Logging Levels
-
-```bash
-# Development/debugging
---log-level DEBUG
-
-# Production (default)
---log-level INFO
-
-# Production (quiet, only warnings/errors)
---log-level WARNING
-```
+The last step also runs after a failure, so you still get the documents of the other data views. Two other workflows save [git snapshots](GIT_INTEGRATION.md#weekly-snapshot-in-github-actions) and an [org report](ORG_WIDE_ANALYSIS.md#run-it-every-week-in-github-actions).
 
 ## Troubleshooting
 
-### Issue: "No module named 'cjapy'"
-
-**Solution:** Use `uv run` to execute the script:
-
-```bash
-cja_auto_sdr dv_12345
-```
-
-### Issue: "error: the following arguments are required: DATA_VIEW_ID"
-
-**Solution:** Provide at least one data view ID:
-
-```bash
-cja_auto_sdr dv_12345
-```
-
-### Issue: "Invalid data view ID format"
-
-**Solution:** Ensure data view IDs start with `dv_`:
-
-```bash
-# Wrong
-cja_auto_sdr 12345
-
-# Correct
-cja_auto_sdr dv_12345
-```
-
-### Issue: Permission denied writing Excel file
-
-**Solution:** Close any open Excel files or specify a different output directory:
-
-```bash
-cja_auto_sdr dv_12345 --output-dir ./new_reports
-```
-
-### Issue: API rate limiting
-
-**Solution:** Reduce the number of workers:
-
-```bash
-cja_auto_sdr --batch dv_1 dv_2 dv_3 --workers 2
-```
-
-## Migration from Old Version
-
-### Before (Hardcoded Data View)
-
-```python
-# Old way: Edit script to change data view
-data_view = "dv_677ea9291244fd082f02dd42"
-cja_auto_sdr
-```
-
-### After (Command-Line Arguments)
-
-```bash
-# New way: Specify data view(s) as arguments
-cja_auto_sdr dv_677ea9291244fd082f02dd42
-
-# Or multiple at once
-cja_auto_sdr dv_12345 dv_67890
-```
-
-## Technical Details
-
-### Multiprocessing Architecture
-
-- **ProcessPoolExecutor:** True parallelism (separate processes)
-- **No GIL limitations:** Full CPU utilization
-- **Isolated processing:** Each data view runs in its own process
-- **Fault tolerance:** One failure doesn't affect others
-
-### Memory Management
-
-- Each worker process has its own memory space
-- No shared state between workers
-- Automatic cleanup after completion
-- Suitable for processing large datasets
-
-### API Efficiency
-
-- Parallel API calls to CJA endpoints
-- ThreadPoolExecutor for I/O-bound API fetching within each process
-- Optimized to minimize API call overhead
-- Respects API rate limits (adjust workers as needed)
-
-## Support
-
-For issues, questions, or feature requests:
-
-1. Check this guide first
-2. Review error messages and logs
-3. Try with `--log-level DEBUG` for detailed output
-4. Use `--help` to see all available options
+| Problem | What to do |
+|---|---|
+| `At least one data view ID or name is required` | Name a data view. If you use `$(cat dataviews.txt)`, check that the file is not empty. |
+| `No valid data views found` | The tool found none of the names or IDs. Check them with `cja_auto_sdr --list-dataviews`. Names must match exactly. |
+| A document cannot be written | Close the file in Excel, or choose another `--output-dir`. |
+| The job works in a terminal but not on a schedule | Check the working folder, the path of the program and the credentials. See [Configuration](CONFIGURATION.md). |
 
 ## See Also
 
-- [Configuration Guide](CONFIGURATION.md) - config.json, environment variables, CI/CD setup
-- [CLI Reference](CLI_REFERENCE.md) - Complete command-line options
-- [Performance Guide](PERFORMANCE.md) - Optimization and caching
-- [Use Cases](USE_CASES.md) - Automation workflows
-- [Org-Wide Analysis](ORG_WIDE_ANALYSIS.md) - Analyze components across all data views
-- [Segments Inventory](SEGMENTS_INVENTORY.md) - Segment filter documentation
-- [Derived Fields Inventory](DERIVED_FIELDS_INVENTORY.md) - Derived field documentation
-- [Calculated Metrics Inventory](CALCULATED_METRICS_INVENTORY.md) - Calculated metrics documentation
-- [Troubleshooting](TROUBLESHOOTING.md) - Error resolution
+- [Data View Names](DATA_VIEW_NAMES.md): how names are matched
+- [Output Formats](OUTPUT_FORMATS.md): formats and file names
+- [Org-Wide Analysis](ORG_WIDE_ANALYSIS.md): one report about all data views
+- [CLI Reference](CLI_REFERENCE.md): all options and exit codes

@@ -1,3 +1,30 @@
-id,name,type,title,description,dataType
-variables/evar1,Campaign,string,Marketing Campaign,Marketing campaign tracking code,string
-variables/evar2,Product Category,string,Product Category,Product category classification,string
+id,name,title,description,type,schemaPath,sourceFieldType,fieldDefinition
+dimensions/page,Page,Page,Name of the page,string,web.page,,
+dimensions/page_type,Page Type,Page Type,,string,web.page_type,derived,"[
+  {
+    ""func"": ""raw-field"",
+    ""id"": ""web.page"",
+    ""label"": ""page""
+  },
+  {
+    ""func"": ""match"",
+    ""field"": ""page"",
+    ""branches"": [
+      {
+        ""pred"": {
+          ""func"": ""contains"",
+          ""val"": ""home""
+        },
+        ""map-to"": ""Home""
+      },
+      {
+        ""pred"": {
+          ""func"": ""starts-with"",
+          ""val"": ""/p/""
+        },
+        ""map-to"": ""Product""
+      }
+    ],
+    ""default"": ""Other""
+  }
+]"

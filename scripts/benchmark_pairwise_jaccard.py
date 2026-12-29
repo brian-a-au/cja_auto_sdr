@@ -1,6 +1,6 @@
 """Compare the checked-out Jaccard helper with its version at a trusted local git ref.
 
-Run with PYTHONHASHSEED=0; see docs/performance/pairwise-jaccard.md for commands.
+Run with PYTHONHASHSEED=0; see docs/performance/README.md.
 Only the selected method is loaded from git; imports and fixtures are shared.
 """
 
