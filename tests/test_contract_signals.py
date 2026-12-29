@@ -170,6 +170,11 @@ class InterruptAtRequest:
 
     From then on no request ends before the main thread shuts its pool down. Otherwise a worker could end its job
     before the main thread wakes up, and take one more from the queue. The count would depend on the machine.
+
+    Python has two gaps of its own, and neither may decide the result:
+
+    * A Ctrl+C just before the main thread starts to wait is noticed only when the wait ends. ``wake_up`` ends it.
+    * Python drops a Ctrl+C that arrives in a cleanup callback, e.g. of a weak reference. ``dropped`` tells the test.
     """
 
     def __init__(self, position: int):
@@ -179,6 +184,18 @@ class InterruptAtRequest:
         self.running = 0
         self.lock = threading.Lock()
         self.pool_is_shut_down = threading.Event()
+        self.dropped = False
+
+    def wait_for_the_shutdown(self) -> None:
+        for _ in range(50):
+            if self.pool_is_shut_down.wait(0.1):
+                return
+            self.wake_up()
+
+    @staticmethod
+    def wake_up() -> None:
+        """Send a signal that does nothing. The main thread then also handles the Ctrl+C that it has not seen yet."""
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGURG)
 
     def start(self) -> None:
         self.real = request = requests.Session.request
@@ -191,6 +208,15 @@ class InterruptAtRequest:
             shutdown(pool, wait=wait, cancel_futures=cancel_futures)
 
         ThreadPoolExecutor.shutdown = tell  # type: ignore[method-assign]
+        self.real_hook = hook = sys.unraisablehook
+
+        def note(unraisable: Any) -> None:
+            if issubclass(unraisable.exc_type, KeyboardInterrupt):
+                self.dropped = True
+            else:
+                hook(unraisable)
+
+        sys.unraisablehook = note
 
         def interrupt(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
             with self.lock:
@@ -205,7 +231,7 @@ class InterruptAtRequest:
                 return request(session, method, url, **kwargs)
             finally:
                 if self.seen >= self.position and threading.current_thread() is not threading.main_thread():
-                    self.pool_is_shut_down.wait(5)
+                    self.wait_for_the_shutdown()
                 with self.lock:
                     self.running -= 1
 
@@ -216,6 +242,38 @@ class InterruptAtRequest:
         self.pool_is_shut_down.set()
         requests.Session.request = self.real  # type: ignore[method-assign]
         ThreadPoolExecutor.shutdown = self.real_shutdown  # type: ignore[method-assign]
+        sys.unraisablehook = self.real_hook
+
+
+@pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a signal for the main thread")
+def test_a_late_ctrl_c_does_not_change_the_count(tmp_path, monkeypatch):
+    """The first gap, made on purpose: Python knows of the Ctrl+C, and the waiting main thread does not wake up."""
+    send = signal.pthread_kill
+
+    def unnoticed(thread: int, signum: int) -> None:
+        if signum != signal.SIGINT:
+            send(thread, signum)
+            return
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+        signal.raise_signal(signal.SIGINT)  # in this worker thread, so the wait of the main thread goes on
+
+    monkeypatch.setattr(signal, "pthread_kill", unnoticed)
+    old = [(signum, signal.getsignal(signum)) for signum in (signal.SIGINT, signal.SIGURG)]
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGURG, lambda _signum, _frame: None)
+    org = healthy_org()
+    for dv_id in MANY[:12]:
+        org.data_views.append(data_view(dv_id, dv_id))
+        org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
+    sender = InterruptAtRequest(2)
+    try:
+        argv = ("--batch", *MANY[:12], "--workers", str(DEFAULT_BATCH_WORKERS))
+        result = run_cli(argv, Workspace.create(tmp_path), org=org, patches=[lambda: sender])
+    finally:
+        for signum, handler in old:
+            signal.signal(signum, handler)
+    assert result.exit_code == 130
+    assert sender.after <= _most_late_requests("batch", 4)
 
 
 @pytest.mark.skipif(not hasattr(signal, "pthread_kill"), reason="needs a signal for the main thread")
@@ -227,14 +285,18 @@ def test_ctrl_c_ends_every_mode(tmp_path):
         org.metrics[dv_id], org.dimensions[dv_id] = org.metrics[DV_ID], org.dimensions[DV_ID]
     one_report = len(run_cli(("--batch", DV_ID), Workspace.create(tmp_path / "one")).requests)
     old = signal.signal(signal.SIGINT, signal.default_int_handler)
+    old_wake_up = signal.signal(signal.SIGURG, lambda _signum, _frame: None)
     problems = []
     try:
         for number, (name, argv) in enumerate(INTERRUPTED_RUNS.items()):
             workspace = Workspace.create(tmp_path / str(number))
             prepared = workspace.expand(argv)
             for position in (1, 2, 20):
-                sender = InterruptAtRequest(position)
-                result = run_cli(prepared, workspace, org=org, patches=[lambda sender=sender: sender])
+                for _attempt in range(3):
+                    sender = InterruptAtRequest(position)
+                    result = run_cli(prepared, workspace, org=org, patches=[lambda sender=sender: sender])
+                    if not sender.dropped:
+                        break
                 if sender.seen < position:
                     continue
                 where = f"{name}, Ctrl+C at request {position}"
@@ -248,6 +310,7 @@ def test_ctrl_c_ends_every_mode(tmp_path):
                     problems.append(f"{where}: the org lock is free, and {sender.running_at_exit} requests still run")
     finally:
         signal.signal(signal.SIGINT, old)
+        signal.signal(signal.SIGURG, old_wake_up)
     assert not problems, (
         "After Ctrl+C cancel the queued futures, wait for the running ones, and let KeyboardInterrupt through:\n"
         + "\n".join(problems)

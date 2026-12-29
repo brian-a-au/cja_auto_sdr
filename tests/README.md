@@ -266,7 +266,7 @@ tests/
 └── README.md                        # This file
 ```
 
-**Total: 13,760 comprehensive tests**
+**Total: 13,761 comprehensive tests**
 
 ### Test Count Breakdown
 
@@ -275,19 +275,19 @@ tests/
 
 | Category | Tests | Files | Notes |
 |----------|-------|-------|-------|
-| `unit` | 12,699 | 226 | Default primary category for files without explicit integration/e2e/smoke scope |
+| `unit` | 12,700 | 226 | Default primary category for files without explicit integration/e2e/smoke scope |
 | `integration` | 989 | 6 | Cross-module integration suites |
 | `e2e` | 56 | 4 | End-to-end suites with a mocked external boundary |
 | `smoke` | 16 | 2 | Lightweight command-mode coverage |
 | `slow` | 0 | 0 | Overlay marker; these tests are also counted in a primary category |
-| `contract` | 2,764 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
-| **Primary Total** | **13,760** | **238** | **unit + integration + e2e + smoke** |
+| `contract` | 2,765 | 48 | Overlay marker for `test_contract_*.py`; these tests also run on Windows and macOS |
+| **Primary Total** | **13,761** | **238** | **unit + integration + e2e + smoke** |
 
 | CI Slice | Tests | Files | Selector |
 |----------|-------|-------|----------|
-| `test-unit` | 12,699 | 226 | `-m "unit and not slow"` |
+| `test-unit` | 12,700 | 226 | `-m "unit and not slow"` |
 | `test-integration` | 1,061 | 12 | `-m "integration or e2e or slow or smoke"` |
-| `smoke-test` | 2,780 | 50 | `-m "smoke or contract"` |
+| `smoke-test` | 2,781 | 50 | `-m "smoke or contract"` |
 
 > Coverage note: the `--cov-fail-under=95` gate currently runs only in the `test-unit` CI slice.
 <!-- END GENERATED TEST CATEGORY SUMMARY -->
@@ -432,7 +432,7 @@ tests/
 | `test_contract_cache_keys.py` | 35 | Every cache gives the same result as a run with no cache |
 | `test_contract_credentials.py` | 29 | Every command finds the same credential in every source |
 | `test_contract_secrets.py` | 11 | No output, log or temporary file holds the secret or the token |
-| `test_contract_signals.py` | 4 | --watch stops at every line, and signal handlers share no lock |
+| `test_contract_signals.py` | 5 | --watch stops at every line, and signal handlers share no lock |
 | `test_contract_batch.py` | 7 | Every data view of a batch has a result, and no process is left |
 | `test_contract_git.py` | 3 | Each Git command and API request of --git-commit fails in turn |
 | `test_contract_notion.py` | 2 | A Notion publish that stops half way is repaired by the next one |
@@ -533,7 +533,7 @@ tests/
 | `test_diff_snapshot_retention.py` | 113 | Diff snapshot-retention parse-cache characterization test |
 | `test_diff_comparator_normalize.py` | 39 | Diff field-normalization type-fast-path characterization test |
 | `test_logging_diagnostics.py` | 2 | emit_diagnostic isEnabledFor guard characterization tests |
-| **Total** | **13,760** | **Collected via pytest --collect-only** |
+| **Total** | **13,761** | **Collected via pytest --collect-only** |
 
 ## Running Tests
 
