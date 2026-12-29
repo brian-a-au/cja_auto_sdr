@@ -66,5 +66,7 @@ jobs:
             --required-check "dependabot-policy"
             --required-check "analyze (python, none)"
             --required-check "analyze (actions, none)"
+            --required-check "mypy"
+            --required-check "test-counts"
           )
           uv run --no-project --python 3.14 python scripts/dependabot_review.py "${args[@]}"
