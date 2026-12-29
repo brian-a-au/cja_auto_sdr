@@ -71,7 +71,7 @@ def test_the_json_error_names_what_the_text_error_names(mode, tmp_path):
             continue  # A mode with no JSON error at all is the subject of test_contract_faults.py.
         paragraphs = [part for part in text.stderr.split("\n\n") if re.search(r"\b(ERROR|FAILED)\b", part)]
         # A log record about another data view of the batch can stand in the same paragraph.
-        shown = "\n".join(line for line in "\n".join(paragraphs).splitlines() if " - INFO - " not in line)
+        shown = "\n".join(line for line in "\n".join(paragraphs).splitlines() if not re.search(r"\bINFO - ", line))
         lost = _identifiers(shown) - _identifiers(machine.stderr) - _identifiers(machine.stdout)
         if lost:
             problems.append(f"{name}: the JSON error leaves out {sorted(lost)}\n{machine.stderr}")
