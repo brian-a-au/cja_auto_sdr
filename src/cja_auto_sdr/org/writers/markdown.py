@@ -48,7 +48,7 @@ _render_trending_markdown = make_override_proxy(
 )
 
 
-def escape_markdown_table_cell(value: object) -> str:
+def escape_markdown_table_cell(value: str) -> str:
     """Escape a Markdown cell (imported lazily to avoid re-entering the output package at load)."""
     from cja_auto_sdr.output.markdown_escape import escape_markdown_table_cell as _escape
 

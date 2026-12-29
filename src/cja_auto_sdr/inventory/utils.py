@@ -43,7 +43,7 @@ def format_iso_date(iso_date: object) -> str:
     Returns:
         Formatted date string or "-" if invalid/empty
     """
-    if iso_date is None:
+    if iso_date is None or _is_missing_cell(iso_date):
         return "-"
     value = iso_date if isinstance(iso_date, str) else str(iso_date)
     value = value.strip()
@@ -80,7 +80,7 @@ def extract_owner(owner_data: object) -> tuple[str, str]:
                 owner_id = candidate
                 break
         return (api_text(owner_data.get("name")), owner_id)
-    if owner_data:
+    if not _is_missing_cell(owner_data) and owner_data:
         return (str(owner_data), "")
     return ("", "")
 
