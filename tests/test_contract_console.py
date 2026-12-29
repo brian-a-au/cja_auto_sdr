@@ -88,6 +88,8 @@ def _org_of_words(words: _Words, *, new_ids: bool) -> FakeOrg:
 
 def _stable(text: str) -> list[str]:
     """The lines without times and sizes. The lines of threads come in any order."""
+    # The performance summary pads its times, and 9.9% has one space more than 10.1%.
+    text = re.sub(r" +(\d+\.\d+s\b)|(?<=\() *(\d+\.\d+%)", lambda match: " " + (match[1] or match[2]), text)
     return sorted(re.sub(r"\d[\d:.T+-]*", "0", line).strip() for line in text.splitlines())
 
 
