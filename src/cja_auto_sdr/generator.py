@@ -192,7 +192,7 @@ from cja_auto_sdr.core.locks.manager import normalize_lock_stale_threshold_secon
 from cja_auto_sdr.core.pools import cancel_on_error
 from cja_auto_sdr.core.text import cut_text
 from cja_auto_sdr.core.version import __version__
-from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer
+from cja_auto_sdr.org.analyzer import OrgComponentAnalyzer, name_pattern_problem
 from cja_auto_sdr.org.cache import DEFAULT_ORG_REPORT_SNAPSHOT_KEEP_LAST, OrgReportCache
 
 # ==================== LEGACY DEFINITIONS REMOVED ====================
@@ -8035,6 +8035,10 @@ def _dispatch_post_validation_report_modes(
             )
         if not stats_only:
             _warn_org_sections_left_out(args, output_format)
+        for option, pattern in (("--filter", args.org_filter), ("--exclude", args.org_exclude)):
+            # The analyzer leaves a bad pattern out. The report would then cover all data views.
+            if pattern and (problem := name_pattern_problem(pattern)):
+                _exit_error(f"Invalid {option} regex '{pattern}': {problem}")
         resolved_output_path = _resolve_org_report_output_path(args, output_format=output_format)
         org_report_quiet = _resolve_org_report_quiet(args, output_path=resolved_output_path)
 

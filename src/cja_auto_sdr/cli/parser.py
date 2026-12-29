@@ -655,7 +655,7 @@ Requirements:
         "--quiet",
         "-q",
         action="store_true",
-        help="Quiet mode — suppress progress output and banners. Errors (stderr) and final file paths still print",
+        help="Quiet mode — suppress progress output and banners. Errors still print",
     )
 
     discovery_group = parser.add_argument_group(
@@ -729,7 +729,7 @@ Requirements:
     parser.add_argument(
         "--skip-validation",
         action="store_true",
-        help="Skip data quality validation for faster processing (20-30%% faster)",
+        help="Skip data quality validation",
     )
 
     parser.add_argument("--sample-config", action="store_true", help="Generate a sample configuration file and exit")
@@ -851,7 +851,7 @@ Requirements:
         "--output",
         type=str,
         metavar="PATH",
-        help='Output file path. Use "-" or "stdout" to write to standard output (JSON/CSV only). '
+        help='Output file path. Use "-" or "stdout" to write to standard output, which works with JSON, and in some commands also with CSV or text. '
         "For stdout, implies --quiet to suppress other output",
     )
 
@@ -1177,8 +1177,7 @@ Requirements:
         dest="include_derived_inventory",
         help='Include derived field inventory in SDR output. Adds a "Derived Fields" sheet/section '
         "with complexity scores, functions used, and logic summaries. "
-        "Note: For SDR generation only; not used in snapshot diff comparisons since derived "
-        "fields are already captured in standard metrics/dimensions output.",
+        "For SDR generation only. To compare the logic of derived fields, use a diff with --extended-fields",
     )
 
     # ==================== CALCULATED METRICS INVENTORY ARGUMENTS ====================

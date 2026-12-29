@@ -124,6 +124,25 @@ def _listing_modified(dv: DataViewPayload) -> str | None:
     return api_text(dv.get("modified")) or api_text(dv.get("modifiedDate")) or None
 
 
+_SLOW_PATTERNS = (
+    r"\(\?[^)]*\+[^)]*\+",  # Nested + quantifiers
+    r"\(\?[^)]*\*[^)]*\*",  # Nested * quantifiers
+    r"(\.\*){3,}",  # Multiple .* in sequence
+    r"(\.\+){3,}",  # Multiple .+ in sequence
+)
+
+
+def name_pattern_problem(pattern: str) -> str | None:
+    """Return why a pattern for data view names cannot be used, or None when it can."""
+    if any(re.search(slow, pattern) for slow in _SLOW_PATTERNS):
+        return "potentially dangerous pattern, matching may be slow"
+    try:
+        re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        return str(exc)
+    return None
+
+
 class OrgComponentAnalyzer:
     """Analyze component distribution across all data views in an organization.
 
@@ -623,26 +642,11 @@ class OrgComponentAnalyzer:
         Returns:
             Compiled pattern or None if invalid/too complex
         """
-        # Basic complexity check - reject patterns with nested quantifiers
-        # which are common sources of catastrophic backtracking
-        dangerous_patterns = [
-            r"\(\?[^)]*\+[^)]*\+",  # Nested + quantifiers
-            r"\(\?[^)]*\*[^)]*\*",  # Nested * quantifiers
-            r"(\.\*){3,}",  # Multiple .* in sequence
-            r"(\.\+){3,}",  # Multiple .+ in sequence
-        ]
-        for dp in dangerous_patterns:
-            if re.search(dp, pattern):
-                self.logger.warning(
-                    f"Potentially dangerous {name} pattern rejected (may cause slow matching): {pattern}",
-                )
-                return None
-
-        try:
-            return re.compile(pattern, re.IGNORECASE)
-        except re.error as e:
-            self.logger.warning("Invalid %s pattern: %s", name, e)
+        problem = name_pattern_problem(pattern)
+        if problem:
+            self.logger.warning("Invalid %s pattern: %s", name, problem)
             return None
+        return re.compile(pattern, re.IGNORECASE)
 
     @staticmethod
     def _data_view_name(dv: DataViewPayload, default: str = "") -> str:

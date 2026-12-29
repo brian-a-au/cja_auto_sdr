@@ -349,7 +349,7 @@ def prepare_sdr_execution_context(
 
     if sdr_format == "console" and not quality_report_only:
         print(
-            generator.ConsoleColors.error("Error: Console format is only supported for diff comparison."),
+            generator.ConsoleColors.error("Error: Console format is not supported for SDR generation."),
             file=sys.stderr,
         )
         print(file=sys.stderr)

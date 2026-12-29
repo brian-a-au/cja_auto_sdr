@@ -44,7 +44,7 @@ class TestHandleCompletion:
         [
             ("bash", "cja_auto_sdr", "cja_auto_sdr", 'eval "$(register-python-argcomplete cja_auto_sdr)"'),
             ("bash", "cja-auto-sdr", "cja-auto-sdr", "register-python-argcomplete cja-auto-sdr"),
-            ("zsh", "/usr/local/bin/cja-auto-sdr", "cja-auto-sdr", "autoload -U bashcompinit && bashcompinit"),
+            ("zsh", "/usr/local/bin/cja-auto-sdr", "cja-auto-sdr", "autoload -Uz compinit && compinit"),
             ("fish", "__main__.py", "cja_auto_sdr", "register-python-argcomplete --shell fish cja_auto_sdr | source"),
         ],
     )
@@ -386,7 +386,7 @@ class TestCompletionScriptContent:
         from cja_auto_sdr.__main__ import _COMPLETION_SCRIPTS
 
         script = _COMPLETION_SCRIPTS["zsh"]
-        assert "bashcompinit" in script
+        assert "$+functions[compdef]" in script
         assert "autoload" in script
         assert "register-python-argcomplete" in script
         assert "cja_auto_sdr" in script

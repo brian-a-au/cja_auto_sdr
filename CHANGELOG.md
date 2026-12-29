@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A request to Adobe could wait for ever** when a connection stayed open without an answer. The tool now waits up to 30 seconds for a connection and up to 120 seconds for data.
 - **`--org-report --format notion` removed counts from existing rows** in the Notion database, such as the number of segments that an SDR run had written. It now leaves the columns that it does not measure as they are. The Data Quality column still changes to `unknown`.
 - **`--audit-naming`, `--flag-stale` and `--owner-summary` gave no result and no message** in the Excel, CSV, HTML, Markdown and Notion org reports. A warning now says that only the console and JSON reports show them.
+- **`--org-report` with an invalid `--filter` or `--exclude` pattern** logged a warning, used all data views and exited 0. It now exits 1 and makes no request, like the list commands.
+- **`--include-derived` with `--diff-snapshot`, `--compare-snapshots` or `--compare-with-prev`** had no effect and gave no message. It now gives a warning.
+- **Tab completion in a plain Zsh** failed with `command not found: compdef`. The output of `--completion zsh` now loads the completion system of Zsh when it is missing. Add the new output to your `~/.zshrc` in place of the old lines.
+- **Help texts and error messages** named a speed gain of `--skip-validation` that nobody could measure, wrong hosts for a network check, and a wrong rule for `--format console`.
 - **The list of highly complex items in the inventory summary started at a score of 70,** and the count started at 75. Both now use 75.
 - **A `config.json` that starts with a byte order mark** was rejected. Some Windows editors write this mark.
 - **Two examples in `--help` used `--batch dv_*`,** which does not work, because the tool does not expand wildcards.
