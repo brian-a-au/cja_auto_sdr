@@ -9,7 +9,7 @@ import re
 import shutil
 
 import pytest
-from scripts import orchestrator
+from scripts import make_showcase, orchestrator
 
 from tests.contract_harness import MODES, Workspace, mode_ids, run_cli
 
@@ -34,3 +34,11 @@ def test_the_orchestrator_finds_the_reason_of_a_failure(mode, tmp_path):
     assert re.search(r"credential|config|profile|notion", reported, re.IGNORECASE), (
         f"The orchestrator leaves out the reason. It reports: {reported}\n{result.describe()}"
     )
+
+
+def test_the_readme_slideshow_still_finds_its_content(tmp_path):
+    """Nothing else runs make_showcase.py, so a new heading or flag could break it with no test that fails."""
+    slides = make_showcase.make_slides(tmp_path)
+    steps = list(dict.fromkeys(slide.step for slide in slides))
+    assert steps == ["Generate", "Review", "Extract", "Logic", "Quality", "Compare", "Drift"]
+    assert all(slide.page for slide in slides)

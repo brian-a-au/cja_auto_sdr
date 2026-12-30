@@ -16,6 +16,8 @@ A **Solution Design Reference** is a document that lists every metric and dimens
 
 An SDR that a person writes by hand takes a long time, and it is out of date after the next change in CJA. This tool reads the data view through the Adobe API and writes the SDR for you. It can also save a data view and show later what changed.
 
+![Slideshow of cja_auto_sdr in seven steps with sample data: generate the SDR of a data view, review the components, extract Excel, JSON, Notion and Apache Ossie output, read formulas and rules as text, find quality issues, compare two snapshots, and track the drift of all data views over time](https://raw.githubusercontent.com/brian-a-au/cja_auto_sdr/main/docs/showcase.gif)
+
 ### How It Works
 
 1. The tool **connects** to CJA with the credential of your Adobe Developer Console project.
