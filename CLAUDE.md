@@ -336,6 +336,7 @@ The guides cover: quickstart, CLI reference, quick reference, configuration, ins
 | `orchestrator.py` | Subprocess orchestration for programmatic automation |
 | `github_actions_audit.py` | Helpers for the example GitHub Actions SDR audit workflow in `examples/` |
 | `create_sample_outputs.py` | Generate the SDR and agent samples in `sample_outputs/` with the real tool over the fake API of the tests |
+| `make_showcase.py` | Makes the README slideshow `docs/showcase.gif` with the real tool over the fake API of the tests (needs Google Chrome and FFmpeg) |
 | `stress_test.py` | Load/performance testing utilities |
 | `benchmark_workloads.py` | Deterministic offline workload baselines (`docs/performance/README.md`) |
 | `benchmark_pairwise_jaccard.py` | Compares the Jaccard helper with its version at a git ref (`docs/performance/README.md`) |
