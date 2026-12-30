@@ -1,6 +1,6 @@
 # Adobe Customer Journey Analytics SDR Generator
 
-<img width="1024" alt="Adobe Customer Journey Analytics SDR Generator" src="https://github.com/user-attachments/assets/54a43474-3fc6-4379-909c-452c19cdeac2" />
+![Slideshow of cja_auto_sdr in seven steps with sample data: generate the SDR of a data view, review the components, extract Excel, JSON, Notion and Apache Ossie output, read formulas and rules as text, find quality issues, compare two snapshots, and track the drift of all data views over time](https://raw.githubusercontent.com/brian-a-au/cja_auto_sdr/main/docs/showcase.gif)
 
 [![PyPI](https://img.shields.io/pypi/v/cja-auto-sdr)](https://pypi.org/project/cja-auto-sdr/)&nbsp;[![Tests](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/tests.yml/badge.svg)](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/tests.yml)&nbsp;[![Lint](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/lint.yml/badge.svg)](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/lint.yml)&nbsp;[![Version Sync](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/version-sync.yml/badge.svg)](https://github.com/brian-a-au/cja_auto_sdr/actions/workflows/version-sync.yml)&nbsp;[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)&nbsp;[![Coverage](https://img.shields.io/badge/coverage-99%25-brightgreen.svg)](https://github.com/brian-a-au/cja_auto_sdr/tree/main/tests)&nbsp;[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)&nbsp;[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)&nbsp;[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/brian-a-au/cja_auto_sdr/blob/main/LICENSE)
 
@@ -15,8 +15,6 @@ Companion projects: [`sdr-visualizer`](https://github.com/brian-a-au/sdr-visuali
 A **Solution Design Reference** is a document that lists every metric and dimension of a data view, with its settings. Analysts and developers use it to look up what the data view contains and how each component is configured.
 
 An SDR that a person writes by hand takes a long time, and it is out of date after the next change in CJA. This tool reads the data view through the Adobe API and writes the SDR for you. It can also save a data view and show later what changed.
-
-![Slideshow of cja_auto_sdr in seven steps with sample data: generate the SDR of a data view, review the components, extract Excel, JSON, Notion and Apache Ossie output, read formulas and rules as text, find quality issues, compare two snapshots, and track the drift of all data views over time](https://raw.githubusercontent.com/brian-a-au/cja_auto_sdr/main/docs/showcase.gif)
 
 ### How It Works
 
