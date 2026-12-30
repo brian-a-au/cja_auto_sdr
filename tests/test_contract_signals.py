@@ -8,6 +8,7 @@ A second rule covers what a line cannot show: the inside of ``threading``.
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import signal
 import sys
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 import requests
+from tqdm import tqdm
 
 import cja_auto_sdr
 from cja_auto_sdr.cli.commands import watch
@@ -165,16 +167,25 @@ def _most_late_requests(name: str, requests_for_one_report: int) -> int:
     return DEFAULT_API_FETCH_WORKERS
 
 
+def _wait_for_worker_threads() -> None:
+    """A worker that outlives its run goes on in the folder of the test process, which is the repository."""
+    for thread in threading.enumerate():
+        if thread.name.startswith("ThreadPoolExecutor"):
+            thread.join(30)
+
+
 class InterruptAtRequest:
     """Presses Ctrl+C during the given API request, and counts the requests that start later.
 
     From then on no request ends before the main thread shuts its pool down. Otherwise a worker could end its job
     before the main thread wakes up, and take one more from the queue. The count would depend on the machine.
 
-    Python has two gaps of its own, and neither may decide the result:
+    Three gaps are not the fault of the tool, and none may decide the result:
 
     * A Ctrl+C just before the main thread starts to wait is noticed only when the wait ends. ``wake_up`` ends it.
     * Python drops a Ctrl+C that arrives in a cleanup callback, e.g. of a weak reference. ``dropped`` tells the test.
+    * A Ctrl+C inside tqdm can leave the lock of the progress bars taken. The real workers of ``--batch`` are processes
+      with a lock of their own, but here they are threads and would wait for ever. ``release_bar_lock`` gives it back.
     """
 
     def __init__(self, position: int):
@@ -197,12 +208,21 @@ class InterruptAtRequest:
         """Send a signal that does nothing. The main thread then also handles the Ctrl+C that it has not seen yet."""
         signal.pthread_kill(threading.main_thread().ident, signal.SIGURG)
 
+    def release_bar_lock(self) -> None:
+        with contextlib.suppress(RuntimeError):  # This thread does not hold the lock, or not any more.
+            while True:
+                self.bar_lock.release()
+
     def start(self) -> None:
+        self.real_bar_lock = tqdm.get_lock()
+        self.bar_lock = threading.RLock()
+        tqdm.set_lock(self.bar_lock)
         self.real = request = requests.Session.request
         self.real_shutdown = shutdown = ThreadPoolExecutor.shutdown
 
         def tell(pool: ThreadPoolExecutor, wait: bool = True, *, cancel_futures: bool = False) -> None:
             if self.seen >= self.position and threading.current_thread() is threading.main_thread():
+                self.release_bar_lock()
                 shutdown(pool, wait=False, cancel_futures=cancel_futures)
                 self.pool_is_shut_down.set()
             shutdown(pool, wait=wait, cancel_futures=cancel_futures)
@@ -240,6 +260,8 @@ class InterruptAtRequest:
     def stop(self) -> None:
         self.running_at_exit = self.running
         self.pool_is_shut_down.set()
+        _wait_for_worker_threads()  # When Ctrl+C lands inside Thread.start(), the executor does not wait for that one.
+        tqdm.set_lock(self.real_bar_lock)
         requests.Session.request = self.real  # type: ignore[method-assign]
         ThreadPoolExecutor.shutdown = self.real_shutdown  # type: ignore[method-assign]
         sys.unraisablehook = self.real_hook
@@ -351,9 +373,7 @@ class LoseLock:
     def stop(self) -> None:
         self.started_in_run = self.started
         self.over.set()
-        for thread in threading.enumerate():
-            if thread.name.startswith("ThreadPoolExecutor"):
-                thread.join(30)
+        _wait_for_worker_threads()
         requests.Session.request, LockManager.ensure_held = self.real, self.real_check  # type: ignore[method-assign]
 
 
